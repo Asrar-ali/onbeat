@@ -257,6 +257,28 @@ describe("the browser voice and Kokoro", () => {
     expect(FakeWorker.made[0].sent).toEqual([{ type: "load" }]);
   });
 
+  it("keeps the voice server warm while the page is visible", async () => {
+    vi.useFakeTimers();
+    try {
+      FakeWorker.made = [];
+      vi.resetModules();
+      vi.stubGlobal("Worker", FakeWorker);
+      const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const { getBrowserVoice } = await import("./browser");
+      getBrowserVoice();
+      await vi.advanceTimersByTimeAsync(239_000);
+      expect(fetchMock).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]).toMatchObject(["/api/speak?warm=1", { method: "POST" }]);
+      await vi.advanceTimersByTimeAsync(240_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never loads Kokoro with saveData", async () => {
     const engine = await voice(true);
     await engine.speak("Hello there");

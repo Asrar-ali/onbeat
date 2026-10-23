@@ -3,6 +3,7 @@ import type { WorkerLike } from "@/lib/worker-like";
 import { DEFAULT_VOICE, speedValue, voiceId, type VoiceChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
+import { startKeepWarm } from "./keep-warm";
 import { SpeakError, VoiceRouter } from "./router";
 import type { Pcm } from "./wav";
 
@@ -191,6 +192,16 @@ export function getBrowserVoice(): VoiceEngine {
     typeof Worker === "undefined" ? null : lazyWorker(() => new Worker(new URL("../../workers/voice.worker.ts", import.meta.url), { type: "module" }));
   // The engine's load() sends the wake call, so the voice server starts when the app opens.
   const worker = new VoiceRouter({ kokoro, speak: speakViaServer, warm: warmServer, canDownload: () => !dataSaverOn() });
+  // The server is stopped 300 s after its last line. A ping that works counts as activity for the router too,
+  // or its own 5-minute idle check would wake an awake server (and say so on screen) before the next line.
+  if (typeof document !== "undefined")
+    startKeepWarm({
+      ping: async () => {
+        const ok = await warmServer();
+        if (ok) worker.warmed();
+        return ok;
+      },
+    });
   engine = new VoiceEngine({ worker, audio: webAudioOut(), basic: browserBasicSpeech(), voice: () => current.voice, speed: () => current.speed, parallel: 3 });
   return engine;
 }
