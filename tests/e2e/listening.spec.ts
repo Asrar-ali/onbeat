@@ -1,36 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, startWithMaya, settle } from "./helpers";
-
-/** Replaces the real hearing engine (see src/lib/hearing/browser.ts); tests drive it with hear(). */
-async function installFakeHearing(page: Page, startsAs: "listening" | "denied" = "listening") {
-  await page.addInitScript((initial) => {
-    type Listener = (value: unknown) => void;
-    const listeners = new Map<string, Set<Listener>>();
-    const emit = (event: string, value: unknown) => listeners.get(event)?.forEach((cb) => cb(value));
-    const fake = {
-      status: "off",
-      on(event: string, cb: Listener) {
-        if (!listeners.has(event)) listeners.set(event, new Set());
-        listeners.get(event)!.add(cb);
-        return () => listeners.get(event)!.delete(cb);
-      },
-      async start() {
-        fake.status = initial;
-        emit("status", initial);
-      },
-      stop() {
-        fake.status = "off";
-        emit("status", "off");
-      },
-      pause() {},
-      resume() {},
-    };
-    const w = window as unknown as { __onbeatHearing: unknown; __hear: typeof emit };
-    w.__onbeatHearing = fake;
-    w.__hear = emit;
-  }, startsAs);
-}
+import { installFakeHearing, listen, prepare, startWithMaya, settle } from "./helpers";
 
 async function hear(page: Page, event: "partial" | "turnEnd", text: string) {
   await page.evaluate(
@@ -57,7 +27,7 @@ test("live captions become a line in the conversation and bring replies", async 
   await prepare(page);
   await installFakeHearing(page);
   await startWithMaya(page);
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
   await expect(page.getByText("Listening. Their words appear in the conversation.")).toBeVisible();
 
   await hear(page, "partial", "What size");
@@ -78,7 +48,7 @@ test("asks for replies while the other person is still talking", async ({ page }
     if (r.url().endsWith("/api/suggest")) calls++;
   });
   await startWithMaya(page);
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
 
   await hear(page, "partial", "What size would you like today");
   await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
@@ -96,7 +66,7 @@ test("live captions don't move the page or the replies on a phone", async ({ pag
   await prepare(page);
   await installFakeHearing(page);
   await startWithMaya(page);
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
   for (const line of ["Good morning!", "How are you today?", "What size would you like?", "Anything to eat?", "Oat milk again?", "For here or to go?", "Is that everything?"]) {
     await hear(page, "turnEnd", line);
   }
@@ -132,7 +102,7 @@ for (const size of [
     await prepare(page);
     await installFakeHearing(page);
     await startWithMaya(page);
-    await page.getByRole("button", { name: "Listen" }).click();
+    await listen(page);
     const long =
       "So at eight weeks, when you think you're feeling good, the graft is not ready, and it takes a while for that graft to become a ligament, so you gotta respect the tissue healing.";
     for (let i = 0; i < 4; i++) await hear(page, "turnEnd", long);
@@ -163,7 +133,7 @@ test("a blocked microphone explains what still works", async ({ page }) => {
   await prepare(page);
   await installFakeHearing(page, "denied");
   await startWithMaya(page);
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
   await expect(
     page.getByText("Microphone is off. You can still type replies. Turn it on in your browser's site settings."),
   ).toBeVisible();
@@ -175,7 +145,7 @@ test("no accessibility violations while listening", async ({ page }) => {
   await prepare(page);
   await installFakeHearing(page);
   await startWithMaya(page);
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
   await hear(page, "partial", "What size would");
   await expect(page.getByText("(still talking)")).toBeVisible();
   await settle(page);
@@ -187,7 +157,7 @@ test("a 2 s pause keeps the other person's words in one line, unless that is tur
   await prepare(page);
   await installFakeHearing(page);
   await startWithMaya(page);
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
   const lines = page.getByRole("region", { name: "Conversation" }).getByRole("listitem");
 
   // Times are given with each piece, so the test needn't wait the 2 s.

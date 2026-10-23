@@ -100,3 +100,47 @@ export async function settle(page: Page) {
     document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
   );
 }
+
+/** Replaces the real hearing engine (see src/lib/hearing/browser.ts); tests drive it with `window.__hear`. */
+export async function installFakeHearing(page: Page, startsAs: "listening" | "denied" = "listening") {
+  await page.addInitScript((initial) => {
+    type Listener = (value: unknown) => void;
+    const listeners = new Map<string, Set<Listener>>();
+    const emit = (event: string, value: unknown) => listeners.get(event)?.forEach((cb) => cb(value));
+    const fake = {
+      status: "off",
+      on(event: string, cb: Listener) {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(cb);
+        return () => listeners.get(event)!.delete(cb);
+      },
+      async start() {
+        fake.status = initial;
+        emit("status", initial);
+      },
+      stop() {
+        fake.status = "off";
+        emit("status", "off");
+      },
+      pause() {},
+      resume() {},
+    };
+    const w = window as unknown as { __onbeatHearing: unknown; __hear: typeof emit };
+    w.__onbeatHearing = fake;
+    w.__hear = emit;
+  }, startsAs);
+}
+
+/**
+ * Presses Listen for the first time. The privacy sheet comes up; this answers it with the choices
+ * given (both off unless said otherwise), which also starts listening.
+ */
+export async function listen(page: Page, choices: { cloudCaptions?: boolean; notes?: boolean } = {}) {
+  await page.getByRole("button", { name: "Listen" }).click();
+  const sheet = page.getByRole("dialog", { name: "Before you listen" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("checkbox", { name: "Clearer captions" }).setChecked(choices.cloudCaptions ?? false);
+  await sheet.getByRole("checkbox", { name: "Suggest notes from my conversations" }).setChecked(choices.notes ?? false);
+  await sheet.getByRole("button", { name: "Save and listen" }).click();
+  await expect(sheet).toBeHidden();
+}

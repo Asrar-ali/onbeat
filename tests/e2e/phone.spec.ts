@@ -14,7 +14,7 @@ test("on a phone the replies and the type box are on screen without scrolling", 
   // Adding their line puts you back in the reply box, where the reactions step aside; leave it first.
   await page.getByLabel("Type a reply").blur();
   for (const name of [...REPLIES, "Mm-hmm", "Thank you"]) {
-    await expectTappable(page.getByRole("button", { name }));
+    await expectTappable(page.getByRole("button", { name, exact: name === "Mm-hmm" }));
   }
   await expectTappable(page.getByLabel("Type a reply"));
   await expectThreadAboveTray(page);
@@ -32,7 +32,7 @@ test("on a phone the reactions are smaller and share the row with the cue light"
   // The cue light: its dot and label (a short "Ready" on phones).
   const cue = await page.locator("#replies > div > span").first().boundingBox();
   for (const name of ["Mm-hmm", "Thank you"]) {
-    const chip = page.getByRole("button", { name });
+    const chip = page.getByRole("button", { name, exact: name === "Mm-hmm" });
     await expectTappable(chip);
     const box = (await chip.boundingBox())!;
     // Smaller than the 48 px used where there is room, and still a comfortable target.
@@ -49,16 +49,16 @@ test("the reactions step aside while you type, and come back after", async ({ pa
   await theySaid(page, "What size would you like?");
   // Adding their line puts focus back in "Type a reply", so the reactions start out of the way.
   await expect(page.getByLabel("Type a reply")).toBeFocused();
-  await expect(page.getByRole("button", { name: "Mm-hmm" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeHidden();
   await page.getByLabel("Type a reply").blur();
-  await expect(page.getByRole("button", { name: "Mm-hmm" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeVisible();
   await page.getByLabel("Type a reply").focus();
-  await expect(page.getByRole("button", { name: "Mm-hmm" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeHidden();
   // The rows you don't need for typing step aside too; the replies stay.
   await expect(page.getByRole("button", { name: "New conversation" })).toBeHidden();
   for (const name of REPLIES) await expect(page.getByRole("button", { name })).toBeVisible();
   await page.locator("body").click();
-  await expect(page.getByRole("button", { name: "Mm-hmm" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeVisible();
 });
 
 test("with the keyboard open, their latest line and all three replies still show", async ({ page }) => {
