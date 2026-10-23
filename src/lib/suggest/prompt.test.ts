@@ -70,6 +70,45 @@ describe("buildMessages", () => {
     expect(user.content).toContain('"Maybe a mocha today?"');
   });
 
+  it("two requests with different notes and history share a prefix containing every rule", () => {
+    const a = buildMessages({ ...body, history: [{ speaker: "partner", text: "Morning!" }] });
+    const b = buildMessages({
+      ...body,
+      typed: "",
+      partnerSaid: "Anything else?",
+      contextLine: "It is Friday evening.",
+      notes: [{ id: "bus", text: "I take the bus home." }],
+      examples: [],
+      history: [],
+    });
+    expect(a[0]).toEqual(b[0]);
+    const [x, y] = [a[1].content, b[1].content];
+    let n = 0;
+    while (n < x.length && x[n] === y[n]) n++;
+    const prefix = x.slice(0, n);
+    // Every rule, the reaction list and the output format, which end the fixed part.
+    const end = '{"reactions": ["id", "id"]}';
+    const rules = x.slice(x.indexOf("Rules:"), x.indexOf(end) + end.length);
+    expect(rules).toContain("Never contradict the notes.");
+    expect(rules).toContain("ha: Ha!");
+    expect(prefix.length).toBeGreaterThanOrEqual(x.indexOf(end) + end.length);
+    expect(prefix).toContain(rules);
+    expect(prefix).not.toContain("My usual is a large oat milk latte.");
+  });
+
+  it("history renders under the heading with They said / I said", () => {
+    const [, user] = buildMessages({
+      ...body,
+      history: [
+        { speaker: "partner", text: "Morning!" },
+        { speaker: "user", text: "Morning, Sam." },
+      ],
+    });
+    expect(user.content).toContain('Recent conversation (oldest first):\nThey said: "Morning!"\nI said: "Morning, Sam."\n');
+    expect(user.content.indexOf("Recent conversation")).toBeLessThan(user.content.indexOf("The other person just said"));
+    expect(buildMessages({ ...body, history: [] })[1].content).not.toContain("Recent conversation");
+  });
+
   it("keeps all three replies on the typed meaning when the person has typed", () => {
     const [, user] = buildMessages(body);
     expect(user.content).toContain("If the person has typed something, all 3 replies keep that meaning");
