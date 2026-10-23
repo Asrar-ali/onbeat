@@ -360,6 +360,54 @@ describe("useSuggestions", () => {
     expect(result.current.state.partnerPartial).toBe("");
   });
 
+  describe("when the turn ends while a request made as they talked is on its way", () => {
+    /** Answers each request only when told to, with a reply naming the words it was asked about. */
+    function waitingClient() {
+      const waiting: (() => void)[] = [];
+      const calls: SuggestInput[] = [];
+      const client = {
+        calls,
+        answerAll: () => waiting.splice(0).forEach((answer) => answer()),
+        cancel: vi.fn(),
+        request: vi.fn(
+          (input: SuggestInput, onUpdate: (u: SuggestUpdate) => void) =>
+            new Promise<SuggestUpdate | null>((resolve) => {
+              calls.push(input);
+              waiting.push(() => {
+                const u: SuggestUpdate = { replies: [{ text: `For ${input.partnerSaid}`, noteIds: [], source: "model" }], reactions: [], done: true };
+                onUpdate(u);
+                resolve(u);
+              });
+            }),
+        ),
+      };
+      return client as typeof client & SuggestClient;
+    }
+
+    it("keeps it when the finished line adds at most 3 words", async () => {
+      const client = waitingClient();
+      const { result } = await setup(client);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would you" }));
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size would you like today, then?", at: 1 }));
+      expect(client.calls.map((c) => c.priority)).toEqual(["speculative"]);
+      await act(async () => client.answerAll());
+      expect(result.current.state.replies.map((r) => r.text)).toEqual(["For What size would you"]);
+    });
+
+    it("asks with the whole line when it adds 4 words or more", async () => {
+      const client = waitingClient();
+      const { result } = await setup(client);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would you" }));
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size would you like for it today?", at: 1 }));
+      expect(client.calls.map((c) => [c.priority, c.partnerSaid])).toEqual([
+        ["speculative", "What size would you"],
+        ["final", "What size would you like for it today?"],
+      ]);
+    });
+  });
+
   it("sends a final request when the turn ended with new words", async () => {
     const client = fakeClient(done);
     const { result } = await setup(client);

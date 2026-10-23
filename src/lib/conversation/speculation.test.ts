@@ -33,6 +33,24 @@ describe("Speculation", () => {
     expect(s.needsFinal("What size would you like today?")).toBe(true);
   });
 
+  it("keeps an in-flight speculative request that misses at most 3 trailing words", () => {
+    const s = new Speculation();
+    s.sent("What size would you", 10_000);
+    expect(s.needsFinal("What size would you like today then?")).toBe(false);
+    expect(s.needsFinal("what size would you")).toBe(false);
+  });
+
+  it("aborts it when it misses 4", () => {
+    const s = new Speculation();
+    s.sent("What size would you", 10_000);
+    expect(s.needsFinal("What size would you like it today then?")).toBe(true);
+    // Words heard differently in the end are not a prefix, however few are missing.
+    expect(s.needsFinal("What sides would you like?")).toBe(true);
+    // Once answered, only the same words count: those replies are already on screen.
+    s.finished("What size would you", true);
+    expect(s.needsFinal("What size would you like?")).toBe(true);
+  });
+
   it("asks again when the speculative request failed or the turn is over", () => {
     const s = new Speculation();
     s.sent("what size would you like", 10_000);
