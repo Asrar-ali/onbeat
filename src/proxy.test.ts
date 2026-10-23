@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { unstable_doesMiddlewareMatch as matches } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, proxy } from "./proxy";
@@ -126,8 +127,7 @@ describe("proxy: API requests", () => {
 });
 
 describe("proxy matcher", () => {
-  it("covers pages and the API, and skips the build's static files and the worker", async () => {
-    const { unstable_doesMiddlewareMatch: matches } = await import("next/experimental/testing/server");
+  it("covers pages and the API, and skips the build's static files and the worker", () => {
     const hit = (url: string) => matches({ config, url });
     expect(hit("/")).toBe(true);
     expect(hit("/api/suggest")).toBe(true);

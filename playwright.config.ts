@@ -6,7 +6,9 @@ const port = Number(process.env.E2E_PORT ?? 3100);
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 60_000,
-  use: { baseURL: `http://localhost:${port}`, trace: "retain-on-failure" },
+  // The offline worker would sit between the page and the routes the tests mock, which Playwright says
+  // to avoid (and which nudges animation timing in the axe checks). offline.spec.ts turns it back on.
+  use: { baseURL: `http://localhost:${port}`, trace: "retain-on-failure", serviceWorkers: "block" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
     command: `npm run build && npm run start -- -p ${port}`,

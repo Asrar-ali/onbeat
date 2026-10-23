@@ -3,7 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 // New sessions are capped at 30 per address per hour, and a test server sees every test as "local".
 // Each run of this file therefore comes from an address of its own, as separate visitors would.
 const address = `203.0.113.${1 + Math.floor(Math.random() * 250)}`;
-test.use({ extraHTTPHeaders: { "x-forwarded-for": address } });
+// The one spec that runs with the service worker (playwright.config.ts blocks it for the rest).
+test.use({ serviceWorkers: "allow", extraHTTPHeaders: { "x-forwarded-for": address } });
 
 const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
 
