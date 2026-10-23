@@ -1,0 +1,159 @@
+/**
+ * Quotas for the API routes, counted per session id: a per-minute limit on every route and a daily
+ * cap on the two that cost the most. Counts live in Upstash Redis (REST, no SDK) when its two
+ * variables are set, so every server instance shares them; otherwise they are kept in this
+ * process, as the route limiters always were.
+ */
+
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document";
+
+/**
+ * The per-minute limits the routes set for themselves per address. The routes keep those (they
+ * can't be reached around), and these count the same numbers per session.
+ */
+const MINUTE_LIMITS: Record<QuotaRoute, number> = {
+  suggest: 30,
+  transcribe: 60,
+  speak: 90,
+  "speak-warm": 10,
+  learn: 6,
+  assist: 10,
+  "notes-from-document": 5,
+};
+
+const DAILY_DEFAULTS = { suggest: 1500, speak: 600 } as const;
+const DAILY_ENV = { suggest: "DAILY_SUGGEST_CAP", speak: "DAILY_SPEAK_CAP" } as const;
+
+const MINUTE_S = 60;
+const DAY_S = 86_400;
+
+type Env = Record<string, string | undefined>;
+
+/** Counts hits per key. The count starts at 1 and the key forgets itself `ttlSeconds` after the first hit. */
+export interface CounterStore {
+  incr(key: string, ttlSeconds: number): Promise<number>;
+}
+
+export function memoryStore(now: () => number = Date.now): CounterStore {
+  const entries = new Map<string, { count: number; until: number }>();
+  return {
+    async incr(key, ttlSeconds) {
+      const t = now();
+      let entry = entries.get(key);
+      if (!entry || entry.until <= t) {
+        entry = { count: 0, until: t + ttlSeconds * 1000 };
+        entries.set(key, entry);
+        if (entries.size > 5000) {
+          for (const [k, e] of entries) if (e.until <= t) entries.delete(k);
+          for (const k of entries.keys()) {
+            if (entries.size <= 4000) break;
+            entries.delete(k);
+          }
+        }
+      }
+      return ++entry.count;
+    },
+  };
+}
+
+const UPSTASH_TIMEOUT_MS = 1500;
+
+/** Upstash over its REST API: SET key 0 EX ttl NX (start the window once), then INCR, in one round trip. */
+export function upstashStore(baseUrl: string, token: string, fetchImpl: typeof fetch = fetch): CounterStore {
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/pipeline`;
+  return {
+    async incr(key, ttlSeconds) {
+      const res = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify([
+          ["SET", key, "0", "EX", String(ttlSeconds), "NX"],
+          ["INCR", key],
+        ]),
+        signal: AbortSignal.timeout(UPSTASH_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`upstash ${res.status}`);
+      const out = (await res.json()) as { result?: unknown; error?: unknown }[];
+      const count = out?.[1]?.result;
+      if (typeof count !== "number") throw new Error("upstash gave no count");
+      return count;
+    },
+  };
+}
+
+const sharedMemory = memoryStore();
+let warnedUpstash = false;
+
+/** Upstash when both variables are set, otherwise this process's memory. A failed Upstash call is counted in memory instead. */
+function storeFor(env: Env, fetchImpl: typeof fetch | undefined): CounterStore {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return sharedMemory;
+  const remote = upstashStore(url, token, fetchImpl);
+  return {
+    async incr(key, ttlSeconds) {
+      try {
+        return await remote.incr(key, ttlSeconds);
+      } catch {
+        // A quota store that is down must not take replies down with it.
+        if (!warnedUpstash) {
+          warnedUpstash = true;
+          console.warn("The quota store (Upstash) did not answer; counting in memory until it does.");
+        }
+        return sharedMemory.incr(key, ttlSeconds);
+      }
+    },
+  };
+}
+
+/** The daily cap for a route, or null when it has none. */
+export function dailyCap(route: QuotaRoute, env: Env = process.env): number | null {
+  if (route !== "suggest" && route !== "speak") return null;
+  const value = env[DAILY_ENV[route]];
+  const n = value === undefined || value === "" ? NaN : Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : DAILY_DEFAULTS[route];
+}
+
+/** The quota route for an API path, or null for one that has no quota. */
+export function quotaRoute(url: URL): QuotaRoute | null {
+  switch (url.pathname) {
+    case "/api/suggest":
+      return "suggest";
+    case "/api/transcribe":
+      return "transcribe";
+    case "/api/speak":
+      return url.searchParams.get("warm") === "1" ? "speak-warm" : "speak";
+    case "/api/learn":
+      return "learn";
+    case "/api/assist":
+      return "assist";
+    case "/api/notes-from-document":
+      return "notes-from-document";
+    default:
+      return null;
+  }
+}
+
+export type QuotaResult = "ok" | "rate_limited" | "daily_cap";
+
+/**
+ * Counts one request against a route's per-minute limit and, where it has one, its daily cap
+ * (a day from the first request). Both counters see every request, so one the minute limit
+ * refuses still uses up a little of the day.
+ */
+export async function checkQuota(
+  route: QuotaRoute,
+  key: string,
+  opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore } = {},
+): Promise<QuotaResult> {
+  const env = opts.env ?? process.env;
+  const store = opts.store ?? storeFor(env, opts.fetchImpl);
+  const cap = dailyCap(route, env);
+  const [perMinute, today] = await Promise.all([
+    store.incr(`onbeat:min:${route}:${key}`, MINUTE_S),
+    cap === null ? Promise.resolve(0) : store.incr(`onbeat:day:${route}:${key}`, DAY_S),
+  ]);
+  if (perMinute > MINUTE_LIMITS[route]) return "rate_limited";
+  if (cap !== null && today > cap) return "daily_cap";
+  return "ok";
+}
