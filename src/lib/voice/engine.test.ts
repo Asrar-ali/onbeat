@@ -44,6 +44,12 @@ function fakeBasic() {
   return { basic, spoken, calls };
 }
 
+/** The replies on screen, then a pointer or the keyboard reaching each of the others. */
+function hover(v: VoiceEngine, replies: string[]) {
+  v.prepareReplies(replies);
+  for (const text of replies.slice(1)) v.prepareReply(text);
+}
+
 const deps = (worker: WorkerLike | null, audio: AudioOut, basic: BasicSpeech) => ({
   worker,
   audio,
@@ -89,8 +95,8 @@ describe("VoiceEngine", () => {
     const v = new VoiceEngine(deps(w, a.audio, basic));
     v.load();
     w.emit({ type: "ready" });
-    v.prepare("Large, please.");
-    v.prepare("Large, please.");
+    v.prepareReply("Large, please.");
+    v.prepareReply("Large, please.");
     expect(w.sent.filter((m) => m.type === "generate")).toHaveLength(1);
     w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(10), sampleRate: 24000 });
     const done = v.speak("Large, please.");
@@ -311,7 +317,7 @@ describe("VoiceEngine", () => {
     v.on("waiting", (on) => waiting.push(on));
     v.load();
     w.emit({ type: "ready" });
-    v.prepare("Ready");
+    v.prepareReply("Ready");
     w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(3), sampleRate: 24000 });
     const done = v.speak("Ready");
     await vi.waitFor(() => expect(a.played).toEqual([3]));
@@ -329,6 +335,8 @@ describe("VoiceEngine", () => {
     w.emit({ type: "ready" });
     const texts = () => w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
     v.prepareReplies(["A", "B", "C"]);
+    v.prepareReply("B");
+    v.prepareReply("C");
     expect(texts()).toEqual(["A"]);
     const done = v.speak("Typed");
     expect(texts()).toEqual(["A"]);
@@ -350,9 +358,73 @@ describe("VoiceEngine", () => {
     w.emit({ type: "ready" });
     const texts = () => w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
     v.prepareReplies(["A", "B", "C"]);
+    v.prepareReply("B");
+    v.prepareReply("C");
     void v.speak("C");
     w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(1), sampleRate: 24000 });
     expect(texts()).toEqual(["A", "C"]);
+  });
+
+  it("pre-generates only reply 1 when three replies arrive", () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine({ ...deps(w, a.audio, basic), parallel: 3 });
+    v.load();
+    w.emit({ type: "ready" });
+    v.prepareReplies(["Large, please.", "Medium, please.", "Small, please."]);
+    const texts = () => w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
+    expect(texts()).toEqual(["Large, please."]);
+    // The same replies again (the screen re-renders) change nothing.
+    v.prepareReplies(["Large, please.", "Medium, please.", "Small, please."]);
+    expect(texts()).toEqual(["Large, please."]);
+  });
+
+  it("hover or focus on reply 2 prefetches it, once, and not before the natural voice is ready", () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine({ ...deps(w, a.audio, basic), parallel: 3 });
+    const texts = () => w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
+    v.load();
+    v.prepareReply("Medium, please.");
+    expect(texts()).toEqual([]);
+    w.emit({ type: "ready" });
+    v.prepareReplies(["Large, please.", "Medium, please.", "Small, please."]);
+    v.prepareReply("Medium, please.");
+    v.prepareReply(" Medium, please. ");
+    expect(texts()).toEqual(["Large, please.", "Medium, please."]);
+    // Tapping it afterwards plays the prefetched clip: nothing more is asked for.
+    const done = v.speak("Medium, please.");
+    w.emit({ type: "audio", id: w.sent.filter((m) => m.type === "generate")[1].id, samples: new Float32Array(4), sampleRate: 24000 });
+    expect(texts()).toEqual(["Large, please.", "Medium, please."]);
+    v.stop();
+    return done;
+  });
+
+  it("keeps a prefetched reply when the same replies come again, and drops it when they go", () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine(deps(w, a.audio, basic));
+    v.load();
+    w.emit({ type: "ready" });
+    const texts = () => w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
+    v.prepareReplies(["A", "B"]);
+    v.prepareReply("B");
+    v.prepareReplies(["A", "B"]);
+    w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(1), sampleRate: 24000 });
+    expect(texts()).toEqual(["A", "B"]);
+    // Gone from the screen before its turn: never made.
+    const w2 = new FakeWorker();
+    const v2 = new VoiceEngine(deps(w2, a.audio, basic));
+    v2.load();
+    w2.emit({ type: "ready" });
+    v2.prepareReplies(["A", "B"]);
+    v2.prepareReply("B");
+    v2.prepareReplies(["C"]);
+    w2.emit({ type: "audio", id: w2.lastGenerate().id, samples: new Float32Array(1), sampleRate: 24000 });
+    expect(w2.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []))).toEqual(["A", "C"]);
   });
 
   it("new replies drop the old ones not made yet", () => {
@@ -364,6 +436,7 @@ describe("VoiceEngine", () => {
     w.emit({ type: "ready" });
     const texts = () => w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
     v.prepareReplies(["A", "B"]);
+    v.prepareReply("B");
     v.prepareReplies(["C", "A"]);
     w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(1), sampleRate: 24000 });
     expect(texts()).toEqual(["A", "C"]);
@@ -429,7 +502,7 @@ describe("VoiceEngine", () => {
     v.load();
     w.emit({ type: "ready" });
     const gens = () => w.sent.filter((m): m is Extract<VoiceWorkerRequest, { type: "generate" }> => m.type === "generate");
-    v.prepareReplies(["A", "B", "C", "D"]);
+    hover(v, ["A", "B", "C", "D"]);
     expect(gens().map((g) => g.text)).toEqual(["A", "B", "C"]);
     expect(gens().every((g) => !g.urgent)).toBe(true);
     void v.speak("Typed");
@@ -451,7 +524,7 @@ describe("VoiceEngine", () => {
     v.load();
     w.emit({ type: "ready" });
     const gens = () => w.sent.filter((m): m is Extract<VoiceWorkerRequest, { type: "generate" }> => m.type === "generate");
-    v.prepareReplies(["A", "B", "C"]);
+    hover(v, ["A", "B", "C"]);
     expect(gens().map((g) => [g.text, g.urgent])).toEqual([["A", false], ["B", false], ["C", false]]);
     void v.speak("Typed");
     expect(gens().at(-1)).toMatchObject({ text: "Typed", urgent: true });
@@ -467,7 +540,7 @@ describe("VoiceEngine", () => {
     v.load();
     w.emit({ type: "ready" });
     const gens = () => w.sent.filter((m): m is Extract<VoiceWorkerRequest, { type: "generate" }> => m.type === "generate");
-    v.prepareReplies(["A", "B", "C", "D"]);
+    hover(v, ["A", "B", "C", "D"]);
     expect(gens().map((g) => g.text)).toEqual(["A", "B", "C"]);
     void v.speak("D");
     // Sent at once, before any line settles: after idle a busy line can take a whole cold start.
@@ -487,7 +560,7 @@ describe("VoiceEngine", () => {
     w.emit({ type: "ready" });
     const gens = () => w.sent.filter((m): m is Extract<VoiceWorkerRequest, { type: "generate" }> => m.type === "generate");
     const urgents = () => w.sent.filter((m) => m.type === "urgent");
-    v.prepareReplies(["A", "B", "C", "D"]);
+    hover(v, ["A", "B", "C", "D"]);
     const b = gens().find((g) => g.text === "B")!;
     void v.speak("B");
     void v.speak("B");
@@ -536,7 +609,7 @@ describe("VoiceEngine", () => {
     expect(v.source).toBe("waking");
     v.load();
     w.emit({ type: "ready" });
-    v.prepareReplies(["A", "B"]);
+    hover(v, ["A", "B"]);
     const [a1, b1] = w.sent.filter((m) => m.type === "generate") as Extract<VoiceWorkerRequest, { type: "generate" }>[];
     w.emit({ type: "audio", id: a1.id, samples: new Float32Array(1), sampleRate: 24000, backup: true });
     w.emit({ type: "audio", id: b1.id, samples: new Float32Array(1), sampleRate: 24000 });
@@ -545,6 +618,77 @@ describe("VoiceEngine", () => {
     expect(v.source).toBe("awake");
     const texts = w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
     expect(texts).toEqual(["A", "B", "A"]);
+  });
+});
+
+describe("the clip cache", () => {
+  function natural(over: { voice?: () => string; speed?: () => number; parallel?: number } = {}) {
+    const worker = new FakeWorker();
+    const a = fakeAudio();
+    const b = fakeBasic();
+    const engine = new VoiceEngine({ ...deps(worker, a.audio, b.basic), naturalWaitMs: 5000, ...over });
+    engine.load();
+    worker.emit({ type: "ready" });
+    const generated = () => worker.sent.filter((m): m is Extract<VoiceWorkerRequest, { type: "generate" }> => m.type === "generate");
+    const answer = () => worker.emit({ type: "audio", id: worker.lastGenerate().id, samples: new Float32Array(3), sampleRate: 24000 });
+    return { engine, worker, audio: a, generated, answer };
+  }
+
+  it("same voice+speed+text returns the cached clip; concurrent calls share one request", async () => {
+    const t = natural();
+    // Three calls before the clip arrives (a hover, the first-reply preparation, a tap): one request.
+    t.engine.prepareReply("Large, please.");
+    t.engine.prepareReplies(["Large, please."]);
+    const said = t.engine.speak("Large, please.");
+    expect(t.generated()).toHaveLength(1);
+    t.answer();
+    await vi.waitFor(() => expect(t.audio.played).toEqual([3]));
+    t.audio.finish();
+    await said;
+    // And once it is made, saying it again asks for nothing.
+    const again = t.engine.speak("Large, please.");
+    await vi.waitFor(() => expect(t.audio.played).toEqual([3, 3]));
+    t.audio.finish();
+    await again;
+    expect(t.generated()).toHaveLength(1);
+  });
+
+  it("a different voice, speed or text is a different clip", () => {
+    let voice = "f_us_bright";
+    let speed = 1;
+    const t = natural({ voice: () => voice, speed: () => speed, parallel: 4 });
+    t.engine.prepareReply("Hi");
+    t.engine.prepareReply("Hi there");
+    voice = "m_us_deep";
+    t.engine.prepareReply("Hi");
+    speed = 0.85;
+    t.engine.prepareReply("Hi");
+    expect(t.generated().map((g) => [g.voice, g.speed, g.text])).toEqual([
+      ["f_us_bright", 1, "Hi"],
+      ["f_us_bright", 1, "Hi there"],
+      ["m_us_deep", 1, "Hi"],
+      ["m_us_deep", 0.85, "Hi"],
+    ]);
+  });
+
+  it("evicts the least recently used after 50", () => {
+    const t = natural();
+    for (let i = 0; i < 50; i++) {
+      t.engine.prepareReply(`Line ${i}`);
+      t.answer();
+    }
+    expect(t.generated()).toHaveLength(50);
+    // Line 0 is used again, so it is no longer the oldest: line 1 is.
+    t.engine.prepareReply("Line 0");
+    expect(t.generated()).toHaveLength(50);
+    t.engine.prepareReply("Line 50");
+    t.answer();
+    expect(t.generated()).toHaveLength(51);
+    t.engine.prepareReply("Line 0");
+    expect(t.generated()).toHaveLength(51);
+    t.engine.prepareReply("Line 1");
+    expect(t.generated().at(-1)?.text).toBe("Line 1");
+    expect(t.generated()).toHaveLength(52);
   });
 });
 

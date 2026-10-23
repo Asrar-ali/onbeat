@@ -30,6 +30,7 @@ const h = vi.hoisted(() => {
     },
     load: () => {},
     prepare: () => {},
+    prepareReply: (() => {}) as (text: string) => void,
     prepareReplies: (() => {}) as (texts: string[]) => void,
     speak: async (text: string) => {
       for (const cb of listeners.start) cb(text);
@@ -523,6 +524,18 @@ describe("ConversationScreen voice", () => {
     answer("Large, please.", "Medium, please.");
     await waitFor(() => expect(prepare).toHaveBeenLastCalledWith(["Large, please.", "Medium, please."]));
     prepare.mockRestore();
+  });
+
+  it("hover or focus on a reply prefetches its clip", async () => {
+    const prefetch = vi.spyOn(h.voice, "prepareReply");
+    await startWithMaya();
+    await partnerSays("What size?");
+    answer("Large, please.", "Medium, please.", "Small, please.");
+    await userEvent.hover(await screen.findByRole("button", { name: "Medium, please." }));
+    expect(prefetch).toHaveBeenLastCalledWith("Medium, please.");
+    act(() => screen.getByRole("button", { name: "Small, please." }).focus());
+    expect(prefetch).toHaveBeenLastCalledWith("Small, please.");
+    prefetch.mockRestore();
   });
 
   it("says the voice is getting ready while a line waits for it", async () => {
