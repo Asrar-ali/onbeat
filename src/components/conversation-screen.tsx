@@ -529,6 +529,8 @@ function Screen() {
   };
 
   const toggleLearning = (on: boolean) => {
+    // Turning it on is the user's own choice, made beside the sentence that says what is sent.
+    if (on) markLearningTold();
     setLearning(on);
     if (!on && registry) void clearQueues(registry.keyValue, registry.list().map((p) => p.id));
   };

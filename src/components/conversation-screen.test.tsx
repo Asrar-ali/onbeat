@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
+import { forgetSettings } from "@/lib/settings";
 import type { SuggestInput, SuggestUpdate } from "@/lib/suggest/client";
 import type { Reply } from "@/lib/types";
 import { DEFAULT_VOICE } from "@/lib/voice/choices";
@@ -185,9 +186,24 @@ function hidePage() {
   Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
 }
 
+/**
+ * What the browser has saved. The privacy question is already answered unless a test says otherwise,
+ * so flows that press Listen don't meet the sheet.
+ */
+function saved(values: Record<string, string> = {}) {
+  localStorage.clear();
+  localStorage.setItem("onbeat:privacy-asked", "yes");
+  for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
+  forgetSettings();
+}
+
+/** Suggested notes are off until chosen: this is someone who has chosen them. */
+const OPTED_INTO_NOTES = { "onbeat:learning": "on", "onbeat:learning-told": "yes" };
+
 const liveRegion = () => document.querySelector<HTMLElement>('[aria-live="polite"]')!;
 
 beforeEach(() => {
+  saved();
   h.requests.length = 0;
   h.voice.stop = vi.fn();
   h.setCurrentVoice.mockClear();
@@ -460,6 +476,7 @@ describe("ConversationScreen new conversation", () => {
   });
 
   it("sends the finished conversation's lines for suggested notes", async () => {
+    saved(OPTED_INTO_NOTES);
     await setUpPriya();
     await partnerSays("Your new carer Ana starts on Monday.");
     await userEvent.type(screen.getByLabelText("Type a reply"), "Great, thanks for telling me{Enter}");
@@ -648,6 +665,8 @@ describe("ConversationScreen voice", () => {
 });
 
 describe("ConversationScreen learning", () => {
+  beforeEach(() => saved(OPTED_INTO_NOTES));
+
   it("learns from the partner and the user, and a kept suggestion becomes a note", async () => {
     h.setLearnAnswer((body) => [{ action: "add", kind: "person", name: "Ana", text: "Ana is my new carer. She starts on Monday.", lineIds: [body.lines[0].id] }]);
     await setUpPriya();
@@ -814,6 +833,7 @@ describe("ConversationScreen cloud caption corrections", () => {
   });
 
   it("learns from the corrected line", async () => {
+    saved(OPTED_INTO_NOTES);
     await setUpPriya();
     piece("Your fizzy oh moved", 1_000, 2_000);
     act(() => h.hear("turnRevised", { from: "Your fizzy oh moved", to: "Your physio moved." }));
@@ -879,6 +899,7 @@ describe("ConversationScreen pauses in one line", () => {
   });
 
   it("learns from the whole line once", async () => {
+    saved(OPTED_INTO_NOTES);
     await setUpPriya();
     piece("Your physio", 1_000, 2_000);
     piece("moved to Thursdays.", 3_000, 4_000);

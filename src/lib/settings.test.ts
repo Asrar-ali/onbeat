@@ -1,5 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forgetSettings, getSettings, learningTold, markLearningTold, setCloudCaptions, setDigitKeys, setJoinLines, setLearning, setTheme, subscribeSettings } from "./settings";
+import {
+  cloudCaptionsActive,
+  confirmPrivacyChoices,
+  forgetSettings,
+  getSettings,
+  learningTold,
+  markLearningTold,
+  setAutoHold,
+  setCaptionSize,
+  setCloudCaptions,
+  setDigitKeys,
+  setFloorTone,
+  setJoinLines,
+  setLearning,
+  setOffTheRecord,
+  setSimpleLanguage,
+  setTheme,
+  subscribeSettings,
+} from "./settings";
 
 afterEach(() => {
   localStorage.clear();
@@ -8,13 +26,63 @@ afterEach(() => {
 });
 
 describe("settings", () => {
-  it("defaults to the system theme, number keys on, cloud captions on, suggested notes on and pauses kept in one line", () => {
-    expect(getSettings()).toEqual({ theme: "system", digitKeys: true, cloudCaptions: true, learning: true, joinLines: true });
+  it("new users default captions and learning off", () => {
+    expect(getSettings()).toEqual({
+      theme: "system",
+      digitKeys: true,
+      cloudCaptions: false,
+      learning: false,
+      joinLines: true,
+      captionSize: "m",
+      floorTone: "polite",
+      autoHold: false,
+      simpleLanguage: false,
+      privacyChoicesAsked: false,
+      offTheRecord: false,
+    });
   });
 
-  it("keeps cloud captions on for someone who turned them on before they were the default", () => {
+  it("stored values survive the new fields (migration)", () => {
+    // What an earlier version left behind: every choice it could save, and none of the new ones.
+    localStorage.setItem("onbeat:theme", "contrast");
+    localStorage.setItem("onbeat:digit-keys", "off");
     localStorage.setItem("onbeat:cloud-captions", "on");
+    localStorage.setItem("onbeat:learning", "off");
+    localStorage.setItem("onbeat:join-lines", "off");
+    localStorage.setItem("onbeat:learning-told", "yes");
+    expect(getSettings()).toEqual({
+      theme: "contrast",
+      digitKeys: false,
+      cloudCaptions: true,
+      learning: false,
+      joinLines: false,
+      captionSize: "m",
+      floorTone: "polite",
+      autoHold: false,
+      simpleLanguage: false,
+      privacyChoicesAsked: false,
+      offTheRecord: false,
+    });
+    expect(learningTold()).toBe(true);
+    // Reading the settings changed nothing in storage.
+    expect(localStorage.length).toBe(6);
+  });
+
+  it("reads a stored choice of on for notes, which earlier versions never saved", () => {
+    localStorage.setItem("onbeat:learning", "on");
+    expect(getSettings().learning).toBe(true);
+  });
+
+  it("saves cloud captions as on or off, and a new user has made no choice", () => {
+    expect(localStorage.getItem("onbeat:cloud-captions")).toBeNull();
+    setCloudCaptions(true);
+    expect(localStorage.getItem("onbeat:cloud-captions")).toBe("on");
+    forgetSettings();
     expect(getSettings().cloudCaptions).toBe(true);
+    setCloudCaptions(false);
+    expect(localStorage.getItem("onbeat:cloud-captions")).toBe("off");
+    forgetSettings();
+    expect(getSettings().cloudCaptions).toBe(false);
   });
 
   it("keeps pauses in one line for someone whose saved settings predate it", () => {
@@ -33,23 +101,64 @@ describe("settings", () => {
     expect(getSettings().joinLines).toBe(true);
   });
 
-  it("saves cloud captions turned off, and forgets it when turned back on", () => {
-    setCloudCaptions(false);
-    expect(localStorage.getItem("onbeat:cloud-captions")).toBe("off");
+  it("saves learning as on or off", () => {
+    setLearning(true);
+    expect(localStorage.getItem("onbeat:learning")).toBe("on");
     forgetSettings();
-    expect(getSettings().cloudCaptions).toBe(false);
-    setCloudCaptions(true);
-    expect(localStorage.getItem("onbeat:cloud-captions")).toBeNull();
-    expect(getSettings().cloudCaptions).toBe(true);
-  });
-
-  it("saves learning turned off, and forgets it when turned back on", () => {
+    expect(getSettings().learning).toBe(true);
     setLearning(false);
     expect(localStorage.getItem("onbeat:learning")).toBe("off");
     forgetSettings();
     expect(getSettings().learning).toBe(false);
-    setLearning(true);
-    expect(localStorage.getItem("onbeat:learning")).toBeNull();
+  });
+
+  it("saves the caption size, the floor tone, auto-hold and simple mode, and forgets a choice that matches the default", () => {
+    setCaptionSize("xl");
+    setFloorTone("casual");
+    setAutoHold(true);
+    setSimpleLanguage(true);
+    forgetSettings();
+    expect(getSettings()).toMatchObject({ captionSize: "xl", floorTone: "casual", autoHold: true, simpleLanguage: true });
+    setCaptionSize("m");
+    setFloorTone("polite");
+    setAutoHold(false);
+    setSimpleLanguage(false);
+    expect(localStorage.getItem("onbeat:caption-size")).toBeNull();
+    expect(localStorage.getItem("onbeat:floor-tone")).toBeNull();
+    expect(localStorage.getItem("onbeat:auto-hold")).toBeNull();
+    expect(localStorage.getItem("onbeat:simple-language")).toBeNull();
+  });
+
+  it("ignores an unknown saved caption size or floor tone", () => {
+    localStorage.setItem("onbeat:caption-size", "huge");
+    localStorage.setItem("onbeat:floor-tone", "rude");
+    expect(getSettings()).toMatchObject({ captionSize: "m", floorTone: "polite" });
+  });
+
+  it("changes both privacy choices and records the question as asked in one step", () => {
+    const cb = vi.fn();
+    subscribeSettings(cb);
+    confirmPrivacyChoices({ cloudCaptions: true, learning: false });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(getSettings()).toMatchObject({ cloudCaptions: true, learning: false, privacyChoicesAsked: true });
+    forgetSettings();
+    expect(getSettings()).toMatchObject({ cloudCaptions: true, learning: false, privacyChoicesAsked: true });
+  });
+
+  it("keeps off the record to this page: it is never saved", () => {
+    setOffTheRecord(true);
+    expect(getSettings().offTheRecord).toBe(true);
+    expect(localStorage.length).toBe(0);
+    forgetSettings();
+    expect(getSettings().offTheRecord).toBe(false);
+  });
+
+  it("sends nothing to the cloud for captions while off the record, whatever is saved", () => {
+    setCloudCaptions(true);
+    expect(cloudCaptionsActive()).toBe(true);
+    setOffTheRecord(true);
+    expect(cloudCaptionsActive()).toBe(false);
+    expect(getSettings().cloudCaptions).toBe(true);
   });
 
   it("remembers that the user was told about suggested notes", () => {

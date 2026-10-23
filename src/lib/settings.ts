@@ -6,15 +6,34 @@
 export const THEMES = ["system", "light", "dark", "contrast"] as const;
 export type ThemeChoice = (typeof THEMES)[number];
 
+export const CAPTION_SIZES = ["s", "m", "l", "xl"] as const;
+export type CaptionSize = (typeof CAPTION_SIZES)[number];
+/** How much larger or smaller the other person's captions and the thread's text are than usual. */
+export const CAPTION_SCALE: Record<CaptionSize, number> = { s: 0.875, m: 1, l: 1.25, xl: 1.5 };
+
+export const FLOOR_TONES = ["polite", "casual"] as const;
+export type FloorTone = (typeof FLOOR_TONES)[number];
+
 export interface Settings {
   theme: ThemeChoice;
   digitKeys: boolean;
-  /** Send the other person's finished lines to Deepgram Nova-3 for more accurate captions. On unless the user turns it off. */
+  /** Send the other person's finished lines to Deepgram Nova-3 for more accurate captions. Off until the user turns it on. */
   cloudCaptions: boolean;
-  /** Suggest notes from conversations. On unless the user turns it off. */
+  /** Suggest notes from conversations. Off until the user turns it on. */
   learning: boolean;
   /** When the other person pauses for a moment and carries on, their words stay in one line. On unless the user turns it off. */
   joinLines: boolean;
+  captionSize: CaptionSize;
+  /** Wording of the floor bar's lines. */
+  floorTone: FloorTone;
+  /** Say the floor bar's hold line when the user starts typing while the other person is still talking. */
+  autoHold: boolean;
+  /** Shorter replies in plainer words. */
+  simpleLanguage: boolean;
+  /** The first-Listen sheet about what leaves the device has been answered. */
+  privacyChoicesAsked: boolean;
+  /** For this page only, never saved: nothing is queued for suggested notes and Clearer captions are off. */
+  offTheRecord: boolean;
 }
 
 const THEME_KEY = "onbeat:theme";
@@ -23,6 +42,11 @@ const CLOUD_CAPTIONS_KEY = "onbeat:cloud-captions";
 const LEARNING_KEY = "onbeat:learning";
 const LEARNING_TOLD_KEY = "onbeat:learning-told";
 const JOIN_LINES_KEY = "onbeat:join-lines";
+const CAPTION_SIZE_KEY = "onbeat:caption-size";
+const FLOOR_TONE_KEY = "onbeat:floor-tone";
+const AUTO_HOLD_KEY = "onbeat:auto-hold";
+const SIMPLE_LANGUAGE_KEY = "onbeat:simple-language";
+const PRIVACY_ASKED_KEY = "onbeat:privacy-asked";
 
 let current: Settings | null = null;
 const listeners = new Set<() => void>();
@@ -46,19 +70,40 @@ function write(key: string, value: string | null) {
 export function getSettings(): Settings {
   if (!current) {
     const theme = read(THEME_KEY);
+    const size = read(CAPTION_SIZE_KEY);
+    const tone = read(FLOOR_TONE_KEY);
     current = {
       theme: THEMES.includes(theme as ThemeChoice) ? (theme as ThemeChoice) : "system",
       digitKeys: read(DIGIT_KEYS_KEY) !== "off",
-      // Earlier versions saved "on" when it was turned on; that still reads as on.
-      cloudCaptions: read(CLOUD_CAPTIONS_KEY) !== "off",
-      learning: read(LEARNING_KEY) !== "off",
+      // Only a saved "on" turns these on: someone who never chose has them off. Earlier versions
+      // saved "on" for cloud captions and nothing for notes; a saved "off" stays off.
+      cloudCaptions: read(CLOUD_CAPTIONS_KEY) === "on",
+      learning: read(LEARNING_KEY) === "on",
       joinLines: read(JOIN_LINES_KEY) !== "off",
+      captionSize: CAPTION_SIZES.includes(size as CaptionSize) ? (size as CaptionSize) : "m",
+      floorTone: FLOOR_TONES.includes(tone as FloorTone) ? (tone as FloorTone) : "polite",
+      autoHold: read(AUTO_HOLD_KEY) === "on",
+      simpleLanguage: read(SIMPLE_LANGUAGE_KEY) === "on",
+      privacyChoicesAsked: read(PRIVACY_ASKED_KEY) === "yes",
+      offTheRecord: false,
     };
   }
   return current;
 }
 
-const SERVER_SETTINGS: Settings = { theme: "system", digitKeys: true, cloudCaptions: true, learning: true, joinLines: true };
+const SERVER_SETTINGS: Settings = {
+  theme: "system",
+  digitKeys: true,
+  cloudCaptions: false,
+  learning: false,
+  joinLines: true,
+  captionSize: "m",
+  floorTone: "polite",
+  autoHold: false,
+  simpleLanguage: false,
+  privacyChoicesAsked: false,
+  offTheRecord: false,
+};
 export const getServerSettings = (): Settings => SERVER_SETTINGS;
 
 export function subscribeSettings(cb: () => void): () => void {
@@ -83,14 +128,56 @@ export function setDigitKeys(on: boolean) {
   update({ digitKeys: on });
 }
 
+/** Saved either way, so a choice the user made can be told apart from no choice at all. */
 export function setCloudCaptions(on: boolean) {
-  write(CLOUD_CAPTIONS_KEY, on ? null : "off");
+  write(CLOUD_CAPTIONS_KEY, on ? "on" : "off");
   update({ cloudCaptions: on });
 }
 
 export function setLearning(on: boolean) {
-  write(LEARNING_KEY, on ? null : "off");
+  write(LEARNING_KEY, on ? "on" : "off");
   update({ learning: on });
+}
+
+/**
+ * The first-Listen sheet was confirmed: both choices are saved and the question is marked as asked,
+ * in one step, so nothing changes until then.
+ */
+export function confirmPrivacyChoices(choices: { cloudCaptions: boolean; learning: boolean }) {
+  write(CLOUD_CAPTIONS_KEY, choices.cloudCaptions ? "on" : "off");
+  write(LEARNING_KEY, choices.learning ? "on" : "off");
+  write(PRIVACY_ASKED_KEY, "yes");
+  update({ ...choices, privacyChoicesAsked: true });
+}
+
+export function setCaptionSize(size: CaptionSize) {
+  write(CAPTION_SIZE_KEY, size === "m" ? null : size);
+  update({ captionSize: size });
+}
+
+export function setFloorTone(tone: FloorTone) {
+  write(FLOOR_TONE_KEY, tone === "polite" ? null : tone);
+  update({ floorTone: tone });
+}
+
+export function setAutoHold(on: boolean) {
+  write(AUTO_HOLD_KEY, on ? "on" : null);
+  update({ autoHold: on });
+}
+
+export function setSimpleLanguage(on: boolean) {
+  write(SIMPLE_LANGUAGE_KEY, on ? "on" : null);
+  update({ simpleLanguage: on });
+}
+
+/** Not written anywhere: it ends with the page. */
+export function setOffTheRecord(on: boolean) {
+  update({ offTheRecord: on });
+}
+
+/** Whether finished lines go to Deepgram: the setting, unless this conversation is off the record. */
+export function cloudCaptionsActive(settings: Settings = getSettings()): boolean {
+  return settings.cloudCaptions && !settings.offTheRecord;
 }
 
 export function setJoinLines(on: boolean) {
