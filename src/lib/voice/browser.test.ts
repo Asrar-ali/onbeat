@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerLike } from "@/lib/worker-like";
-import { lazyWorker, warmServer } from "./browser";
+import { lazyWorker, unlockAudioOnFirstGesture, warmServer } from "./browser";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -112,6 +112,73 @@ describe("speakViaServer", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(speakViaServer(req, ctrl.signal)).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("unlockAudioOnFirstGesture", () => {
+  function fakeContext() {
+    const source = { buffer: null as unknown, connect: vi.fn(), start: vi.fn() };
+    return {
+      source,
+      destination: {},
+      resume: vi.fn(async () => {}),
+      createBuffer: vi.fn(() => ({ silent: true })),
+      createBufferSource: vi.fn(() => source),
+    };
+  }
+  const stopListening: (() => void)[] = [];
+  afterEach(() => stopListening.splice(0).forEach((off) => off()));
+  const install = (ctx: ReturnType<typeof fakeContext> | null) => {
+    const off = unlockAudioOnFirstGesture(() => ctx as unknown as AudioContext | null);
+    stopListening.push(off);
+    return off;
+  };
+
+  it("first pointerdown resumes the context and plays a silent buffer once", () => {
+    const ctx = fakeContext();
+    install(ctx);
+    // On something inside the page: the listener is on the document, in the capture phase, so a handler that stops the event doesn't hide it.
+    const button = document.body.appendChild(document.createElement("button"));
+    button.addEventListener("pointerdown", (e) => e.stopPropagation());
+    button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    expect(ctx.createBuffer).toHaveBeenCalledWith(1, 1, 22050);
+    expect(ctx.source.buffer).toEqual({ silent: true });
+    expect(ctx.source.connect).toHaveBeenCalledWith(ctx.destination);
+    expect(ctx.source.start).toHaveBeenCalledTimes(1);
+    // And never again, from either kind of event.
+    button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    button.dispatchEvent(new Event("keydown", { bubbles: true }));
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    expect(ctx.source.start).toHaveBeenCalledTimes(1);
+    button.remove();
+  });
+
+  it("a first key press unlocks it too, and then a pointerdown does nothing more", () => {
+    const ctx = fakeContext();
+    install(ctx);
+    document.body.dispatchEvent(new Event("keydown", { bubbles: true }));
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    expect(ctx.source.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing before the first gesture, and nothing when the browser has no audio context", () => {
+    const ctx = fakeContext();
+    install(ctx);
+    expect(ctx.resume).not.toHaveBeenCalled();
+    install(null);
+    expect(() => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }))).not.toThrow();
+  });
+
+  it("doesn't throw when the context refuses", async () => {
+    const ctx = fakeContext();
+    ctx.resume.mockRejectedValue(new Error("not allowed"));
+    ctx.createBufferSource.mockImplementation(() => {
+      throw new Error("closed");
+    });
+    install(ctx);
+    expect(() => document.body.dispatchEvent(new Event("keydown", { bubbles: true }))).not.toThrow();
   });
 });
 

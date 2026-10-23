@@ -6,13 +6,45 @@ import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
 import { SpeakError, VoiceRouter } from "./router";
 import type { Pcm } from "./wav";
 
+/** The page's one audio context, made on first use. */
+let context: AudioContext | null = null;
+function audioContext(): AudioContext {
+  return (context ??= new AudioContext());
+}
+
+/**
+ * iOS Safari keeps an audio context silent until a sound is started inside a tap or a key press,
+ * and a reply's clip is usually played later than that. On the first pointerdown or keydown
+ * (capture phase, so nothing on the page can hide it), resume the context and play a one-sample
+ * silent buffer; after that the context stays unlocked. Returns a function that stops listening.
+ */
+export function unlockAudioOnFirstGesture(getContext: () => AudioContext | null, target: Document = document): () => void {
+  const events = ["pointerdown", "keydown"] as const;
+  const stop = () => events.forEach((type) => target.removeEventListener(type, unlock, true));
+  function unlock() {
+    stop();
+    try {
+      const ctx = getContext();
+      if (!ctx) return;
+      void ctx.resume().catch(() => {});
+      const node = ctx.createBufferSource();
+      node.buffer = ctx.createBuffer(1, 1, 22050);
+      node.connect(ctx.destination);
+      node.start(0);
+    } catch {
+      // No Web Audio, or a browser that won't unlock: nothing to do here, and nothing to break.
+    }
+  }
+  events.forEach((type) => target.addEventListener(type, unlock, { capture: true }));
+  return stop;
+}
+
 export function webAudioOut(): AudioOut {
-  let ctx: AudioContext | null = null;
   let source: AudioBufferSourceNode | null = null;
   let finishCurrent: (() => void) | null = null;
   return {
     play(samples, sampleRate) {
-      ctx ??= new AudioContext();
+      const ctx = audioContext();
       void ctx.resume();
       this.stop();
       const buffer = ctx.createBuffer(1, samples.length, sampleRate);
@@ -153,6 +185,7 @@ let engine: VoiceEngine | null = null;
 
 export function getBrowserVoice(): VoiceEngine {
   if (engine) return engine;
+  if (typeof document !== "undefined") unlockAudioOnFirstGesture(audioContext);
   // Kokoro, the backup voice, is only made (and its model only downloaded) after the voice server has failed once.
   const kokoro =
     typeof Worker === "undefined" ? null : lazyWorker(() => new Worker(new URL("../../workers/voice.worker.ts", import.meta.url), { type: "module" }));
