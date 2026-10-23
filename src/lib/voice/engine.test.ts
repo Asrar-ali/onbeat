@@ -129,7 +129,30 @@ describe("VoiceEngine", () => {
     expect(fellBack).toEqual(["Broken"]);
   });
 
-  it("waits longer for a line long enough to be made in parts", async () => {
+  it("falls back to the device voice after 2,000 ms when the clip isn't ready", async () => {
+    vi.useFakeTimers();
+    try {
+      const w = new FakeWorker();
+      const a = fakeAudio();
+      const { basic, spoken } = fakeBasic();
+      // No naturalWaitMs: the default wait is the one under test.
+      const v = new VoiceEngine({ worker: w, audio: a.audio, basic, voice: () => "af_heart", speed: () => 1 });
+      const fellBack: string[] = [];
+      v.on("fallback", (t) => fellBack.push(t));
+      v.load();
+      w.emit({ type: "ready" });
+      void v.speak("Slow one");
+      await vi.advanceTimersByTimeAsync(1_900);
+      expect(spoken).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(spoken).toEqual(["Slow one"]);
+      expect(fellBack).toEqual(["Slow one"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives a line made in parts the same wait for its first part, not one wait per part", async () => {
     vi.useFakeTimers();
     try {
       const w = new FakeWorker();
@@ -138,14 +161,13 @@ describe("VoiceEngine", () => {
       const v = new VoiceEngine({ ...deps(w, a.audio, basic), naturalWaitMs: 5000 });
       v.load();
       w.emit({ type: "ready" });
-      // 700 characters: three parts of at most 300, so three times the wait.
+      // 700 characters: three parts of at most 300.
       const long = Array.from({ length: 70 }, () => "Word word.").join(" ").slice(0, 700);
       void v.speak(long);
-      await vi.advanceTimersByTimeAsync(14_900);
+      await vi.advanceTimersByTimeAsync(4_900);
       expect(spoken).toEqual([]);
-      w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(3), sampleRate: 24000 });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(a.played).toEqual([3]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(spoken).toEqual([long]);
     } finally {
       vi.useRealTimers();
     }

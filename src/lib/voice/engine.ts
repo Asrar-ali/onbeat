@@ -46,11 +46,13 @@ type Events = {
 };
 
 /**
- * Once the natural voice is ready, a reply waits this long for its clip rather than being said
- * in the device's voice, which sounds nothing like the one the user chose. A clip takes a few
- * seconds on a laptop's processor; a sample's first use of a voice also downloads its file.
+ * Once the natural voice is ready, a reply waits this long for its clip before the device's voice
+ * says it instead. Someone who types to talk can't wait longer in silence: a clip from the voice
+ * server takes 1 to 2 s, so more than 2 s means it is cold or down. The clip is still made and
+ * cached, so the same line is in the chosen voice next time.
  */
-const REPLY_WAIT_MS = 20_000;
+const REPLY_WAIT_MS = 2_000;
+/** A sample is not in a hurry: it waits for that voice rather than playing the device's, which would be a different voice. */
 const SAMPLE_WAIT_MS = 20_000;
 
 export interface VoiceEngineDeps {
@@ -131,10 +133,9 @@ export class VoiceEngine {
     for (const t of texts) this.prepare(t);
   }
 
-  /** Speaks a reply in the current voice. A long line is made in parts, so it waits the full time for each. */
+  /** Speaks a reply in the current voice. A long line starts with its first part and waits the same time for each part after it. */
   speak(text: string): Promise<void> {
-    const parts = splitLine(text, MAX_LINE).length;
-    return this.play(text, (this.deps.naturalWaitMs ?? REPLY_WAIT_MS) * parts);
+    return this.play(text, this.deps.naturalWaitMs ?? REPLY_WAIT_MS);
   }
 
   /**
