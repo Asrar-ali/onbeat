@@ -49,7 +49,7 @@ import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
-import { ContextButton, ContextChips } from "./context-bar";
+import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
 import { DemoChip } from "./demo-chip";
 import { FLOOR_LINES, FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
@@ -739,6 +739,8 @@ function Screen() {
             <div className="typing-hide px-4 pb-3">
               <ContextButton {...contextProps} />
             </div>
+          ) : inConversation && settings.offTheRecord ? (
+            <OffTheRecordStrip />
           ) : undefined
         }
       />

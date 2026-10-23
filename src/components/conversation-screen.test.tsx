@@ -1236,6 +1236,18 @@ describe("ConversationScreen off the record", () => {
     expect(h.learnBodies[0].lines.map((l) => l.text)).toEqual(["Your physio moved to Thursdays.", "Same time as before."]);
   });
 
+  it("says so under the top bar while it is on, on a wide screen", async () => {
+    await startWithMaya();
+    // The announcement is a separate, screen-reader-only copy outside the top bar.
+    const topBar = () => within(screen.getByRole("banner"));
+    const line = "Off the record. No notes are suggested and captions stay on this device.";
+    expect(topBar().queryByText(line)).toBeNull();
+    await userEvent.click(toggle());
+    expect(topBar().getByText(line)).toBeVisible();
+    await userEvent.click(toggle());
+    expect(topBar().queryByText(line)).toBeNull();
+  });
+
   it("is never saved: a new visit starts on the record", async () => {
     await startWithMaya();
     await userEvent.click(toggle());

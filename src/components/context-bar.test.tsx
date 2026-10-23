@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ContextButton, ContextChips } from "./context-bar";
+import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
 
 const props = (over: Partial<Parameters<typeof ContextChips>[0]> = {}) => ({
   places: [],
@@ -27,9 +27,19 @@ describe("ContextChips", () => {
     expect(onOffTheRecord).toHaveBeenLastCalledWith(false);
   });
 
-  it("is at least 48 px tall", () => {
+  it("is a 48 px button that fits the top bar: an icon, named and described for everyone", () => {
     render(<ContextChips {...props()} />);
-    expect(screen.getByRole("button", { name: "Off the record" })).toHaveClass("min-h-12");
+    const toggle = screen.getByRole("button", { name: "Off the record" });
+    expect(toggle).toHaveClass("size-12");
+    expect(toggle).toHaveAttribute("title", "Off the record");
+    expect(toggle).toHaveTextContent("");
+  });
+});
+
+describe("OffTheRecordStrip", () => {
+  it("says in words what off the record means", () => {
+    render(<OffTheRecordStrip />);
+    expect(screen.getByText("Off the record. No notes are suggested and captions stay on this device.")).toBeVisible();
   });
 });
 

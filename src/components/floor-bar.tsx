@@ -17,17 +17,18 @@ export const holdLine = (tone: FloorTone): string => FLOOR_LINES[tone][0];
 /**
  * One tap says the line. Always shown, even while typing on a phone: that is when it is needed.
  * One row that scrolls sideways on phones so it doesn't take the keyboard's room; it wraps from 640 px.
+ * From 1024 px the chips are a little tighter so the longest set still fits the tray in one row.
  */
 export function FloorBar({ tone, onSay }: { tone: FloorTone; onSay: (text: string) => void }) {
   return (
     // The padding and negative margin leave room for the focus ring, which the scrolling row would clip.
-    <div role="group" aria-label="Say right away" className="-m-1.5 flex gap-2 overflow-x-auto p-1.5 sm:flex-wrap sm:overflow-visible">
+    <div role="group" aria-label="Say right away" className="-m-1.5 flex gap-2 overflow-x-auto p-1.5 sm:flex-wrap sm:overflow-visible lg:gap-1.5">
       {FLOOR_LINES[tone].map((line) => (
         <button
           key={line}
           type="button"
           onClick={() => onSay(line)}
-          className="min-h-12 shrink-0 rounded-full border-2 border-edge bg-raised px-4 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
+          className="min-h-12 shrink-0 rounded-full border-2 border-edge bg-raised px-4 lg:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
         >
           {line}
         </button>

@@ -253,6 +253,26 @@ body {
   line-height: calc(1.875rem * var(--caption-scale, 1));
 }
 
+/*
+ * Short laptop screens (under 800 px tall, from 1024 px wide): the floor bar takes a row of the tray, so the
+ * tray gives back what it can and the thread keeps the room it had. The type box's label is read out but
+ * not shown (its placeholder says the same), as on phones while typing; padding and gaps tighten.
+ */
+@media (width >= 64rem) and (height < 50rem) {
+  .tray {
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+  .typing-quiet {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* A new reply fades in; each new text is a new list item, so this runs once per reply. */
 .reply-in {
   animation: reply-in 150ms ease-out;
