@@ -92,6 +92,15 @@ describe("POST /api/suggest", () => {
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain("cloudflare");
   });
 
+  it("accepts the recent conversation, at most 4 turns of 300 chars", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse("x")));
+    const turn = { speaker: "partner", text: "Morning!" };
+    expect((await POST(req({ ...body, history: [turn, { speaker: "user", text: "Morning, Sam." }] }))).status).toBe(200);
+    expect((await POST(req({ ...body, history: [turn, turn, turn, turn, turn] }))).status).toBe(400);
+    expect((await POST(req({ ...body, history: [{ speaker: "partner", text: "x".repeat(301) }] }))).status).toBe(400);
+    expect((await POST(req({ ...body, history: [{ speaker: "narrator", text: "Hi" }] }))).status).toBe(400);
+  });
+
   it("rejects invalid bodies and bad JSON", async () => {
     expect((await POST(req({ ...body, maxWords: 99 }))).status).toBe(400);
     expect((await POST(req("{nope"))).status).toBe(400);
@@ -135,5 +144,18 @@ describe("POST /api/suggest", () => {
     vi.stubGlobal("fetch", vi.fn(async () => sseResponse("x")));
     const res = await POST(req(body, { origin: "http://localhost:3000" }));
     expect(res.status).not.toBe(403);
+  });
+
+  // Last in the file: the route remembers the retired model for 10 minutes.
+  it("skips a provider whose model was decommissioned on later requests", async () => {
+    const fetchMock = vi.fn(async (url: unknown) =>
+      String(url).includes("groq")
+        ? new Response('{"error":{"message":"The model has been decommissioned.","code":"model_decommissioned"}}', { status: 400 })
+        : sseResponse("x"),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await POST(req(body))).headers.get("x-onbeat-provider")).toBe("cloudflare");
+    expect((await POST(req(body))).headers.get("x-onbeat-provider")).toBe("cloudflare");
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("groq"))).toHaveLength(1);
   });
 });

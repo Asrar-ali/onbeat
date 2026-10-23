@@ -10,6 +10,8 @@ const MAX_BODY_CHARS = 16_000;
 const limiter = createRateLimiter({ limit: 30, windowMs: 60_000 });
 // Remembers which provider answered 429 so the next requests skip it until it recovers.
 const cooldown = createCooldown();
+// Remembers which provider's model is gone (decommissioned or unknown), so the next requests skip it for 10 minutes.
+const deadModels = createCooldown();
 
 export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return json({ error: "forbidden" }, 403);
@@ -34,6 +36,7 @@ export async function POST(request: Request): Promise<Response> {
       order,
       configs: providerConfigs(),
       cooldown,
+      deadModels,
       signal: request.signal,
     });
     const body = parsed.data;
