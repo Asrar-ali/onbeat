@@ -6,7 +6,7 @@ import type { Reply } from "@/lib/types";
 import { RequestBudget, type RequestPriority } from "./budget";
 import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequestBody } from "./protocol";
 import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
-import { isNearDuplicate, validateReply, type ValidationSources } from "./validate";
+import { guardReply, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 export interface SuggestInput extends RequestInput {
   /** How much the request matters when the budget is low. Defaults to "final". */
@@ -170,8 +170,11 @@ export class SuggestClient {
       } else {
         if (replies.length >= 3) return;
         if (!validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok) return;
-        if (replies.some((r) => isNearDuplicate(r.text, parsed.text))) return;
-        replies.push({ text: parsed.text, noteIds: parsed.noteIds, source: "model" });
+        // An unbacked answer to a health, identity or consent question becomes "One moment, let me
+        // type that."; a second one is a duplicate and is dropped.
+        const shown = guardReply({ text: parsed.text, noteIds: parsed.noteIds }, sources);
+        if (replies.some((r) => isNearDuplicate(r.text, shown.text))) return;
+        replies.push({ ...shown, source: "model" });
       }
       if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
     };

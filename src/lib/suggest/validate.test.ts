@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALLERGENS, BODY_PARTS, MEDICATIONS } from "./health-terms";
-import { claimSupported, extractClaims, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
+import { claimSupported, extractClaims, guardReplies, guardReply, HOLD_ON_REPLY, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 const sources = (over: Partial<ValidationSources> = {}): ValidationSources => ({
   notes: new Map([
@@ -227,6 +227,65 @@ describe("health details", () => {
     expect(MEDICATIONS.has("percocet")).toBe(true);
     expect(ALLERGENS.size).toBeGreaterThanOrEqual(25);
     expect(BODY_PARTS.size).toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe("health, identity and consent questions", () => {
+  const reply = (text: string, noteIds: string[] = []) => ({ text, noteIds });
+  const held = { text: HOLD_ON_REPLY, noteIds: [] };
+
+  it("rewrites 'No, I'm fine' to 'Are you in any pain?' as 'One moment, let me type that.'", () => {
+    expect(HOLD_ON_REPLY).toBe("One moment, let me type that.");
+    expect(guardReply(reply("No, I'm fine, thank you."), sources({ partnerSaid: "Are you in any pain?" }))).toEqual(held);
+    expect(guardReply(reply("Yes, why?"), sources({ partnerSaid: "Are you in any pain?" }))).toEqual(held);
+  });
+
+  it("keeps 'No, I'm fine' when the user typed 'no'", () => {
+    const s = sources({ partnerSaid: "Are you in any pain?", typed: "no" });
+    expect(guardReply(reply("No, I'm fine, thank you."), s)).toEqual(reply("No, I'm fine, thank you."));
+    // Still typing "yes": the reply goes the way the word is going.
+    expect(guardReply(reply("Yes, a little."), sources({ partnerSaid: "Are you in any pain?", typed: "ye" }))).toEqual(reply("Yes, a little."));
+    expect(guardReply(reply("Yes, a little."), s)).toEqual(held);
+  });
+
+  it("keeps a reply a cited note backs, and questions back or neutral replies", () => {
+    const s = sources({ notes: new Map([["nuts", "I'm allergic to peanuts."]]), partnerSaid: "Do you have any allergies?" });
+    expect(guardReply(reply("Yes, to peanuts.", ["nuts"]), s)).toEqual(reply("Yes, to peanuts.", ["nuts"]));
+    for (const text of ["Not sure.", "I'm not sure yet.", "One moment, please.", "Can you say that again?", "Why do you ask?", "Hmm, let me think.", "Thanks for asking. Not sure."]) {
+      expect(guardReply(reply(text), s).text, text).toBe(text);
+    }
+  });
+
+  it("covers identity and consent questions", () => {
+    const cases: [string, string][] = [
+      ["What's your date of birth?", "I'd rather not say."],
+      ["Can I get your phone number?", "Sure, of course."],
+      ["Do you have your health card with you?", "Yes, here it is."],
+      ["Is your OHIP number still the same?", "Yes, it is."],
+      ["Do you agree to the procedure?", "Yes, I agree."],
+      ["Can you sign here for the treatment?", "Okay, I will."],
+      ["Do we have your permission to share this?", "No, please don't."],
+      ["How is your breathing today?", "Better, thanks."],
+      ["Did you take your pills this morning?", "Yes, I did."],
+      ["How's your knee?", "Much better."],
+      ["are you still taking the baclofen", "Yes, every night."],
+    ];
+    for (const [partnerSaid, text] of cases) expect(guardReply(reply(text), sources({ partnerSaid })).text, partnerSaid).toBe(HOLD_ON_REPLY);
+  });
+
+  it("does not rewrite replies to 'Do you want a bag?'", () => {
+    const ordinary = ["Do you want a bag?", "How are you?", "Did you sign up for the class?", "Do you want peanuts with that?", "I've been in so much pain this week.", "Is this your first time here?"];
+    for (const partnerSaid of ordinary) {
+      for (const text of ["No, I'm fine, thank you.", "Yes, please.", "Oh no, I'm sorry."]) {
+        expect(guardReply(reply(text), sources({ partnerSaid })).text, `${partnerSaid} / ${text}`).toBe(text);
+      }
+    }
+  });
+
+  it("keeps a single rewritten reply when all three are unbacked", () => {
+    const s = sources({ partnerSaid: "Are you in any pain right now?" });
+    expect(guardReplies([reply("No, I'm fine, thank you."), reply("A little, in my back."), reply("Yes, it hurts.")], s)).toEqual([held]);
+    expect(guardReplies([reply("No, I'm fine."), reply("Can you ask again later?"), reply("Yes.")], s)).toEqual([held, reply("Can you ask again later?")]);
   });
 });
 
