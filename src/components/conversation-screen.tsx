@@ -23,6 +23,7 @@ import { buildNote, type DraftNote } from "@/lib/profiles/notes";
 import { ProfileRegistry, profileVoice } from "@/lib/profiles/registry";
 import { exportFileName, exportProfile, parseImport } from "@/lib/profiles/transfer";
 import {
+  cloudCaptionsActive,
   confirmPrivacyChoices,
   getServerSettings,
   getSettings,
@@ -291,6 +292,12 @@ function Screen() {
       setPrivacyOpen(true);
     } else void hearing.start();
   };
+
+  // The listen control shows when captions are sent to Deepgram; this reads it out, once, as it begins.
+  const captionsGoToCloud = hearingStatus === "listening" && cloudCaptionsActive(settings);
+  useEffect(() => {
+    if (captionsGoToCloud) announce("Captions use Deepgram.");
+  }, [captionsGoToCloud, announce]);
 
   // Every new set of replies on screen is announced; queued updates collapse to the latest.
   useEffect(() => {
@@ -673,7 +680,9 @@ function Screen() {
     partnerId: state.partnerId,
     onChange: (placeId?: string, partnerId?: string) => dispatch({ type: "setContext", placeId, partnerId }),
   };
-  const listen = <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} onToggle={toggleListening} />;
+  const listen = (
+    <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
+  );
   const openTheySaid = () => setTheySaidOpen(true);
 
   return (

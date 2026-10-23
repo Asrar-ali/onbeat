@@ -1176,3 +1176,36 @@ describe("ConversationScreen privacy sheet", () => {
     expect(screen.queryByText("Before you listen")).toBeNull();
   });
 });
+
+describe("ConversationScreen captions indicator", () => {
+  const listening = () =>
+    act(() => {
+      h.hearing.status = "listening";
+      h.hear("status", "listening");
+    });
+
+  it("says Captions use Deepgram, and announces it, while listening with Clearer captions on", async () => {
+    saved({ "onbeat:cloud-captions": "on" });
+    await startWithMaya();
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    listening();
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Captions use Deepgram"), { timeout: 2000 });
+  });
+
+  it("does not say it with Clearer captions off", async () => {
+    await startWithMaya();
+    listening();
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+  });
+
+  it("follows the Clearer captions setting while listening", async () => {
+    await startWithMaya();
+    listening();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Clearer captions" }));
+    expect(screen.getByText("Captions use Deepgram")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Clearer captions" }));
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+  });
+});

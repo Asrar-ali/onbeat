@@ -194,6 +194,19 @@ describe("ListenControl", () => {
     expect(screen.getByText(/Microphone is off/).closest("p")).not.toHaveClass("sr-only");
   });
 
+  it("says in words that captions use Deepgram while listening with Clearer captions on", () => {
+    const { rerender } = render(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions onToggle={() => {}} />);
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+    // The button keeps its name.
+    expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
+    rerender(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions={false} onToggle={() => {}} />);
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    rerender(<ListenControl hearing={null} status="off" progress={0} cloudCaptions onToggle={() => {}} />);
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    rerender(<ListenControl hearing={null} status="loading" progress={50} cloudCaptions onToggle={() => {}} />);
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+  });
+
   it("shows the download progress on the button without changing its name", () => {
     render(<ListenControl hearing={null} status="loading" progress={42} onToggle={() => {}} />);
     const button = screen.getByRole("button", { name: "Listen" });

@@ -1,6 +1,6 @@
 "use client";
 
-import { Microphone, MicrophoneSlash } from "@phosphor-icons/react";
+import { CloudArrowUp, Microphone, MicrophoneSlash } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { Hearing, HearingStatus } from "@/lib/hearing/engine";
 
@@ -18,16 +18,18 @@ interface Props {
   hearing: Hearing | null;
   status: HearingStatus;
   progress: number;
+  /** Clearer captions are on: each finished line is sent to Deepgram, and the control says so while listening. */
+  cloudCaptions?: boolean;
   onToggle: () => void;
 }
 
 /** States where the sentence tells the user what went wrong and what to do; only these show on screen. */
 const PROBLEMS = new Set<HearingStatus>(["denied", "unavailable", "error", "interrupted"]);
 
-export function ListenControl({ hearing, status, progress, onToggle }: Props) {
+export function ListenControl({ hearing, status, progress, cloudCaptions = false, onToggle }: Props) {
   const on = status === "listening" || status === "loading";
   return (
-    <div className="relative">
+    <div className="relative flex flex-wrap items-center gap-2">
       <button
         type="button"
         aria-pressed={on}
@@ -46,6 +48,13 @@ export function ListenControl({ hearing, status, progress, onToggle }: Props) {
         )}
         {status === "listening" && <LevelMeter hearing={hearing} />}
       </button>
+      {status === "listening" && cloudCaptions && (
+        // Always on screen while it is true: audio is leaving the device. It is read out once, by the screen.
+        <span className="inline-flex min-h-10 items-center gap-1.5 rounded-full border-2 border-ink bg-raised px-3 text-label font-bold">
+          <CloudArrowUp aria-hidden="true" size={20} weight="bold" />
+          Captions use Deepgram
+        </span>
+      )}
       {/* Always read out; on screen only when something went wrong. */}
       <p
         className={
