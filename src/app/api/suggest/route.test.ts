@@ -146,6 +146,21 @@ describe("POST /api/suggest", () => {
     expect(res.status).not.toBe(403);
   });
 
+  // Near the end of the file: the route remembers the claim check's 429.
+  it("passes replies unchecked while the claim check is rate limited", async () => {
+    vi.stubEnv("CLAIM_CHECK", "on");
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
+      if (!sent.stream) return new Response("{}", { status: 429, headers: { "retry-after": "60" } });
+      return sseResponse('{"reply":"Large, please.","notes":[]}\n{"reply":"I went to the park.","notes":[]}\n');
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await POST(req(body));
+    expect(await res.text()).toBe('{"reply":"Large, please.","notes":[]}\n{"reply":"I went to the park.","notes":[]}\n');
+    // One stream and one check: the second reply wasn't checked.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   // Last in the file: the route remembers the retired model for 10 minutes.
   it("skips a provider whose model was decommissioned on later requests", async () => {
     const fetchMock = vi.fn(async (url: unknown) =>
