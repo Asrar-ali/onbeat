@@ -27,6 +27,17 @@ describe("warmServer", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
     expect(await warmServer()).toBe(true);
   });
+
+  it("is false for an outage (a 5xx or no network), but rejects with the status when the answer is about the request", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    expect(await warmServer()).toBe(false);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    expect(await warmServer()).toBe(false);
+    for (const status of [401, 429]) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"session"}', { status })));
+      await expect(warmServer()).rejects.toMatchObject({ status });
+    }
+  });
 });
 
 /** A 16-bit mono WAV of `n` samples. */
@@ -116,15 +127,25 @@ describe("speakViaServer", () => {
 });
 
 describe("unlockAudioOnFirstGesture", () => {
-  function fakeContext() {
+  /**
+   * `refusals`: how many resume() calls stay pending, as WebKit's do when they aren't made inside a
+   * gesture it counts as unlocking; the next one after those puts the context in the running state.
+   */
+  function fakeContext(refusals = 0) {
     const source = { buffer: null as unknown, connect: vi.fn(), start: vi.fn() };
-    return {
+    const ctx = {
+      state: "suspended" as "suspended" | "running",
       source,
       destination: {},
-      resume: vi.fn(async () => {}),
+      resume: vi.fn((): Promise<void> => {
+        if (ctx.resume.mock.calls.length <= refusals) return new Promise<void>(() => {});
+        ctx.state = "running";
+        return Promise.resolve();
+      }),
       createBuffer: vi.fn(() => ({ silent: true })),
       createBufferSource: vi.fn(() => source),
     };
+    return ctx;
   }
   const stopListening: (() => void)[] = [];
   afterEach(() => stopListening.splice(0).forEach((off) => off()));
@@ -133,52 +154,100 @@ describe("unlockAudioOnFirstGesture", () => {
     stopListening.push(off);
     return off;
   };
+  const GESTURES = ["pointerdown", "pointerup", "click", "touchend", "keydown"];
+  const fire = (type: string, on: EventTarget = document.body) => on.dispatchEvent(new Event(type, { bubbles: true }));
+  /** Lets the promise resume() returned settle. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  it("first pointerdown resumes the context and plays a silent buffer once", () => {
+  it("first pointerdown resumes the context and plays a silent buffer once", async () => {
     const ctx = fakeContext();
     install(ctx);
     // On something inside the page: the listener is on the document, in the capture phase, so a handler that stops the event doesn't hide it.
     const button = document.body.appendChild(document.createElement("button"));
     button.addEventListener("pointerdown", (e) => e.stopPropagation());
-    button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    fire("pointerdown", button);
     expect(ctx.resume).toHaveBeenCalledTimes(1);
     expect(ctx.createBuffer).toHaveBeenCalledWith(1, 1, 22050);
     expect(ctx.source.buffer).toEqual({ silent: true });
     expect(ctx.source.connect).toHaveBeenCalledWith(ctx.destination);
+    expect(ctx.source.start).toHaveBeenCalledWith(0);
     expect(ctx.source.start).toHaveBeenCalledTimes(1);
-    // And never again, from either kind of event.
-    button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    button.dispatchEvent(new Event("keydown", { bubbles: true }));
+    // The context is running now, so nothing more happens, from any of the gestures.
+    await settled();
+    for (const type of GESTURES) fire(type, button);
     expect(ctx.resume).toHaveBeenCalledTimes(1);
     expect(ctx.source.start).toHaveBeenCalledTimes(1);
     button.remove();
   });
 
-  it("a first key press unlocks it too, and then a pointerdown does nothing more", () => {
-    const ctx = fakeContext();
+  it("keeps listening until the context is running", async () => {
+    // WebKit leaves a resume() that a touch's pointerdown made pending; the click that follows is the gesture it counts.
+    const ctx = fakeContext(1);
     install(ctx);
-    document.body.dispatchEvent(new Event("keydown", { bubbles: true }));
-    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    fire("pointerdown");
+    await settled();
+    expect(ctx.state).toBe("suspended");
     expect(ctx.resume).toHaveBeenCalledTimes(1);
     expect(ctx.source.start).toHaveBeenCalledTimes(1);
+    // Still listening: the next gesture tries again, and this time it takes.
+    fire("click");
+    await settled();
+    expect(ctx.state).toBe("running");
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(ctx.source.start).toHaveBeenCalledTimes(2);
+    // And now the listeners are gone.
+    for (const type of GESTURES) fire(type);
+    await settled();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(ctx.source.start).toHaveBeenCalledTimes(2);
   });
 
-  it("does nothing before the first gesture, and nothing when the browser has no audio context", () => {
+  it("a click alone unlocks", async () => {
+    const ctx = fakeContext();
+    install(ctx);
+    fire("click");
+    await settled();
+    expect(ctx.state).toBe("running");
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    expect(ctx.source.start).toHaveBeenCalledTimes(1);
+    for (const type of GESTURES) fire(type);
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("any one of pointerdown, pointerup, click, touchend and keydown unlocks it, once", async () => {
+    for (const type of GESTURES) {
+      const ctx = fakeContext();
+      const off = install(ctx);
+      fire(type);
+      await settled();
+      expect(ctx.state, type).toBe("running");
+      expect(ctx.resume, type).toHaveBeenCalledTimes(1);
+      for (const again of GESTURES) fire(again);
+      expect(ctx.resume, type).toHaveBeenCalledTimes(1);
+      off();
+    }
+  });
+
+  it("does nothing before the first gesture, and stops listening when the browser has no audio context", () => {
     const ctx = fakeContext();
     install(ctx);
     expect(ctx.resume).not.toHaveBeenCalled();
-    install(null);
-    expect(() => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }))).not.toThrow();
+    const off = install(null);
+    expect(() => fire("pointerdown")).not.toThrow();
+    off();
   });
 
-  it("doesn't throw when the context refuses", async () => {
+  it("doesn't throw when the context refuses, and tries again on the next gesture", async () => {
     const ctx = fakeContext();
     ctx.resume.mockRejectedValue(new Error("not allowed"));
     ctx.createBufferSource.mockImplementation(() => {
       throw new Error("closed");
     });
     install(ctx);
-    expect(() => document.body.dispatchEvent(new Event("keydown", { bubbles: true }))).not.toThrow();
+    expect(() => fire("keydown")).not.toThrow();
+    await settled();
+    expect(() => fire("click")).not.toThrow();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
   });
 });
 

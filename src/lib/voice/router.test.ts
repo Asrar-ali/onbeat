@@ -61,13 +61,20 @@ function heldSpeak(abortable = true) {
 function setUp(over: Partial<RouterDeps> = {}) {
   const kokoro = new FakeKokoro();
   let warmAnswer: (ok: boolean) => void = () => {};
-  const warm = vi.fn(() => new Promise<boolean>((r) => (warmAnswer = r)));
+  let warmRefuse: (err: unknown) => void = () => {};
+  const warm = vi.fn(
+    () =>
+      new Promise<boolean>((resolve, reject) => {
+        warmAnswer = resolve;
+        warmRefuse = reject;
+      }),
+  );
   const speak = vi.fn<RouterDeps["speak"]>(async () => wav());
   const router = new VoiceRouter({ kokoro, speak, warm, ...over });
   const got: VoiceWorkerMessage[] = [];
   router.onmessage = (e) => got.push(e.data as VoiceWorkerMessage);
   const gen = (id: number, text: string, urgent = false) => router.postMessage({ type: "generate", id, text, voice: "m_gb_gentle", speed: 1, urgent });
-  return { kokoro, warm, speak, router, got, gen, wake: (ok: boolean) => warmAnswer(ok) };
+  return { kokoro, warm, speak, router, got, gen, wake: (ok: boolean) => warmAnswer(ok), refuse: (err: unknown) => warmRefuse(err) };
 }
 /** The line from the bug report: 495 characters, over the voice server's 300. */
 const LONG =
@@ -620,6 +627,52 @@ describe("VoiceRouter and Kokoro's 90 MB download", () => {
     cold.wake(false);
     await vi.waitFor(() => expect(types(cold.got)).toContain("source:down"));
     expect(loads(cold)).toHaveLength(1);
+  });
+
+  it("a 503 loads Kokoro, and so does a network error", async () => {
+    for (const failure of [new SpeakError(503), new SpeakError(500), new TypeError("Failed to fetch")]) {
+      const t = setUp({ speak: vi.fn(async () => { throw failure; }) });
+      await awake(t);
+      t.gen(1, "One", true);
+      await vi.waitFor(() => expect(loads(t)).toHaveLength(1));
+      expect(answered(t.got)).toEqual([1]);
+    }
+  });
+
+  it("a 401 or 429 falls back to the device voice but does not load Kokoro", async () => {
+    for (const status of [400, 401, 429]) {
+      const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(status); }) });
+      await awake(t);
+      // Each line is answered at once for the device voice, however many are refused: it is never an outage.
+      for (let id = 1; id <= 3; id++) t.gen(id, `Line ${id}`, true);
+      await vi.waitFor(() => expect(answered(t.got)).toEqual([1, 2, 3]));
+      expect(t.got.filter((m) => m.type === "error")).toHaveLength(3);
+      expect(t.kokoro.sent).toEqual([]);
+      expect(types(t.got)).not.toContain("source:down");
+      // Not even once the retry timers have had their say.
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(t.kokoro.sent).toEqual([]);
+    }
+  });
+
+  it("a refused wake call (401, 429) marks the voice down for a minute without loading Kokoro", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "load" });
+    t.refuse(new SpeakError(401));
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
+    // Nothing is coming to speak: the engine is told so, rather than waiting on a download that won't start.
+    expect(t.got.at(-1)).toMatchObject({ type: "error", message: "No natural voice is available" });
+    expect(t.got.at(-1)).not.toHaveProperty("id");
+    t.gen(1, "One", true);
+    t.gen(2, "Two");
+    expect(answered(t.got)).toEqual([1, 2]);
+    expect(t.kokoro.sent).toEqual([]);
+    // And the minute's retry goes through, and brings the voice back once the session is there.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.warm).toHaveBeenCalledTimes(2);
+    t.wake(true);
+    await vi.waitFor(() => expect(t.got.at(-1)).toEqual({ type: "source", source: "awake" }));
+    expect(t.kokoro.sent).toEqual([]);
   });
 
   it("uses Kokoro for lines once it has loaded", async () => {

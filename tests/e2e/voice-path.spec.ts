@@ -22,12 +22,14 @@ function silence(): Buffer {
 }
 
 type Body = { text: string; voice: string; speed: number; format?: string };
-type Answer = "fail" | { type: string; body: Buffer };
+/** "fail": the voice server is down (503). "session": it refuses the call, wake call included (401, no session cookie). */
+type Answer = "fail" | "session" | { type: string; body: Buffer };
 
 /** A voice server that wakes at once and answers each line the same way. Returns the lines asked for. */
 async function voiceServer(page: Page, answer: Answer = { type: "audio/wav", body: silence() }) {
   const bodies: Body[] = [];
   await page.route("**/api/speak**", async (route) => {
+    if (answer === "session") return route.fulfill({ status: 401, contentType: "application/json", body: '{"error":"session"}' });
     if (route.request().url().includes("warm=1")) return route.fulfill({ status: 204 });
     bodies.push(route.request().postDataJSON());
     return answer === "fail"
@@ -107,6 +109,22 @@ test("Kokoro is requested after the voice server fails once, and that line is sa
   await expect.poll(() => kokoro.length).toBeGreaterThan(0);
 });
 
+test("a missing session (401) is said by the device voice at once and never downloads Kokoro", async ({ page }) => {
+  await prepare(page);
+  const kokoro = await watchKokoro(page);
+  await voiceServer(page, "session");
+  await page.goto("/");
+  await setUpTom(page);
+  await page.getByLabel("Type a reply").fill("Hello there");
+  const asked = Date.now();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => spoken(page), { timeout: 5000 }).toContain("Hello there");
+  expect(Date.now() - asked).toBeLessThan(1500);
+  await page.waitForTimeout(1500);
+  // A refusal is about the request, not an outage: the wake call and the line were both refused, and nothing downloaded.
+  expect(kokoro).toEqual([]);
+});
+
 test("a data saver keeps Kokoro away even after the voice server fails", async ({ page }) => {
   await prepare(page);
   await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true }, configurable: true }));
@@ -151,14 +169,21 @@ test("plays an MP3 clip, which a browser that can't play Ogg Opus asks for", asy
   expect(await spoken(page)).toEqual([]);
 });
 
-test("the first tap plays a one-sample silent buffer to unlock audio, once", async ({ page }) => {
+test("a tap plays one-sample silent buffers to unlock audio until the context is running, then stops", async ({ page }) => {
   await prepare(page);
   await watchAudio(page);
   await voiceServer(page);
   await page.goto("/");
   await setUpTom(page);
-  // Setting up took many taps and key presses; the unlock came from the first of them.
-  expect((await played(page)).filter((n) => n === 1)).toHaveLength(1);
+  const silent = async () => (await played(page)).filter((n) => n === 1).length;
+  // A tap is pointerdown, pointerup and click, each of which tries; a few more only if the context was slow to start.
+  const first = await silent();
+  expect(first).toBeGreaterThanOrEqual(1);
+  expect(first).toBeLessThanOrEqual(6);
+  // Setting up took many more taps and key presses: the context was running, so none of them added one.
+  await page.mouse.click(5, 5);
+  await page.keyboard.press("Shift");
+  expect(await silent()).toBe(first);
 });
 
 test("only the first reply's clip is made ahead; hovering or focusing another makes it", async ({ page }) => {

@@ -14,26 +14,36 @@ function audioContext(): AudioContext {
 }
 
 /**
- * iOS Safari keeps an audio context silent until a sound is started inside a tap or a key press,
- * and a reply's clip is usually played later than that. On the first pointerdown or keydown
- * (capture phase, so nothing on the page can hide it), resume the context and play a one-sample
- * silent buffer; after that the context stays unlocked. Returns a function that stops listening.
+ * iOS Safari keeps an audio context silent until a sound is started inside a gesture it counts as
+ * unlocking, and a reply's clip is usually played later than that. Which gestures count differs
+ * (a touch's pointerdown may not; its pointerup, touchend and click do), and a resume() made in the
+ * wrong one stays pending. So every one of those events, and key presses, in the capture phase (so
+ * nothing on the page can hide them), resumes the context and plays a one-sample silent buffer, until
+ * the context is running. Returns a function that stops listening.
  */
 export function unlockAudioOnFirstGesture(getContext: () => AudioContext | null, target: Document = document): () => void {
-  const events = ["pointerdown", "keydown"] as const;
+  const events = ["pointerdown", "pointerup", "click", "touchend", "keydown"] as const;
   const stop = () => events.forEach((type) => target.removeEventListener(type, unlock, true));
   function unlock() {
-    stop();
+    let ctx: AudioContext | null = null;
     try {
-      const ctx = getContext();
-      if (!ctx) return;
-      void ctx.resume().catch(() => {});
-      const node = ctx.createBufferSource();
-      node.buffer = ctx.createBuffer(1, 1, 22050);
-      node.connect(ctx.destination);
+      ctx = getContext();
+    } catch {
+      // No Web Audio.
+    }
+    if (!ctx) return stop();
+    const context = ctx;
+    try {
+      void context.resume().then(
+        () => context.state === "running" && stop(),
+        () => {},
+      );
+      const node = context.createBufferSource();
+      node.buffer = context.createBuffer(1, 1, 22050);
+      node.connect(context.destination);
       node.start(0);
     } catch {
-      // No Web Audio, or a browser that won't unlock: nothing to do here, and nothing to break.
+      // A browser that won't unlock yet: the next gesture tries again, and nothing here breaks.
     }
   }
   events.forEach((type) => target.addEventListener(type, unlock, { capture: true }));
@@ -147,14 +157,21 @@ export async function speakViaServer(req: { text: string; voice: string; speed: 
   }
 }
 
-/** Starts the voice server; true once it answers that it's ready, false after a minute. */
+/**
+ * Starts the voice server; true once it answers that it's ready, false when it is down or doesn't
+ * answer within a minute. Rejects with SpeakError(4xx) when the call was refused (no session, rate
+ * limited): that is about the request, not an outage.
+ */
 export async function warmServer(): Promise<boolean> {
+  let res: Response;
   try {
     // The route gives a cold start 55 s; a stalled connection must not leave the voice waking.
-    return (await fetch("/api/speak?warm=1", { method: "POST", signal: AbortSignal.timeout(60_000) })).ok;
+    res = await fetch("/api/speak?warm=1", { method: "POST", signal: AbortSignal.timeout(60_000) });
   } catch {
     return false;
   }
+  if (res.status >= 400 && res.status < 500) throw new SpeakError(res.status);
+  return res.ok;
 }
 
 /** A worker made on its first message, so its code (and Kokoro's ~90 MB model) isn't fetched until a line needs it. */
@@ -197,7 +214,8 @@ export function getBrowserVoice(): VoiceEngine {
   if (typeof document !== "undefined")
     startKeepWarm({
       ping: async () => {
-        const ok = await warmServer();
+        // A refusal counts as a failed ping, like any other.
+        const ok = await warmServer().catch(() => false);
         if (ok) worker.warmed();
         return ok;
       },

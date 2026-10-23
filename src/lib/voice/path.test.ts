@@ -43,14 +43,19 @@ describe("the voice path: the voice server, Kokoro and the device voice", () => 
     expect(kokoro.sent).toEqual([{ type: "load" }]);
   });
 
-  it("falls back at once on a network error, a missing session (401) and a paused voice (503)", async () => {
-    for (const failure of [new TypeError("Failed to fetch"), new SpeakError(401), new SpeakError(503)]) {
-      const { engine, spoken } = engineOver(async () => { throw failure; }, new LoadingKokoro());
+  it("falls back at once on a network error, a missing session (401), a rate limit (429) and a paused voice (503)", async () => {
+    // Only a real outage (a network error or a 5xx) starts Kokoro's download; a refusal is about the request.
+    const outage = [new TypeError("Failed to fetch"), new SpeakError(503)];
+    const refused = [new SpeakError(401), new SpeakError(429)];
+    for (const failure of [...outage, ...refused]) {
+      const kokoro = new LoadingKokoro();
+      const { engine, spoken } = engineOver(async () => { throw failure; }, kokoro);
       engine.load();
       await vi.advanceTimersByTimeAsync(0);
       void engine.speak("Hello there");
       await vi.advanceTimersByTimeAsync(50);
       expect(spoken).toEqual(["Hello there"]);
+      expect(kokoro.sent).toEqual(outage.includes(failure) ? [{ type: "load" }] : []);
     }
   });
 });
