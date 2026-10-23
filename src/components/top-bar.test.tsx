@@ -23,7 +23,7 @@ describe("TopBar", () => {
 describe("ContextChips", () => {
   it("chooses the place and the person", async () => {
     const onChange = vi.fn();
-    render(<ContextChips places={places} people={people} placeId="p1" onChange={onChange} />);
+    render(<ContextChips places={places} people={people} placeId="p1" onChange={onChange} offTheRecord={false} onOffTheRecord={vi.fn()} />);
     expect(screen.getByLabelText("Place")).toHaveValue("p1");
     await userEvent.selectOptions(screen.getByLabelText("Talking with"), "s1");
     expect(onChange).toHaveBeenCalledWith("p1", "s1");
@@ -33,7 +33,7 @@ describe("ContextChips", () => {
 describe("ContextButton", () => {
   it("names where and who, and changes them in a sheet", async () => {
     const onChange = vi.fn();
-    render(<ContextButton places={places} people={people} placeId="p1" partnerId="s1" onChange={onChange} />);
+    render(<ContextButton places={places} people={people} placeId="p1" partnerId="s1" onChange={onChange} offTheRecord={false} onOffTheRecord={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Where and who: Blue Door Café, Sam" }));
     const sheet = screen.getByRole("dialog", { name: "Where and who" });
     await userEvent.selectOptions(within(sheet).getByLabelText("Place"), "");
@@ -43,7 +43,7 @@ describe("ContextButton", () => {
   });
 
   it("gives the selects in the sheet an outline that meets 3:1", async () => {
-    render(<ContextButton places={places} people={people} onChange={vi.fn()} />);
+    render(<ContextButton places={places} people={people} onChange={vi.fn()} offTheRecord={false} onOffTheRecord={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Where and who: No place, Someone new" }));
     expect(screen.getByLabelText("Place")).toHaveClass("border-muted");
     expect(screen.getByLabelText("Talking with")).toHaveClass("border-muted");

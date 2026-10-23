@@ -1209,3 +1209,60 @@ describe("ConversationScreen captions indicator", () => {
     expect(screen.queryByText("Captions use Deepgram")).toBeNull();
   });
 });
+
+describe("ConversationScreen off the record", () => {
+  const toggle = () => screen.getByRole("button", { name: "Off the record" });
+
+  it("off the record blocks learning queueing", async () => {
+    saved(OPTED_INTO_NOTES);
+    await setUpPriya();
+    await partnerSays("Your old carer Ben has left.");
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    await partnerSays("Your new carer Ana starts on Monday.");
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Great, thanks for telling me{Enter}");
+    await partnerSays("She comes on weekday mornings.");
+    hidePage();
+    await new Promise((r) => setTimeout(r, 50));
+    // Neither what was said off the record nor what was waiting before it is sent.
+    expect(h.learnBodies).toHaveLength(0);
+
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    await partnerSays("Your physio moved to Thursdays.");
+    await partnerSays("Same time as before.");
+    hidePage();
+    await waitFor(() => expect(h.learnBodies).toHaveLength(1));
+    expect(h.learnBodies[0].lines.map((l) => l.text)).toEqual(["Your physio moved to Thursdays.", "Same time as before."]);
+  });
+
+  it("is never saved: a new visit starts on the record", async () => {
+    await startWithMaya();
+    await userEvent.click(toggle());
+    expect(localStorage.length).toBe(1);
+    expect(localStorage.getItem("onbeat:privacy-asked")).toBe("yes");
+  });
+
+  it("turns Clearer captions off for the conversation without changing the setting", async () => {
+    saved({ "onbeat:cloud-captions": "on" });
+    await startWithMaya();
+    act(() => {
+      h.hearing.status = "listening";
+      h.hear("status", "listening");
+    });
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+    await userEvent.click(toggle());
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    expect(localStorage.getItem("onbeat:cloud-captions")).toBe("on");
+    await userEvent.click(toggle());
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+  });
+
+  it("says when it starts and ends", async () => {
+    await startWithMaya();
+    await userEvent.click(toggle());
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Off the record. No notes are suggested and captions stay on this device."), { timeout: 2000 });
+    await userEvent.click(toggle());
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Back on the record."), { timeout: 2000 });
+  });
+});

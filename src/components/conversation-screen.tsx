@@ -36,6 +36,7 @@ import {
   setFloorTone,
   setJoinLines,
   setLearning,
+  setOffTheRecord,
   setSimpleLanguage,
   setTheme,
   subscribeSettings,
@@ -52,6 +53,7 @@ import { ContextButton, ContextChips } from "./context-bar";
 import { DemoChip } from "./demo-chip";
 import { FLOOR_LINES, FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
+import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { ListenControl } from "./listen-control";
 import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
@@ -244,8 +246,9 @@ function Screen() {
     kv: registry?.keyValue ?? null,
     profileId: activeProfileId,
     memory,
-    // Nothing is queued until the user has been told notes are suggested.
-    enabled: settings.learning && learningTold(),
+    // Nothing is queued until the user has chosen notes, or while off the record. Going off the
+    // record also drops lines still waiting, so nothing from before it is sent while it lasts.
+    enabled: settings.learning && learningTold() && !settings.offTheRecord,
   });
   /** Who the user is talking with and where, for the lines learning keeps. */
   const lineContext = useCallback(
@@ -679,6 +682,11 @@ function Screen() {
     placeId: state.placeId,
     partnerId: state.partnerId,
     onChange: (placeId?: string, partnerId?: string) => dispatch({ type: "setContext", placeId, partnerId }),
+    offTheRecord: settings.offTheRecord,
+    onOffTheRecord: (on: boolean) => {
+      setOffTheRecord(on);
+      announce(on ? OFF_THE_RECORD_ON : "Back on the record.");
+    },
   };
   const listen = (
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
