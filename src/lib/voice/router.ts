@@ -274,7 +274,7 @@ export class VoiceRouter implements WorkerLike {
       // One part after another: asking for the next at once could start a second, cold, server.
       for (const text of parts) {
         const clip = await this.deps.speak({ text, voice: job.voice, speed: job.speed }, ctrl.signal);
-        const { samples, sampleRate } = clip instanceof ArrayBuffer ? decodeWav(clip) : clip;
+        const { samples, sampleRate } = "samples" in clip ? clip : decodeWav(clip);
         this.failures = 0;
         this.lastLineAt = Date.now();
         // Each part goes as soon as it is made, so a long line starts playing while the rest is made.
