@@ -1,4 +1,5 @@
 import { en } from "@/lib/language-packs/en";
+import type { WorkerLike } from "@/lib/worker-like";
 import { DEFAULT_VOICE, speedValue, voiceId, type VoiceChoice } from "./choices";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
 import { SpeakError, VoiceRouter } from "./router";
@@ -90,14 +91,40 @@ export async function warmServer(): Promise<boolean> {
   }
 }
 
+/** A worker made on its first message, so its code (and Kokoro's ~90 MB model) isn't fetched until a line needs it. */
+export function lazyWorker(make: () => WorkerLike): WorkerLike {
+  let worker: WorkerLike | null = null;
+  const lazy: WorkerLike = {
+    onmessage: null,
+    postMessage(message, transfer) {
+      if (!worker) {
+        worker = make();
+        worker.onmessage = (e) => lazy.onmessage?.(e);
+      }
+      worker.postMessage(message, transfer);
+    },
+    terminate() {
+      worker?.terminate();
+      worker = null;
+    },
+  };
+  return lazy;
+}
+
+/** The browser's data saver is on: a big download isn't welcome. */
+function dataSaverOn(): boolean {
+  return typeof navigator !== "undefined" && (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+}
+
 let engine: VoiceEngine | null = null;
 
 export function getBrowserVoice(): VoiceEngine {
   if (engine) return engine;
+  // Kokoro, the backup voice, is only made (and its model only downloaded) after the voice server has failed once.
   const kokoro =
-    typeof Worker === "undefined" ? null : new Worker(new URL("../../workers/voice.worker.ts", import.meta.url), { type: "module" });
+    typeof Worker === "undefined" ? null : lazyWorker(() => new Worker(new URL("../../workers/voice.worker.ts", import.meta.url), { type: "module" }));
   // The engine's load() sends the wake call, so the voice server starts when the app opens.
-  const worker = new VoiceRouter({ kokoro, speak: speakViaServer, warm: warmServer });
+  const worker = new VoiceRouter({ kokoro, speak: speakViaServer, warm: warmServer, canDownload: () => !dataSaverOn() });
   engine = new VoiceEngine({ worker, audio: webAudioOut(), basic: browserBasicSpeech(), voice: () => current.voice, speed: () => current.speed, parallel: 3 });
   return engine;
 }

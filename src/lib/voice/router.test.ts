@@ -31,6 +31,11 @@ class FakeKokoro implements WorkerLike {
     if (this.auto) queueMicrotask(() => this.answer(msg.id));
   }
   terminate() {}
+  /** Kokoro was downloaded earlier in the session and is ready; `auto`: it also answers each line by itself. */
+  up(auto = false) {
+    this.auto = auto;
+    this.emit({ type: "ready" });
+  }
   emit(m: VoiceWorkerMessage) {
     if ((m.type === "audio" || m.type === "error") && m.id !== undefined) this.open = this.open.filter((id) => id !== m.id);
     this.onmessage?.({ data: m } as MessageEvent);
@@ -80,15 +85,25 @@ describe("VoiceRouter", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("loads Kokoro and wakes Chatterbox; ready once, when either is ready", async () => {
+  it("wakes Chatterbox and is ready once it answers", async () => {
     const t = setUp();
     t.router.postMessage({ type: "load" });
-    expect(t.kokoro.sent).toEqual([{ type: "load" }]);
     expect(t.warm).toHaveBeenCalledTimes(1);
+    t.wake(true);
+    await vi.waitFor(() => expect(types(t.got)).toEqual(["source:waking", "ready", "source:awake"]));
+  });
+
+  it("is ready once, when either Chatterbox or Kokoro is: Kokoro downloaded after Chatterbox was down", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "load" });
+    t.wake(false);
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
     t.kokoro.emit({ type: "progress", value: 40 });
     t.kokoro.emit({ type: "ready" });
+    await vi.advanceTimersByTimeAsync(60_000);
     t.wake(true);
-    await vi.waitFor(() => expect(types(t.got)).toEqual(["source:waking", "progress", "ready", "source:awake"]));
+    await vi.waitFor(() => expect(types(t.got).at(-1)).toBe("source:awake"));
+    expect(types(t.got)).toEqual(["source:waking", "source:down", "progress", "ready", "source:awake"]);
   });
 
   it("makes lines with Chatterbox once awake", async () => {
@@ -119,6 +134,7 @@ describe("VoiceRouter", () => {
 
   it("a slow line being said goes to Kokoro after 6 s", async () => {
     const t = setUp({ speak: vi.fn((_r, signal: AbortSignal) => new Promise<ArrayBuffer>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))) });
+    t.kokoro.up();
     t.router.postMessage({ type: "load" });
     t.wake(true);
     await vi.waitFor(() => expect(types(t.got)).toContain("source:awake"));
@@ -131,7 +147,7 @@ describe("VoiceRouter", () => {
 
   it("two failed lines mean down; a wake call every 60 s brings it back", async () => {
     const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503); }) });
-    t.kokoro.auto = true;
+    t.kokoro.up(true);
     t.router.postMessage({ type: "load" });
     t.wake(true);
     await vi.waitFor(() => expect(types(t.got)).toContain("source:awake"));
@@ -174,7 +190,7 @@ describe("VoiceRouter", () => {
   it("a 4xx answer goes to Kokoro without counting toward down", async () => {
     const speak = vi.fn(async () => { throw new SpeakError(429); });
     const t = setUp({ speak });
-    t.kokoro.auto = true;
+    t.kokoro.up(true);
     t.router.postMessage({ type: "load" });
     t.wake(true);
     await vi.waitFor(() => expect(types(t.got)).toContain("source:awake"));
@@ -226,7 +242,7 @@ describe("VoiceRouter", () => {
   it("gives a long line the 6 s wait for each part", async () => {
     const held = heldSpeak();
     const t = setUp({ speak: held.speak });
-    t.kokoro.auto = true;
+    t.kokoro.up(true);
     await awake(t);
     t.gen(1, LONG, true);
     const parts = splitLine(LONG, 300).length;
@@ -239,7 +255,7 @@ describe("VoiceRouter", () => {
   it("when a long line's first part fails, the whole line goes to Kokoro once", async () => {
     const held = heldSpeak();
     const t = setUp({ speak: held.speak });
-    t.kokoro.auto = true;
+    t.kokoro.up(true);
     await awake(t);
     t.gen(1, LONG, true);
     await vi.waitFor(() => expect(held.calls).toHaveLength(1));
@@ -253,7 +269,7 @@ describe("VoiceRouter", () => {
   it("when a later part fails, only the rest goes to Kokoro, sent as the closing piece", async () => {
     const held = heldSpeak();
     const t = setUp({ speak: held.speak });
-    t.kokoro.auto = true;
+    t.kokoro.up(true);
     await awake(t);
     t.gen(1, LONG, true);
     const parts = splitLine(LONG, 300);
@@ -283,6 +299,7 @@ describe("VoiceRouter", () => {
 
   it("an empty clip from the server is a failed line, not silence", async () => {
     const t = setUp({ speak: vi.fn(async () => wav(0)) });
+    t.kokoro.up();
     t.router.postMessage({ type: "load" });
     t.wake(true);
     await vi.waitFor(() => expect(types(t.got)).toContain("source:awake"));
@@ -335,6 +352,7 @@ describe("VoiceRouter", () => {
 
   it("a reply in flight to Chatterbox that becomes the line being said goes to Kokoro 6 s later", async () => {
     const t = setUp({ speak: vi.fn((_r, signal: AbortSignal) => new Promise<ArrayBuffer>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))) });
+    t.kokoro.up();
     t.router.postMessage({ type: "load" });
     t.wake(true);
     await vi.waitFor(() => expect(types(t.got)).toContain("source:awake"));
@@ -350,6 +368,7 @@ describe("VoiceRouter", () => {
 
   it("an in-flight reply that becomes urgent never waits longer than its first deadline", async () => {
     const t = setUp({ speak: vi.fn((_r, signal: AbortSignal) => new Promise<ArrayBuffer>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))) });
+    t.kokoro.up();
     t.router.postMessage({ type: "load" });
     t.wake(true);
     await vi.waitFor(() => expect(types(t.got)).toContain("source:awake"));
@@ -413,6 +432,7 @@ describe("VoiceRouter", () => {
   it("a waiting prepared line that becomes the line being said goes to Chatterbox at once, with the 6 s wait", async () => {
     const s = heldSpeak();
     const t = setUp({ speak: s.speak });
+    t.kokoro.up();
     await awake(t);
     t.gen(1, "A");
     t.gen(2, "B");
@@ -467,7 +487,7 @@ describe("VoiceRouter", () => {
   it("prepared lines waiting for Chatterbox go to Kokoro when it goes down, each answered once", async () => {
     const s = heldSpeak();
     const t = setUp({ speak: s.speak });
-    t.kokoro.auto = true;
+    t.kokoro.up(true);
     await awake(t);
     t.gen(1, "A");
     t.gen(2, "B");
@@ -519,6 +539,7 @@ describe("VoiceRouter", () => {
   it("when Kokoro fails to load, each line it had is answered once", async () => {
     const t = setUp();
     t.router.postMessage({ type: "load" });
+    t.kokoro.up();
     t.wake(false);
     await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
     t.gen(1, "A");
@@ -530,11 +551,130 @@ describe("VoiceRouter", () => {
     expect(t.kokoro.gens()).toHaveLength(1);
   });
 
+  it("while Kokoro is still downloading, a line is answered at once and not queued; a failed download changes nothing for it", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "load" });
+    t.wake(false);
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
+    t.gen(1, "A");
+    t.gen(2, "B");
+    expect(answered(t.got)).toEqual([1, 2]);
+    expect(t.kokoro.gens()).toHaveLength(0);
+    t.kokoro.emit({ type: "error", message: "blocked" });
+    expect(answered(t.got)).toEqual([1, 2]);
+    expect(t.got.at(-1)).toMatchObject({ type: "error", message: "No natural voice is available" });
+  });
+
   it("works with no Kokoro at all", async () => {
     const t = setUp({ kokoro: null });
     t.router.postMessage({ type: "load" });
     t.wake(true);
     await vi.waitFor(() => expect(types(t.got)).toEqual(["source:waking", "ready", "source:awake"]));
+  });
+});
+
+describe("VoiceRouter and Kokoro's 90 MB download", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const loads = (t: ReturnType<typeof setUp>) => t.kokoro.sent.filter((m) => m.type === "load");
+
+  it("does not load Kokoro at startup, or while Chatterbox makes the lines", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "load" });
+    expect(t.warm).toHaveBeenCalledTimes(1);
+    expect(t.kokoro.sent).toEqual([]);
+    t.wake(true);
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:awake"));
+    t.gen(1, "Hello", true);
+    t.gen(2, "Later");
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1, 2]));
+    expect(t.kokoro.sent).toEqual([]);
+  });
+
+  it("loads Kokoro after the first Chatterbox failure, once, and answers that line at once for the device voice", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503); }) });
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(loads(t)).toHaveLength(1));
+    // Kokoro is still downloading: the line is not queued behind it.
+    expect(t.got.at(-1)).toMatchObject({ type: "error", id: 1 });
+    expect(t.kokoro.gens()).toHaveLength(0);
+    t.gen(2, "Two", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1, 2]));
+    expect(loads(t)).toHaveLength(1);
+  });
+
+  it("loads Kokoro when a line times out, and when the wake call fails", async () => {
+    const slow = setUp({ speak: vi.fn((_r, signal: AbortSignal) => new Promise<ArrayBuffer>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))) });
+    await awake(slow);
+    slow.gen(1, "Slow", true);
+    await vi.advanceTimersByTimeAsync(5900);
+    expect(loads(slow)).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(loads(slow)).toHaveLength(1);
+
+    const cold = setUp();
+    cold.router.postMessage({ type: "load" });
+    expect(loads(cold)).toHaveLength(0);
+    cold.wake(false);
+    await vi.waitFor(() => expect(types(cold.got)).toContain("source:down"));
+    expect(loads(cold)).toHaveLength(1);
+  });
+
+  it("uses Kokoro for lines once it has loaded", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503); }) });
+    t.kokoro.auto = true;
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(loads(t)).toHaveLength(1));
+    t.kokoro.emit({ type: "ready" });
+    t.gen(2, "Two", true);
+    await vi.waitFor(() => expect(t.kokoro.gens().map((g) => g.text)).toEqual(["Two"]));
+    expect(t.got.find((m) => m.type === "audio" && m.id === 2)).toMatchObject({ backup: true });
+    expect(loads(t)).toHaveLength(1);
+  });
+
+  it("never loads Kokoro with the data saver on, and tells the engine no voice is left once Chatterbox is down", async () => {
+    const t = setUp({ canDownload: () => false, speak: vi.fn(async () => { throw new SpeakError(503); }) });
+    await awake(t);
+    t.gen(1, "One", true);
+    t.gen(2, "Two", true);
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
+    expect(answered(t.got)).toEqual([1, 2]);
+    expect(t.got.at(-1)).toMatchObject({ type: "error" });
+    expect(t.got.at(-1)).not.toHaveProperty("id");
+    t.gen(3, "Three", true);
+    expect(t.got.at(-1)).toMatchObject({ type: "error", id: 3 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.kokoro.sent).toEqual([]);
+  });
+
+  it("asks the data saver each time, so turning it off lets the download start", async () => {
+    let saver = true;
+    const t = setUp({ canDownload: () => !saver, speak: vi.fn(async () => { throw new SpeakError(503); }) });
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    expect(loads(t)).toHaveLength(0);
+    saver = false;
+    t.gen(2, "Two", true);
+    await vi.waitFor(() => expect(loads(t)).toHaveLength(1));
+  });
+
+  it("a keep-warm ping counts as activity, so the next line doesn't wake a server that is already warm", async () => {
+    const t = setUp();
+    await awake(t);
+    await vi.advanceTimersByTimeAsync(240_000);
+    t.router.warmed();
+    await vi.advanceTimersByTimeAsync(240_000);
+    t.gen(1, "Still warm", true);
+    expect(t.warm).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    expect(t.got.filter((m) => m.type === "source")).toEqual([
+      { type: "source", source: "waking" },
+      { type: "source", source: "awake" },
+    ]);
   });
 });
 
