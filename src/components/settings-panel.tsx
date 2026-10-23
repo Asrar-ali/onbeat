@@ -1,6 +1,6 @@
 "use client";
 
-import { FLOOR_TONES, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
 import { holdLine } from "./floor-bar";
 import { secondaryButton } from "./ui";
 
@@ -9,6 +9,13 @@ const THEME_LABELS: Record<ThemeChoice, string> = {
   light: "Light",
   dark: "Dark",
   contrast: "High contrast",
+};
+
+const SIZE_LABELS: Record<CaptionSize, string> = {
+  s: "Small",
+  m: "Medium",
+  l: "Large",
+  xl: "Extra large",
 };
 
 const TONE_LABELS: Record<FloorTone, string> = {
@@ -32,6 +39,7 @@ interface Props {
   joinLines: boolean;
   floorTone: FloorTone;
   autoHold: boolean;
+  captionSize: CaptionSize;
   voiceLabel?: string;
   voiceBasic?: boolean;
   onVoice?: () => void;
@@ -42,6 +50,7 @@ interface Props {
   onJoinLines: (on: boolean) => void;
   onFloorTone: (tone: FloorTone) => void;
   onAutoHold: (on: boolean) => void;
+  onCaptionSize: (size: CaptionSize) => void;
 }
 
 export function SettingsPanel({
@@ -52,6 +61,7 @@ export function SettingsPanel({
   joinLines,
   floorTone,
   autoHold,
+  captionSize,
   voiceLabel,
   voiceBasic,
   onVoice,
@@ -62,6 +72,7 @@ export function SettingsPanel({
   onJoinLines,
   onFloorTone,
   onAutoHold,
+  onCaptionSize,
 }: Props) {
   return (
     <div className="flex flex-col gap-6">
@@ -83,6 +94,25 @@ export function SettingsPanel({
             {THEME_LABELS[t]}
           </label>
         ))}
+      </fieldset>
+      <fieldset className="flex flex-col gap-1" aria-describedby="caption-size-hint">
+        <legend className="mb-1 text-label font-bold">Caption size</legend>
+        {CAPTION_SIZES.map((size) => (
+          <label key={size} className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+            <input
+              type="radio"
+              name="caption-size"
+              value={size}
+              checked={captionSize === size}
+              onChange={() => onCaptionSize(size)}
+              className="size-6 shrink-0 accent-ink"
+            />
+            {SIZE_LABELS[size]}
+          </label>
+        ))}
+        <p id="caption-size-hint" className="text-label text-muted">
+          Changes the other person&apos;s captions and the lines in the conversation.
+        </p>
       </fieldset>
       {onVoice && (
         <div className="flex flex-col gap-1">

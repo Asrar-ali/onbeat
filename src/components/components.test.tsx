@@ -218,6 +218,7 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   joinLines: true,
   floorTone: "polite",
   autoHold: false,
+  captionSize: "m",
   onTheme: () => {},
   onDigitKeys: () => {},
   onCloudCaptions: () => {},
@@ -225,6 +226,7 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   onJoinLines: () => {},
   onFloorTone: () => {},
   onAutoHold: () => {},
+  onCaptionSize: () => {},
   ...over,
 });
 
@@ -292,6 +294,17 @@ describe("SettingsPanel", () => {
     expect(onAutoHold).toHaveBeenCalledWith(true);
     rerender(<SettingsPanel {...panelProps({ onAutoHold, floorTone: "casual" })} />);
     expect(screen.getByRole("checkbox", { name: "Auto-hold when I start typing" })).toHaveAccessibleDescription(/Hold on, typing\./);
+  });
+
+  it("chooses the size of the captions and the lines in the conversation", async () => {
+    const onCaptionSize = vi.fn();
+    render(<SettingsPanel {...panelProps({ onCaptionSize, captionSize: "l" })} />);
+    const group = screen.getByRole("group", { name: "Caption size" });
+    expect(within(group).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Small", "Medium", "Large", "Extra large"]);
+    expect(within(group).getByRole("radio", { name: "Large" })).toBeChecked();
+    expect(group).toHaveAccessibleDescription(/other person's captions/);
+    await userEvent.click(within(group).getByRole("radio", { name: "Extra large" }));
+    expect(onCaptionSize).toHaveBeenCalledWith("xl");
   });
 
   it("lists the keyboard shortcuts", async () => {

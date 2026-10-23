@@ -28,6 +28,7 @@ import {
   learningTold,
   markLearningTold,
   setAutoHold,
+  setCaptionSize,
   setCloudCaptions,
   setDigitKeys,
   setFloorTone,
@@ -842,6 +843,7 @@ function Screen() {
             lineNotes={state.lineNotes}
             onStop={stop}
             onNewConversation={wide ? newConversation : undefined}
+            captionSize={settings.captionSize}
           />
           <Tray>
             <ReplyList
@@ -885,6 +887,7 @@ function Screen() {
         joinLines={settings.joinLines}
         floorTone={settings.floorTone}
         autoHold={settings.autoHold}
+        captionSize={settings.captionSize}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceBasic={voiceMode === "basic"}
         onVoice={
@@ -902,6 +905,7 @@ function Screen() {
         onJoinLines={setJoinLines}
         onFloorTone={setFloorTone}
         onAutoHold={setAutoHold}
+        onCaptionSize={setCaptionSize}
       />
     </div>
   );

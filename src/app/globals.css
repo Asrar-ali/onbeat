@@ -233,6 +233,26 @@ body {
   }
 }
 
+/*
+ * The conversation's text. Settings > Caption size sets --caption-scale on the thread (0.875, 1, 1.25
+ * or 1.5); at 1 these are the sizes the thread has always had: their lines 26 px, 32 px from 1024 px
+ * wide, and yours 20 px.
+ */
+.cap-theirs {
+  font-size: calc(1.625rem * var(--caption-scale, 1));
+  line-height: calc(2.0625rem * var(--caption-scale, 1));
+}
+@media (width >= 64rem) {
+  .cap-theirs {
+    font-size: calc(2rem * var(--caption-scale, 1));
+    line-height: calc(2.5rem * var(--caption-scale, 1));
+  }
+}
+.cap-yours {
+  font-size: calc(1.25rem * var(--caption-scale, 1));
+  line-height: calc(1.875rem * var(--caption-scale, 1));
+}
+
 /* A new reply fades in; each new text is a new list item, so this runs once per reply. */
 .reply-in {
   animation: reply-in 150ms ease-out;

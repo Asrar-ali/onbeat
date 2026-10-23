@@ -29,6 +29,25 @@ describe("Thread", () => {
     expect(items.map((li) => li.textContent)).toEqual(["SamWhat size?", "YouLarge, please."]);
   });
 
+  it.each([
+    ["s", "0.875"],
+    ["m", "1"],
+    ["l", "1.25"],
+    ["xl", "1.5"],
+  ] as const)("caption size applies the scale: %s is %s times the usual size", (size, scale) => {
+    render(<Thread turns={turns} partnerName="Sam" partial="Anything" captionSize={size} />);
+    expect(screen.getByRole("region", { name: "Conversation" }).style.getPropertyValue("--caption-scale")).toBe(scale);
+    // Their lines (finished and live) and yours are the text that scales.
+    expect(screen.getByText("What size?")).toHaveClass("cap-theirs");
+    expect(screen.getByText("Anything…")).toHaveClass("cap-theirs");
+    expect(screen.getByText("Large, please.")).toHaveClass("cap-yours");
+  });
+
+  it("keeps the usual size without a choice", () => {
+    render(<Thread turns={turns} partnerName="Sam" />);
+    expect(screen.getByRole("region", { name: "Conversation" }).style.getPropertyValue("--caption-scale")).toBe("1");
+  });
+
   it("shows a live line while they are still talking", () => {
     render(<Thread turns={[]} partnerName="Sam" partial="What size" />);
     expect(screen.getByRole("listitem")).toHaveTextContent("Sam (still talking)What size…");

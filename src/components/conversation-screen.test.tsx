@@ -1013,3 +1013,32 @@ describe("ConversationScreen floor bar", () => {
     speak.mockRestore();
   });
 });
+
+describe("ConversationScreen caption size", () => {
+  const scale = () => screen.getByRole("region", { name: "Conversation" }).style.getPropertyValue("--caption-scale");
+  const choose = async (name: string) => {
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("radio", { name }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+  };
+
+  it("caption size applies the scale", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    expect(scale()).toBe("1");
+    await choose("Large");
+    expect(scale()).toBe("1.25");
+    await choose("Extra large");
+    expect(scale()).toBe("1.5");
+    await choose("Small");
+    expect(scale()).toBe("0.875");
+    await choose("Medium");
+    expect(scale()).toBe("1");
+  });
+
+  it("starts at the size that was chosen before", async () => {
+    saved({ "onbeat:caption-size": "xl" });
+    await startWithMaya();
+    expect(scale()).toBe("1.5");
+  });
+});
