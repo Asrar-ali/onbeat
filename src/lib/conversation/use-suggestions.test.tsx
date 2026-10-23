@@ -6,7 +6,7 @@ import { SuggestSkippedError, SuggestUnavailableError, type SuggestClient, type 
 import { conversationReducer, initialConversation, PAUSED_NOTICE, type ConversationAction, type ConversationState } from "./reducer";
 import { useSuggestions } from "./use-suggestions";
 
-function fakeClient(fixed: SuggestUpdate | Error, next?: () => SuggestUpdate) {
+function fakeClient(fixed: SuggestUpdate | Error, next?: () => SuggestUpdate | Error) {
   const calls: SuggestInput[] = [];
   const client = {
     calls,
@@ -29,8 +29,8 @@ async function setup(client: SuggestClient) {
   await memory.replaceAll([], [{ id: "p", text: "My usual, please.", context: { timeOfDay: "morning" }, timesUsed: 3, lastUsed: 1 }]);
   return renderHook(() => {
     const [state, dispatch] = useReducer(conversationReducer, initialConversation);
-    useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
-    return { state, dispatch };
+    const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
+    return { state, dispatch, replyService };
   });
 }
 
@@ -504,7 +504,7 @@ describe("useSuggestions", () => {
   });
 
   it("does not clear and re-announce the paused notice for each speculative attempt", async () => {
-    const client = fakeClient(new SuggestUnavailableError("HTTP 503"));
+    const client = fakeClient(new SuggestUnavailableError("HTTP 503", 503));
     const memory = await MemoryStore.create();
     const notices: (string | null)[] = [];
     const { result } = renderHook(() => {
@@ -513,8 +513,8 @@ describe("useSuggestions", () => {
         notices.push(next.notice);
         return next;
       }, initialConversation);
-      useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
-      return { state, dispatch };
+      const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
+      return { state, dispatch, replyService };
     });
     await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Hi", at: 1 }));
     expect(result.current.state.notice).toBe(PAUSED_NOTICE);
@@ -522,12 +522,115 @@ describe("useSuggestions", () => {
 
     vi.setSystemTime(10_000);
     await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would" }));
+    // The attempt left the paused notice alone. It failed too, so replies are offline, whose notice replaces it once.
+    expect(notices.slice(0, -1).every((n) => n === PAUSED_NOTICE)).toBe(true);
+    expect(notices.at(-1)).toBeNull();
+    expect(result.current.replyService).toBe("offline");
+    // While offline, nothing is asked as they talk, so nothing changes on screen.
+    notices.length = 0;
     vi.setSystemTime(15_000);
     await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would you like today" }));
-    expect(client.calls.filter((c) => c.priority === "speculative")).toHaveLength(2);
-    expect(notices.length).toBeGreaterThan(0);
-    expect(notices.every((n) => n === PAUSED_NOTICE)).toBe(true);
+    expect(client.calls.filter((c) => c.priority === "speculative")).toHaveLength(1);
+    expect(notices.every((n) => n === null)).toBe(true);
     expect(result.current.state.status).toBe("paused");
+  });
+
+  describe("when replies keep failing", () => {
+    const failing = () => new SuggestUnavailableError("HTTP 503", 503);
+    const said = (id: string, text: string) => ({ type: "partnerSaid", id, text, at: Number(id) }) as const;
+    const wait = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+
+    it("goes offline after 2 failures and backs off 5/10/20/40/60 s", async () => {
+      const client = fakeClient(failing());
+      const { result } = await setup(client);
+      await act(async () => result.current.dispatch(said("1", "Hi")));
+      expect(result.current.replyService).toBe("ok");
+      await act(async () => result.current.dispatch(said("2", "Are you there?")));
+      expect(result.current.replyService).toBe("offline");
+      expect(client.calls).toHaveLength(2);
+      // A new line waits for the next retry instead of asking at once.
+      await act(async () => result.current.dispatch(said("3", "Hello?")));
+      expect(client.calls).toHaveLength(2);
+
+      for (const ms of [5_000, 10_000, 20_000, 40_000, 60_000, 60_000]) {
+        const before = client.calls.length;
+        await wait(ms - 1);
+        expect(client.calls, `${ms} ms`).toHaveLength(before);
+        await wait(1);
+        expect(client.calls, `${ms} ms`).toHaveLength(before + 1);
+        // Each retry asks for the newest line.
+        expect(client.calls.at(-1)).toMatchObject({ partnerSaid: "Hello?", priority: "final" });
+      }
+      // Nothing spins: suggestions stay paused while offline.
+      expect(result.current.state.status).toBe("paused");
+      expect(result.current.replyService).toBe("offline");
+    });
+
+    it("goes offline at once when navigator.onLine is false", async () => {
+      let online = false;
+      const onLine = vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+      try {
+        const client = fakeClient(done);
+        const { result } = await setup(client);
+        await act(async () => result.current.dispatch(said("1", "What size?")));
+        expect(result.current.replyService).toBe("offline");
+        expect(client.calls).toHaveLength(0);
+        // Phrase matches keep working.
+        await act(async () => result.current.dispatch({ type: "typed", text: "my us" }));
+        expect(result.current.state.replies.map((r) => r.text)).toEqual(["My usual, please."]);
+        await wait(300);
+        expect(client.calls).toHaveLength(0);
+        // Back online: asked again at once, with the latest words.
+        online = true;
+        await act(async () => {
+          window.dispatchEvent(new Event("online"));
+        });
+        expect(client.calls).toHaveLength(1);
+        expect(client.calls[0]).toMatchObject({ partnerSaid: "What size?", typed: "my us" });
+        expect(result.current.replyService).toBe("ok");
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+
+    it("one success resets to ok", async () => {
+      let fail = true;
+      const client = fakeClient(done, () => (fail ? failing() : done));
+      const { result } = await setup(client);
+      await act(async () => result.current.dispatch(said("1", "Hi")));
+      await act(async () => result.current.dispatch(said("2", "Hello?")));
+      expect(result.current.replyService).toBe("offline");
+      fail = false;
+      await wait(5_000);
+      expect(result.current.replyService).toBe("ok");
+      expect(result.current.state.replies.map((r) => r.text)).toEqual(["Large, please."]);
+      expect(result.current.state.status).toBe("ready");
+
+      // Counting starts again: one failure is not enough, and the first retry is 5 s again.
+      fail = true;
+      await act(async () => result.current.dispatch(said("3", "Anything else?")));
+      expect(result.current.replyService).toBe("ok");
+      await act(async () => result.current.dispatch(said("4", "Anything else at all?")));
+      expect(result.current.replyService).toBe("offline");
+      const before = client.calls.length;
+      await wait(4_999);
+      expect(client.calls).toHaveLength(before);
+      await wait(1);
+      expect(client.calls).toHaveLength(before + 1);
+    });
+
+    it("doesn't count a refused request (such as a 400) as the service being down", async () => {
+      const client = fakeClient(new SuggestUnavailableError("HTTP 400", 400));
+      const { result } = await setup(client);
+      await act(async () => result.current.dispatch(said("1", "Hi")));
+      await act(async () => result.current.dispatch(said("2", "Hello?")));
+      expect(result.current.replyService).toBe("ok");
+      expect(result.current.state.status).toBe("paused");
+    });
   });
 
   it("drops a skipped speculative request without retrying", async () => {

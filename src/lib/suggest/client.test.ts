@@ -153,6 +153,16 @@ describe("SuggestClient", () => {
     await expect(client.request(input, () => {})).rejects.toBeInstanceOf(SuggestUnavailableError);
   });
 
+  it("says which HTTP status failed, and none for a network error", async () => {
+    for (const [fetchImpl, status] of [
+      [vi.fn(async () => new Response('{"error":"session"}', { status: 401 })), 401],
+      [vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))), undefined],
+    ] as const) {
+      const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: fetchImpl as unknown as typeof fetch });
+      await expect(client.request(input, () => {})).rejects.toMatchObject({ name: "SuggestUnavailableError", status });
+    }
+  });
+
   it("a newer request cancels the older one", async () => {
     let releaseFirst: (() => void) | undefined;
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {

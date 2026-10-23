@@ -21,7 +21,11 @@ export interface SuggestUpdate {
 }
 
 export class SuggestUnavailableError extends Error {
-  constructor(detail: string) {
+  /** `status`: the HTTP status the server answered with; undefined when no answer came. */
+  constructor(
+    detail: string,
+    readonly status?: number,
+  ) {
     super(`Suggestions unavailable: ${detail}`);
     this.name = "SuggestUnavailableError";
   }
@@ -152,7 +156,7 @@ export class SuggestClient {
     if (!res.ok || !res.body) {
       await res.body?.cancel().catch(() => {});
       if (res.status === 429) this.budget.drain();
-      throw new SuggestUnavailableError(`HTTP ${res.status}`);
+      throw new SuggestUnavailableError(`HTTP ${res.status}`, res.status);
     }
 
     const reactionsById = new Map(this.deps.pack.reactions.map((r) => [r.id, r]));
