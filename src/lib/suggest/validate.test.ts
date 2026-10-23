@@ -81,6 +81,11 @@ describe("validateReply", () => {
   it("rejects an invented time", () => {
     expect(validateReply({ text: "My physio is at 11:30.", noteIds: ["physio"] }, sources()).ok).toBe(false);
   });
+  it("accepts details from earlier in the conversation", () => {
+    const s = sources({ partnerSaid: "Shall we go then?", history: "I can drive us on Friday.\nThanks, Priya." });
+    expect(validateReply({ text: "Yes, see you Friday, Priya.", noteIds: [] }, s).ok).toBe(true);
+    expect(validateReply({ text: "Yes, see you Friday, Priya.", noteIds: [] }, sources({ partnerSaid: "Shall we go then?" })).ok).toBe(false);
+  });
   it("handles accented and apostrophe names from notes", () => {
     expect(validateReply({ text: "Tell Zoë O'Brien I said hi.", noteIds: ["zoe"] }, sources()).ok).toBe(true);
   });

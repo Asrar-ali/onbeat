@@ -46,6 +46,21 @@ describe("useSuggestions", () => {
     expect(result.current.state.replies[0].text).toBe("Large, please.");
   });
 
+  it("sends what was said before the line being answered", async () => {
+    const client = fakeClient(done);
+    const { result } = await setup(client);
+    const texts = (i: number) => client.calls[i].history?.map((t) => `${t.speaker}: ${t.text}`);
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Morning!", at: 1 }));
+    await act(async () => result.current.dispatch({ type: "speakStart", id: "2", text: "Morning, Sam.", at: 2 }));
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "3", text: "What size?", at: 3 }));
+    expect(texts(1)).toEqual(["partner: Morning!", "user: Morning, Sam."]);
+    // While they speak a new line, the whole thread came before it.
+    vi.setSystemTime(10_000);
+    await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Or a small one" }));
+    expect(client.calls.at(-1)).toMatchObject({ priority: "speculative", partnerSaid: "Or a small one" });
+    expect(texts(client.calls.length - 1)).toEqual(["partner: Morning!", "user: Morning, Sam.", "partner: What size?"]);
+  });
+
   it("records when the replies on screen were asked for", async () => {
     const client = fakeClient(done);
     const { result } = await setup(client);

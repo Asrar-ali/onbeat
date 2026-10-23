@@ -73,6 +73,16 @@ export const initialConversation: ConversationState = {
   lineNotes: {},
 };
 
+/**
+ * The thread before the partner line being answered, oldest first, for the reply prompt (C3).
+ * `answeringId` is that line's id when it is in the thread: a finished line, or one they are
+ * carrying on. A line they are still speaking isn't in the thread yet, so the whole thread came before it.
+ */
+export function historyBefore(turns: Turn[], answeringId: string | undefined): Turn[] {
+  const i = answeringId === undefined ? -1 : turns.findIndex((t) => t.id === answeringId);
+  return i < 0 ? turns : turns.slice(0, i);
+}
+
 function addTurn(turns: Turn[], turn: Turn): Turn[] {
   return [...turns, turn].slice(-MAX_TURNS);
 }

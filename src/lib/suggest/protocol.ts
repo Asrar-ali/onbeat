@@ -9,6 +9,8 @@ export const SuggestRequestSchema = z.object({
   examples: z.array(z.string().max(200)).max(5),
   reactions: z.array(z.object({ id: z.string().max(32), text: z.string().max(60) })).max(30),
   maxWords: z.number().int().min(5).max(25),
+  /** What was said before the line being answered, oldest first (C3). */
+  history: z.array(z.object({ speaker: z.enum(["partner", "user"]), text: z.string().max(300) })).max(4).optional(),
   preferProvider: z.enum(["groq", "cloudflare"]).optional(),
 });
 

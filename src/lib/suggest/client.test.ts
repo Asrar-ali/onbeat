@@ -201,6 +201,18 @@ describe("SuggestClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("sends what was said before, and misses the cache when that differs", async () => {
+    const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Large, please."}']));
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    const history = [{ speaker: "partner" as const, text: "Morning!" }];
+    await client.request({ ...input, history }, () => {});
+    await client.request({ ...input, history }, () => {});
+    await client.request({ ...input, history: [...history, { speaker: "user" as const, text: "Morning, Sam." }] }, () => {});
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.history).toEqual(history);
+  });
+
   it("misses the cache when simpleLanguage toggles", async () => {
     const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Large, please."}']));
     let simple = false;

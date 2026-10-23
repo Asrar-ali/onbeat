@@ -99,6 +99,8 @@ export interface ValidationSources {
   typed: string;
   /** The situation line sent to the model (weekday, time of day, place and partner names). */
   context?: string;
+  /** The earlier lines sent to the model, both speakers': the conversation backs what it said. */
+  history?: string;
 }
 
 export type ValidationResult =
@@ -114,6 +116,7 @@ export function validateReply(reply: { text: string; noteIds: string[] }, source
     sources.partnerSaid,
     sources.typed,
     sources.context ?? "",
+    sources.history ?? "",
   ].join("\n");
   for (const claim of extractClaims(reply.text)) {
     if (!claimSupported(claim, sourceText)) return { ok: false, reason: "unsupported-detail", detail: claim };

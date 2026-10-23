@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { RequestPriority } from "@/lib/suggest/budget";
 import { SuggestSkippedError, SuggestUnavailableError, type SuggestClient, type SuggestInput } from "@/lib/suggest/client";
-import type { ConversationAction, ConversationState } from "./reducer";
+import { historyBefore, type ConversationAction, type ConversationState } from "./reducer";
 import { SPECULATE_EVERY_MS, Speculation } from "./speculation";
 
 /**
@@ -61,6 +61,9 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       // already carries the typed text; if the retry fires later, it wins.
       if (priority !== "speculative") clearTimeout(retryTimer.current);
       const s = stateRef.current;
+      // The line being answered is their last one, unless this asks about a new line they are still speaking.
+      const answering = priority === "speculative" && !s.partialJoins ? undefined : s.turns.findLast((t) => t.speaker === "partner");
+      const history = historyBefore(s.turns, answering?.id);
       dispatch({ type: "thinking", speculative: priority === "speculative" });
       // Lets the reply timer tell answers prepared for this turn from late ones.
       const askedAt = Date.now();
@@ -77,7 +80,7 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       };
       try {
         const final = await client.request(
-          { mode, typed, partnerSaid, priority, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
+          { mode, typed, partnerSaid, priority, history, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
           (u) => dispatch({ type: "suggestions", replies: u.replies, reactions: u.reactions, done: u.done, hold: holdingRef.current() || steady(), askedAt }),
         );
         return final !== null;

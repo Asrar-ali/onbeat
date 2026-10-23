@@ -5,7 +5,7 @@ import { normalize } from "@/lib/text";
 import type { Reply } from "@/lib/types";
 import { RequestBudget, type RequestPriority } from "./budget";
 import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequestBody } from "./protocol";
-import { buildSuggestRequest, clampInput, type RequestInput } from "./request";
+import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
 import { isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 export interface SuggestInput extends RequestInput {
@@ -89,6 +89,7 @@ export class SuggestClient {
       clamped.context.partnerId ?? "",
       simple,
       line,
+      clampHistory(input.history).map((t) => [t.speaker, normalize(t.text.trim())]),
     ]);
 
     const priority = input.priority ?? "final";
