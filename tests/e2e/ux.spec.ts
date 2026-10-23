@@ -208,7 +208,8 @@ test("on a phone Off the record is in the Where and who sheet, and shows under i
   const sheet = page.getByRole("dialog", { name: "Where and who" });
   await sheet.getByRole("checkbox", { name: "Off the record" }).check();
   await sheet.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByText("Off the record. No notes are suggested and captions stay on this device.")).toBeVisible();
+  // The line under the chip; the announcement is a second, screen-reader-only copy.
+  await expect(page.getByRole("banner").getByText("Off the record. No notes are suggested and captions stay on this device.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Where and who.*off the record$/ })).toBeVisible();
   await settle(page);
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
