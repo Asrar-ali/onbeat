@@ -34,6 +34,7 @@ import {
   setFloorTone,
   setJoinLines,
   setLearning,
+  setSimpleLanguage,
   setTheme,
   subscribeSettings,
 } from "@/lib/settings";
@@ -226,7 +227,8 @@ function Screen() {
     };
   }, [hearing, gapTimer]);
 
-  const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en }) : null), [memory]);
+  // Read at each request, so turning "Fewer, simpler replies" on or off applies to the next one.
+  const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en, simpleLanguage: () => getSettings().simpleLanguage }) : null), [memory]);
 
   const activeProfileId = demo ? null : (registry?.active()?.id ?? null);
 
@@ -888,6 +890,7 @@ function Screen() {
         floorTone={settings.floorTone}
         autoHold={settings.autoHold}
         captionSize={settings.captionSize}
+        simpleLanguage={settings.simpleLanguage}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceBasic={voiceMode === "basic"}
         onVoice={
@@ -906,6 +909,7 @@ function Screen() {
         onFloorTone={setFloorTone}
         onAutoHold={setAutoHold}
         onCaptionSize={setCaptionSize}
+        onSimpleLanguage={setSimpleLanguage}
       />
     </div>
   );

@@ -45,6 +45,8 @@ const h = vi.hoisted(() => {
     for (const cb of listeners[event]) cb(v);
   };
   const requests: { input: SuggestInput; onUpdate: (u: SuggestUpdate) => void }[] = [];
+  /** What each SuggestClient was built with. */
+  const clientDeps: { simpleLanguage?: () => boolean }[] = [];
   const hearingListeners: Record<string, Set<Listener>> = {
     status: new Set(),
     progress: new Set(),
@@ -79,7 +81,7 @@ const h = vi.hoisted(() => {
     learnBodies.push(body);
     return { ok: true as const, proposals: learnAnswer(body) };
   };
-  return { voice, setCurrentVoice, emit, requests, hearing, hear, learnBodies, setLearnAnswer, postLearn };
+  return { voice, setCurrentVoice, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
 const flags = vi.hoisted(() => ({ assistant: true }));
@@ -115,6 +117,9 @@ vi.mock("@/lib/suggest/client", async (importOriginal) => {
     // update for a request issued before the cancel is dropped when it
     // finally answers instead of applying to whatever is on screen now.
     private generation = 0;
+    constructor(deps: { simpleLanguage?: () => boolean }) {
+      h.clientDeps.push(deps);
+    }
     cancel() {
       this.generation++;
     }
@@ -205,6 +210,7 @@ const liveRegion = () => document.querySelector<HTMLElement>('[aria-live="polite
 beforeEach(() => {
   saved();
   h.requests.length = 0;
+  h.clientDeps.length = 0;
   h.voice.stop = vi.fn();
   h.setCurrentVoice.mockClear();
   h.hearing.start = vi.fn(async () => {});
@@ -1040,5 +1046,25 @@ describe("ConversationScreen caption size", () => {
     saved({ "onbeat:caption-size": "xl" });
     await startWithMaya();
     expect(scale()).toBe("1.5");
+  });
+});
+
+describe("ConversationScreen simple mode", () => {
+  const simple = () => h.clientDeps.at(-1)!.simpleLanguage!();
+
+  it("passes the Fewer, simpler replies setting to the reply client, read each time it asks", async () => {
+    await startWithMaya();
+    expect(simple()).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
+    expect(simple()).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
+    expect(simple()).toBe(false);
+  });
+
+  it("starts in simple mode when that was chosen before", async () => {
+    saved({ "onbeat:simple-language": "on" });
+    await startWithMaya();
+    expect(simple()).toBe(true);
   });
 });

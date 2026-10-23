@@ -219,6 +219,7 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   floorTone: "polite",
   autoHold: false,
   captionSize: "m",
+  simpleLanguage: false,
   onTheme: () => {},
   onDigitKeys: () => {},
   onCloudCaptions: () => {},
@@ -227,6 +228,7 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   onFloorTone: () => {},
   onAutoHold: () => {},
   onCaptionSize: () => {},
+  onSimpleLanguage: () => {},
   ...over,
 });
 
@@ -305,6 +307,16 @@ describe("SettingsPanel", () => {
     expect(group).toHaveAccessibleDescription(/other person's captions/);
     await userEvent.click(within(group).getByRole("radio", { name: "Extra large" }));
     expect(onCaptionSize).toHaveBeenCalledWith("xl");
+  });
+
+  it("turns on fewer, simpler replies, saying what it does", async () => {
+    const onSimpleLanguage = vi.fn();
+    render(<SettingsPanel {...panelProps({ onSimpleLanguage })} />);
+    const box = screen.getByRole("checkbox", { name: "Fewer, simpler replies" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/fewer words/);
+    await userEvent.click(box);
+    expect(onSimpleLanguage).toHaveBeenCalledWith(true);
   });
 
   it("lists the keyboard shortcuts", async () => {

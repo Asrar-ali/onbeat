@@ -40,6 +40,7 @@ interface Props {
   floorTone: FloorTone;
   autoHold: boolean;
   captionSize: CaptionSize;
+  simpleLanguage: boolean;
   voiceLabel?: string;
   voiceBasic?: boolean;
   onVoice?: () => void;
@@ -51,6 +52,7 @@ interface Props {
   onFloorTone: (tone: FloorTone) => void;
   onAutoHold: (on: boolean) => void;
   onCaptionSize: (size: CaptionSize) => void;
+  onSimpleLanguage: (on: boolean) => void;
 }
 
 export function SettingsPanel({
@@ -62,6 +64,7 @@ export function SettingsPanel({
   floorTone,
   autoHold,
   captionSize,
+  simpleLanguage,
   voiceLabel,
   voiceBasic,
   onVoice,
@@ -73,6 +76,7 @@ export function SettingsPanel({
   onFloorTone,
   onAutoHold,
   onCaptionSize,
+  onSimpleLanguage,
 }: Props) {
   return (
     <div className="flex flex-col gap-6">
@@ -176,6 +180,21 @@ export function SettingsPanel({
         </label>
         <p id="auto-hold-hint" className="text-label text-muted">
           If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+          <input
+            type="checkbox"
+            checked={simpleLanguage}
+            onChange={(e) => onSimpleLanguage(e.target.checked)}
+            aria-describedby="simple-language-hint"
+            className="size-6 shrink-0 accent-ink"
+          />
+          Fewer, simpler replies
+        </label>
+        <p id="simple-language-hint" className="text-label text-muted">
+          Replies are kept to fewer words, so there is less to read.
         </p>
       </div>
       <div className="flex flex-col gap-1">
