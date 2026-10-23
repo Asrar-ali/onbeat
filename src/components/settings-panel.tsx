@@ -2,6 +2,7 @@
 
 import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
 import { holdLine } from "./floor-bar";
+import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { secondaryButton } from "./ui";
 
 const THEME_LABELS: Record<ThemeChoice, string> = {
@@ -225,10 +226,7 @@ export function SettingsPanel({
           Clearer captions
         </label>
         <p id="cloud-captions-hint" className="text-label text-muted">
-          When the other person finishes speaking, their words are sent to
-          Deepgram, through Cloudflare, and the caption from this device is
-          corrected with its more accurate one. OnBeat doesn&apos;t keep the
-          audio. If the service is busy, the caption from this device stays.
+          {CLOUD_CAPTIONS_HINT}
         </p>
       </div>
       <div className="flex flex-col gap-1">
@@ -259,9 +257,7 @@ export function SettingsPanel({
           Suggest notes from my conversations
         </label>
         <p id="learning-hint" className="text-label text-muted">
-          After a pause, OnBeat sends recent lines from your conversations, and
-          the notes they relate to, to its AI service to spot new facts. Nothing
-          is saved until you choose Keep.
+          {LEARNING_HINT}
         </p>
       </div>
       <div className="flex flex-col gap-2">

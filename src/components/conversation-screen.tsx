@@ -23,6 +23,7 @@ import { buildNote, type DraftNote } from "@/lib/profiles/notes";
 import { ProfileRegistry, profileVoice } from "@/lib/profiles/registry";
 import { exportFileName, exportProfile, parseImport } from "@/lib/profiles/transfer";
 import {
+  confirmPrivacyChoices,
   getServerSettings,
   getSettings,
   learningTold,
@@ -50,6 +51,7 @@ import { ContextButton, ContextChips } from "./context-bar";
 import { DemoChip } from "./demo-chip";
 import { FLOOR_LINES, FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
+import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { ListenControl } from "./listen-control";
 import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
 import { NotesEditor } from "./notes-editor";
@@ -92,7 +94,6 @@ type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voi
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
-const LEARNING_NOTICE = "New: OnBeat can suggest notes from your conversations for you to review. Turn it off in Settings.";
 const VOICE_BACKUP = "Said in the backup voice: yours wasn't ready in time.";
 const VOICE_FALLBACK = "Said in your device's voice: yours wasn't ready in time.";
 
@@ -278,11 +279,16 @@ function Screen() {
     gapTimer.repliesShown(Date.now(), state.replies, state.repliesAskedAt);
   }, [state.replies, state.repliesAskedAt, gapTimer]);
 
+  /** The first-Listen sheet about what leaves the device is showing. */
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const toggleListening = () => {
     if (!hearing) return;
     if (hearingStatus === "listening" || hearingStatus === "loading") {
       hearing.stop();
       gapTimer.reset();
+    } else if (!settings.privacyChoicesAsked) {
+      // Nothing is heard until the choices are saved; Save and listen then starts it.
+      setPrivacyOpen(true);
     } else void hearing.start();
   };
 
@@ -393,13 +399,6 @@ function Screen() {
     }
   }, [state.turns, learning.session, lineContext]);
 
-  // Profiles made before learning existed are told once, the first time they open.
-  useEffect(() => {
-    if (!memory || demo || view !== "conversation" || !settings.learning || learningTold()) return;
-    markLearningTold();
-    dispatch({ type: "notice", text: LEARNING_NOTICE });
-  }, [memory, demo, view, settings.learning]);
-
   useReplyShortcuts({
     enabled: !conversationHidden && !settingsOpen,
     digitKeys: settings.digitKeys,
@@ -493,8 +492,6 @@ function Screen() {
     }
     // Ask the browser not to clear OnBeat's storage when space runs low. It decides; nothing is shown.
     void navigator.storage?.persist?.().catch(() => {});
-    // The last setup step already said notes will be suggested.
-    markLearningTold();
     setDemo(null);
     bumpProfiles();
     showMemory(store);
@@ -572,6 +569,16 @@ function Screen() {
     if (!on && registry) void clearQueues(registry.keyValue, registry.list().map((p) => p.id));
   };
 
+  /** Save and listen: both choices are kept together with the answer, then the microphone opens. */
+  const confirmPrivacy = (choices: PrivacyChoices) => {
+    if (choices.learning) markLearningTold();
+    else if (registry) void clearQueues(registry.keyValue, registry.list().map((p) => p.id));
+    confirmPrivacyChoices(choices);
+    setPrivacyOpen(false);
+    announce("Choices saved");
+    void hearing?.start();
+  };
+
   const exportActive = () => {
     const active = registry?.active();
     if (!active || !memory) return;
@@ -593,8 +600,6 @@ function Screen() {
       dispatch({ type: "notice", text: "That file isn't an OnBeat profile export, so nothing was imported." });
       return;
     }
-    const told = learningTold();
-    markLearningTold();
     let store: MemoryStore;
     let name: string;
     try {
@@ -610,7 +615,7 @@ function Screen() {
     setDemo(null);
     bumpProfiles();
     showMemory(store);
-    dispatch({ type: "notice", text: told || !settings.learning ? `Imported ${name}.` : `Imported ${name}. ${LEARNING_NOTICE}` });
+    dispatch({ type: "notice", text: `Imported ${name}.` });
   };
 
   const deleteActive = async () => {
@@ -879,6 +884,13 @@ function Screen() {
           </Tray>
         </div>
       </main>
+      <PrivacySheet
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        onConfirm={confirmPrivacy}
+        cloudCaptions={settings.cloudCaptions}
+        learning={settings.learning}
+      />
       <SettingsDrawer
         open={settingsOpen}
         onClose={closeSettings}

@@ -1,0 +1,61 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { PrivacySheet } from "./privacy-sheet";
+
+const captions = () => screen.getByRole("checkbox", { name: "Clearer captions" });
+const notes = () => screen.getByRole("checkbox", { name: "Suggest notes from my conversations" });
+
+describe("PrivacySheet", () => {
+  it("shows nothing until it is opened", () => {
+    render(<PrivacySheet open={false} cloudCaptions={false} learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("explains what leaves the device and offers both choices, off for someone who has not chosen", () => {
+    render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole("dialog", { name: "Before you listen" })).toBeInTheDocument();
+    expect(screen.getByText(/Captions are made on this device/)).toBeInTheDocument();
+    expect(captions()).not.toBeChecked();
+    expect(notes()).not.toBeChecked();
+    expect(captions()).toHaveAccessibleDescription(/Deepgram/);
+    expect(notes()).toHaveAccessibleDescription(/AI service/);
+    expect(screen.getByText(/What leaves this device/)).toBeInTheDocument();
+  });
+
+  it("preselects the choices already saved", () => {
+    render(<PrivacySheet open cloudCaptions learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(captions()).toBeChecked();
+    expect(notes()).not.toBeChecked();
+  });
+
+  it("changes nothing until Save and listen, then gives both choices", async () => {
+    const onConfirm = vi.fn();
+    render(<PrivacySheet open cloudCaptions={false} learning onConfirm={onConfirm} onClose={vi.fn()} />);
+    await userEvent.click(captions());
+    await userEvent.click(notes());
+    expect(onConfirm).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save and listen" }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ cloudCaptions: true, learning: false });
+  });
+
+  it("confirms the choices as they were when nothing is touched", async () => {
+    const onConfirm = vi.fn();
+    render(<PrivacySheet open cloudCaptions learning onConfirm={onConfirm} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save and listen" }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ cloudCaptions: true, learning: true });
+  });
+
+  it("closes without confirming, and forgets what was ticked", async () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    const { rerender } = render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={onConfirm} onClose={onClose} />);
+    await userEvent.click(captions());
+    await userEvent.click(screen.getByRole("button", { name: "Close privacy choices" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    rerender(<PrivacySheet open={false} cloudCaptions={false} learning={false} onConfirm={onConfirm} onClose={onClose} />);
+    rerender(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={onConfirm} onClose={onClose} />);
+    expect(captions()).not.toBeChecked();
+  });
+});

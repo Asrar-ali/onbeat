@@ -202,6 +202,13 @@ function saved(values: Record<string, string> = {}) {
   forgetSettings();
 }
 
+/** What the browser has saved when the privacy question has not been answered yet. */
+function asking(values: Record<string, string> = {}) {
+  saved(values);
+  localStorage.removeItem("onbeat:privacy-asked");
+  forgetSettings();
+}
+
 /** Suggested notes are off until chosen: this is someone who has chosen them. */
 const OPTED_INTO_NOTES = { "onbeat:learning": "on", "onbeat:learning-told": "yes" };
 
@@ -211,6 +218,7 @@ beforeEach(() => {
   saved();
   h.requests.length = 0;
   h.clientDeps.length = 0;
+  h.hearing.status = "off";
   h.voice.stop = vi.fn();
   h.setCurrentVoice.mockClear();
   h.hearing.start = vi.fn(async () => {});
@@ -1066,5 +1074,105 @@ describe("ConversationScreen simple mode", () => {
     saved({ "onbeat:simple-language": "on" });
     await startWithMaya();
     expect(simple()).toBe(true);
+  });
+});
+
+describe("ConversationScreen privacy sheet", () => {
+  const sheet = () => within(screen.getByRole("dialog", { name: "Before you listen" }));
+  const stored = () => ({
+    captions: localStorage.getItem("onbeat:cloud-captions"),
+    notes: localStorage.getItem("onbeat:learning"),
+    asked: localStorage.getItem("onbeat:privacy-asked"),
+  });
+
+  it("privacy sheet appears on first Listen, preselects stored values, changes nothing until confirmed", async () => {
+    asking({ "onbeat:cloud-captions": "on" });
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    // Nothing is heard until the choices are saved.
+    expect(h.hearing.start).not.toHaveBeenCalled();
+    expect(sheet().getByRole("checkbox", { name: "Clearer captions" })).toBeChecked();
+    expect(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" })).not.toBeChecked();
+
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Clearer captions" }));
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" }));
+    expect(stored()).toEqual({ captions: "on", notes: null, asked: null });
+    expect(h.hearing.start).not.toHaveBeenCalled();
+
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    expect(stored()).toEqual({ captions: "off", notes: "on", asked: "yes" });
+    expect(h.hearing.start).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByText("Before you listen")).toBeNull());
+  });
+
+  it("offers both choices off to someone who has never chosen", async () => {
+    asking();
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(sheet().getByRole("checkbox", { name: "Clearer captions" })).not.toBeChecked();
+    expect(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" })).not.toBeChecked();
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    expect(stored()).toEqual({ captions: "off", notes: "off", asked: "yes" });
+    expect(h.hearing.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks once: later presses of Listen go straight to listening", async () => {
+    asking();
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    await waitFor(() => expect(screen.queryByText("Before you listen")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(screen.queryByText("Before you listen")).toBeNull();
+    expect(h.hearing.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("closing the sheet changes nothing, does not listen, and asks again next time", async () => {
+    asking({ "onbeat:learning": "off" });
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Clearer captions" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Close privacy choices" }));
+    await waitFor(() => expect(screen.queryByText("Before you listen")).toBeNull());
+    expect(stored()).toEqual({ captions: null, notes: "off", asked: null });
+    expect(h.hearing.start).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(sheet().getByRole("checkbox", { name: "Clearer captions" })).not.toBeChecked();
+  });
+
+  it("choosing notes in the sheet lets them be learned", async () => {
+    asking();
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    await partnerSays("Your new carer Ana starts on Monday.");
+    await partnerSays("She comes on weekday mornings.");
+    hidePage();
+    await waitFor(() => expect(h.learnBodies).toHaveLength(1));
+  });
+
+  it("learns nothing when notes were left off in the sheet", async () => {
+    asking();
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    await partnerSays("Your new carer Ana starts on Monday.");
+    await partnerSays("She comes on weekday mornings.");
+    hidePage();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(h.learnBodies).toHaveLength(0);
+  });
+
+  it("does not ask when stopping", async () => {
+    asking();
+    await startWithMaya();
+    act(() => {
+      h.hearing.status = "listening";
+      h.hear("status", "listening");
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(h.hearing.stop).toHaveBeenCalled();
+    expect(screen.queryByText("Before you listen")).toBeNull();
   });
 });

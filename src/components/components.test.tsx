@@ -249,7 +249,7 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel {...panelProps({ onCloudCaptions })} />);
     const box = screen.getByRole("checkbox", { name: "Clearer captions" });
     expect(box).not.toBeChecked();
-    expect(box).toHaveAccessibleDescription(/sent to Deepgram, through Cloudflare/);
+    expect(box).toHaveAccessibleDescription(/sent through OnBeat's server to Deepgram, on Cloudflare/);
     await userEvent.click(box);
     expect(onCloudCaptions).toHaveBeenCalledWith(true);
   });
