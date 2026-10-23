@@ -4,6 +4,7 @@ import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type Them
 import { holdLine } from "./floor-bar";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { secondaryButton } from "./ui";
+import { WhatLeavesDevice } from "./what-leaves-device";
 
 const THEME_LABELS: Record<ThemeChoice, string> = {
   system: "Match this device",
@@ -260,6 +261,7 @@ export function SettingsPanel({
           {LEARNING_HINT}
         </p>
       </div>
+      <WhatLeavesDevice />
       <div className="flex flex-col gap-2">
         <h2 className="text-label font-bold">Keyboard shortcuts</h2>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-label">

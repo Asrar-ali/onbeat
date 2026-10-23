@@ -332,6 +332,23 @@ describe("SettingsPanel", () => {
     expect(onSimpleLanguage).toHaveBeenCalledWith(true);
   });
 
+  it("lists what leaves the device, feature by feature, next to the toggles", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    const section = within(screen.getByRole("region", { name: "What leaves this device" }));
+    const features = section.getAllByRole("term").map((t) => t.textContent);
+    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Everything else", "Analytics"]);
+    const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
+    expect(said("Replies")).toMatch(/what they said, what you have typed and the few of your notes that match are sent through OnBeat's server/);
+    expect(said("Your voice")).toMatch(/sent through OnBeat's server to the voice service/);
+    expect(said("Suggested notes")).toMatch(/Off until you turn it on.*Nothing is saved until you choose Keep\./);
+    expect(said("Analytics")).toBe("What you or the other person says is never sent to analytics.");
+    // After the toggles it describes, before the shortcuts.
+    const order = [screen.getByRole("checkbox", { name: "Suggest notes from my conversations" }), section.getByRole("heading", { name: "What leaves this device" }), screen.getByRole("heading", { name: "Keyboard shortcuts" })];
+    expect(order[0].compareDocumentPosition(order[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(order[1].compareDocumentPosition(order[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("lists the keyboard shortcuts", async () => {
     render(<SettingsPanel {...panelProps({ theme: "dark", digitKeys: false })} />);
     expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
