@@ -22,7 +22,20 @@ import { memoryKeyValue } from "@/lib/profiles/kv";
 import { buildNote, type DraftNote } from "@/lib/profiles/notes";
 import { ProfileRegistry, profileVoice } from "@/lib/profiles/registry";
 import { exportFileName, exportProfile, parseImport } from "@/lib/profiles/transfer";
-import { getServerSettings, getSettings, learningTold, markLearningTold, setCloudCaptions, setDigitKeys, setJoinLines, setLearning, setTheme, subscribeSettings } from "@/lib/settings";
+import {
+  getServerSettings,
+  getSettings,
+  learningTold,
+  markLearningTold,
+  setAutoHold,
+  setCloudCaptions,
+  setDigitKeys,
+  setFloorTone,
+  setJoinLines,
+  setLearning,
+  setTheme,
+  subscribeSettings,
+} from "@/lib/settings";
 import { SuggestClient } from "@/lib/suggest/client";
 import type { Note } from "@/lib/types";
 import { getBrowserVoice, setCurrentVoice } from "@/lib/voice/browser";
@@ -33,6 +46,7 @@ import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
 import { ContextButton, ContextChips } from "./context-bar";
 import { DemoChip } from "./demo-chip";
+import { FLOOR_LINES, FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
 import { ListenControl } from "./listen-control";
 import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
@@ -289,7 +303,7 @@ function Screen() {
       const t = text.trim();
       if (!t || !voice) return;
       void voice.speak(t);
-      // A quick reaction (e.g. "Thanks!") isn't a phrase the user composed;
+      // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
       if (opts?.isReaction) return;
       // A reply tapped as it is came from the notes, maybe with an invented detail, and a
@@ -304,6 +318,26 @@ function Screen() {
     [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
+  const sayFloorLine = (text: string) => speak(text, { isReaction: true });
+
+  // Typing while the other person is still talking holds the floor, once for each turn they take.
+  useAutoHold({
+    enabled: settings.autoHold,
+    partnerTalking: state.partnerPartial !== "",
+    typed: state.typed,
+    speaking: state.speaking !== null,
+    onHold: () => {
+      const line = holdLine(settings.floorTone);
+      sayFloorLine(line);
+      announce(`Said: ${line}`);
+    },
+  });
+
+  // The floor bar's lines are said at a tap, so their clips are made ahead of time.
+  useEffect(() => {
+    if (!voice || voiceMode !== "natural") return;
+    for (const line of FLOOR_LINES[settings.floorTone]) voice.prepare(line);
+  }, [voice, voiceMode, voiceKey, settings.floorTone]);
 
   const focusReplies = useCallback(() => {
     // The first reply, not a quick reaction or phrase above it.
@@ -821,6 +855,7 @@ function Screen() {
               aside={<ReactionBar reactions={state.reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
               below={<PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />}
             />
+            <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
             {theySaidOpen && (
               <TheySaidForm onSubmit={(text) => dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now() })} onClose={closeTheySaid} />
             )}
@@ -848,6 +883,8 @@ function Screen() {
         cloudCaptions={settings.cloudCaptions}
         learning={settings.learning}
         joinLines={settings.joinLines}
+        floorTone={settings.floorTone}
+        autoHold={settings.autoHold}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceBasic={voiceMode === "basic"}
         onVoice={
@@ -863,6 +900,8 @@ function Screen() {
         onCloudCaptions={setCloudCaptions}
         onLearning={toggleLearning}
         onJoinLines={setJoinLines}
+        onFloorTone={setFloorTone}
+        onAutoHold={setAutoHold}
       />
     </div>
   );

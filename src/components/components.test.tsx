@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Composer } from "./composer";
 import { CueLight } from "./cue-light";
@@ -209,11 +209,30 @@ describe("ResponseGap", () => {
   });
 });
 
+/** Every prop the panel takes, with nothing changing; a test overrides what it is about. */
+const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): ComponentProps<typeof SettingsPanel> => ({
+  theme: "system",
+  digitKeys: true,
+  cloudCaptions: false,
+  learning: true,
+  joinLines: true,
+  floorTone: "polite",
+  autoHold: false,
+  onTheme: () => {},
+  onDigitKeys: () => {},
+  onCloudCaptions: () => {},
+  onLearning: () => {},
+  onJoinLines: () => {},
+  onFloorTone: () => {},
+  onAutoHold: () => {},
+  ...over,
+});
+
 describe("SettingsPanel", () => {
   it("chooses a theme and turns the number keys off", async () => {
     const onTheme = vi.fn();
     const onDigitKeys = vi.fn();
-    render(<SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onLearning={() => {}} onTheme={onTheme} onDigitKeys={onDigitKeys} onCloudCaptions={() => {}} />);
+    render(<SettingsPanel {...panelProps({ onTheme, onDigitKeys })} />);
     expect(screen.getByRole("radio", { name: "Match this device" })).toBeChecked();
     await userEvent.click(screen.getByRole("radio", { name: "High contrast" }));
     expect(onTheme).toHaveBeenCalledWith("contrast");
@@ -223,7 +242,7 @@ describe("SettingsPanel", () => {
 
   it("turns clearer captions on, saying where the audio goes", async () => {
     const onCloudCaptions = vi.fn();
-    render(<SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onLearning={() => {}} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={onCloudCaptions} />);
+    render(<SettingsPanel {...panelProps({ onCloudCaptions })} />);
     const box = screen.getByRole("checkbox", { name: "Clearer captions" });
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(/sent to Deepgram, through Cloudflare/);
@@ -233,9 +252,7 @@ describe("SettingsPanel", () => {
 
   it("turns suggested notes off, saying what is sent", async () => {
     const onLearning = vi.fn();
-    render(
-      <SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={() => {}} onLearning={onLearning} />,
-    );
+    render(<SettingsPanel {...panelProps({ onLearning })} />);
     const box = screen.getByRole("checkbox", { name: "Suggest notes from my conversations" });
     expect(box).toBeChecked();
     expect(box).toHaveAccessibleDescription(/sends recent lines from your conversations, and the notes they relate to/);
@@ -245,9 +262,7 @@ describe("SettingsPanel", () => {
 
   it("turns off keeping the other person's pauses in one line, saying what it does", async () => {
     const onJoinLines = vi.fn();
-    render(
-      <SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={onJoinLines} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={() => {}} onLearning={() => {}} />,
-    );
+    render(<SettingsPanel {...panelProps({ onJoinLines })} />);
     const box = screen.getByRole("checkbox", { name: "Keep the other person's pauses in one line" });
     expect(box).toBeChecked();
     expect(box).toHaveAccessibleDescription(/When they pause for a moment and carry on, their words stay in one line/);
@@ -256,8 +271,31 @@ describe("SettingsPanel", () => {
     expect(onJoinLines).toHaveBeenCalledWith(false);
   });
 
+  it("chooses the tone of the quick lines, showing the hold line of each", async () => {
+    const onFloorTone = vi.fn();
+    render(<SettingsPanel {...panelProps({ onFloorTone })} />);
+    const group = screen.getByRole("group", { name: "Tone of the quick lines" });
+    expect(within(group).getByRole("radio", { name: "Polite" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "Polite" })).toHaveAccessibleDescription("Please wait, I'm typing.");
+    expect(within(group).getByRole("radio", { name: "Casual" })).toHaveAccessibleDescription("Hold on, typing.");
+    await userEvent.click(within(group).getByRole("radio", { name: "Casual" }));
+    expect(onFloorTone).toHaveBeenCalledWith("casual");
+  });
+
+  it("turns auto-hold on, naming the line it says in the chosen tone", async () => {
+    const onAutoHold = vi.fn();
+    const { rerender } = render(<SettingsPanel {...panelProps({ onAutoHold })} />);
+    const box = screen.getByRole("checkbox", { name: "Auto-hold when I start typing" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/Please wait, I'm typing\./);
+    await userEvent.click(box);
+    expect(onAutoHold).toHaveBeenCalledWith(true);
+    rerender(<SettingsPanel {...panelProps({ onAutoHold, floorTone: "casual" })} />);
+    expect(screen.getByRole("checkbox", { name: "Auto-hold when I start typing" })).toHaveAccessibleDescription(/Hold on, typing\./);
+  });
+
   it("lists the keyboard shortcuts", async () => {
-    render(<SettingsPanel theme="dark" digitKeys={false} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onLearning={() => {}} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={() => {}} />);
+    render(<SettingsPanel {...panelProps({ theme: "dark", digitKeys: false })} />);
     expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Number keys speak replies/ })).not.toBeChecked();
     for (const key of ["1, 2, 3", "Alt+1, Alt+2", "Enter", "Up arrow", "Esc"]) expect(screen.getByText(key)).toBeInTheDocument();
@@ -273,16 +311,7 @@ describe("SettingsDrawer", () => {
         <SettingsDrawer
           open={open}
           onClose={() => setOpen(false)}
-          theme="system"
-          digitKeys
-          cloudCaptions={false}
-          learning
-          joinLines
-          onTheme={() => {}}
-          onDigitKeys={() => {}}
-          onCloudCaptions={() => {}}
-          onLearning={() => {}}
-          onJoinLines={() => {}}
+          {...panelProps()}
         />
       </>
     );

@@ -1,6 +1,7 @@
 "use client";
 
-import type { ThemeChoice } from "@/lib/settings";
+import { FLOOR_TONES, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import { holdLine } from "./floor-bar";
 import { secondaryButton } from "./ui";
 
 const THEME_LABELS: Record<ThemeChoice, string> = {
@@ -8,6 +9,11 @@ const THEME_LABELS: Record<ThemeChoice, string> = {
   light: "Light",
   dark: "Dark",
   contrast: "High contrast",
+};
+
+const TONE_LABELS: Record<FloorTone, string> = {
+  polite: "Polite",
+  casual: "Casual",
 };
 
 const SHORTCUTS: [string, string][] = [
@@ -24,6 +30,8 @@ interface Props {
   cloudCaptions: boolean;
   learning: boolean;
   joinLines: boolean;
+  floorTone: FloorTone;
+  autoHold: boolean;
   voiceLabel?: string;
   voiceBasic?: boolean;
   onVoice?: () => void;
@@ -32,6 +40,8 @@ interface Props {
   onCloudCaptions: (on: boolean) => void;
   onLearning: (on: boolean) => void;
   onJoinLines: (on: boolean) => void;
+  onFloorTone: (tone: FloorTone) => void;
+  onAutoHold: (on: boolean) => void;
 }
 
 export function SettingsPanel({
@@ -40,6 +50,8 @@ export function SettingsPanel({
   cloudCaptions,
   learning,
   joinLines,
+  floorTone,
+  autoHold,
   voiceLabel,
   voiceBasic,
   onVoice,
@@ -48,6 +60,8 @@ export function SettingsPanel({
   onCloudCaptions,
   onLearning,
   onJoinLines,
+  onFloorTone,
+  onAutoHold,
 }: Props) {
   return (
     <div className="flex flex-col gap-6">
@@ -97,6 +111,43 @@ export function SettingsPanel({
           </p>
         </div>
       )}
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-label font-bold">Tone of the quick lines</legend>
+        {FLOOR_TONES.map((tone) => (
+          <div key={tone} className="flex flex-col">
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+              <input
+                type="radio"
+                name="floor-tone"
+                value={tone}
+                checked={floorTone === tone}
+                onChange={() => onFloorTone(tone)}
+                aria-describedby={`floor-tone-${tone}`}
+                className="size-6 shrink-0 accent-ink"
+              />
+              {TONE_LABELS[tone]}
+            </label>
+            <p id={`floor-tone-${tone}`} className="pl-9 text-label text-muted">
+              {holdLine(tone)}
+            </p>
+          </div>
+        ))}
+      </fieldset>
+      <div className="flex flex-col gap-1">
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+          <input
+            type="checkbox"
+            checked={autoHold}
+            onChange={(e) => onAutoHold(e.target.checked)}
+            aria-describedby="auto-hold-hint"
+            className="size-6 shrink-0 accent-ink"
+          />
+          Auto-hold when I start typing
+        </label>
+        <p id="auto-hold-hint" className="text-label text-muted">
+          If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
+        </p>
+      </div>
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input

@@ -912,3 +912,104 @@ describe("ConversationScreen pauses in one line", () => {
     ]);
   });
 });
+
+describe("ConversationScreen floor bar", () => {
+  const bar = () => within(screen.getByRole("group", { name: "Say right away" }));
+  /** The newest finished line; the other person's live caption may be below it. */
+  const lastLine = () =>
+    within(screen.getByRole("region", { name: "Conversation" }))
+      .getAllByRole("listitem")
+      .filter((li) => !li.textContent?.includes("(still talking)"))
+      .at(-1)!;
+  const POLITE = ["Please wait, I'm typing.", "Mm-hmm.", "Ha!", "Wait, I have more.", "Going back to what you said."];
+  const CASUAL = ["Hold on, typing.", "Mm-hmm.", "Ha!", "Wait, more coming.", "Back to that."];
+
+  /** Taps each line of the set in turn: each is spoken at once and becomes the user's latest line. */
+  async function tapAll(lines: string[]) {
+    const speak = vi.spyOn(h.voice, "speak");
+    for (const line of lines) {
+      await userEvent.click(bar().getByRole("button", { name: line }));
+      expect(speak).toHaveBeenLastCalledWith(line);
+      expect(lastLine()).toHaveTextContent(line);
+      act(() => h.emit("end", line));
+    }
+    expect(speak).toHaveBeenCalledTimes(lines.length);
+    speak.mockRestore();
+  }
+
+  it("floor bar speaks the polite set by default and the casual set when chosen, and adds the line to the thread", async () => {
+    await startWithMaya();
+    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(POLITE);
+    await tapAll(POLITE);
+
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Casual" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(CASUAL);
+    await tapAll(CASUAL);
+  });
+
+  it("uses the casual set from the start when that was chosen before", async () => {
+    saved({ "onbeat:floor-tone": "casual" });
+    await startWithMaya();
+    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(CASUAL);
+  });
+
+  it("is separate from the reactions the model picks, and is not saved as a phrase or learned from", async () => {
+    saved(OPTED_INTO_NOTES);
+    const addPhrase = vi.spyOn(MemoryStore.prototype, "addPhrase");
+    await startWithMaya();
+    await partnerSays("What size?");
+    answerWithReaction("Thanks!");
+    expect(screen.getByRole("group", { name: "Quick reactions" })).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Quick reactions" })).queryByRole("button", { name: "Ha!" })).toBeNull();
+    await userEvent.click(bar().getByRole("button", { name: "Wait, I have more." }));
+    expect(addPhrase).not.toHaveBeenCalled();
+    addPhrase.mockRestore();
+  });
+
+  it("stays on screen while the other person is talking and while the user types", async () => {
+    await startWithMaya();
+    act(() => h.hear("partial", "What size would"));
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Lar");
+    expect(bar().getAllByRole("button")).toHaveLength(5);
+  });
+
+  it("auto-hold speaks once per partner turn only when enabled", async () => {
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    const box = screen.getByLabelText("Type a reply");
+    act(() => h.hear("speechStart", 1_000));
+    act(() => h.hear("partial", "What size would"));
+    await userEvent.type(box, "Lar");
+    expect(speak).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Auto-hold when I start typing" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    await userEvent.type(box, "ge");
+    expect(speak.mock.calls).toEqual([["Please wait, I'm typing."]]);
+    expect(lastLine()).toHaveTextContent("Please wait, I'm typing.");
+    await userEvent.type(box, ", please");
+    expect(speak).toHaveBeenCalledTimes(1);
+
+    // The next time they talk, typing holds again.
+    act(() => h.emit("end", "Please wait, I'm typing."));
+    act(() => h.hear("turnEnd", { text: "What size would you like?", endedAt: 2_000 }));
+    act(() => h.hear("speechStart", 5_000));
+    act(() => h.hear("partial", "Anything else"));
+    await userEvent.type(box, "!");
+    expect(speak).toHaveBeenCalledTimes(2);
+    speak.mockRestore();
+  });
+
+  it("auto-hold uses the casual wording when that is the tone", async () => {
+    saved({ "onbeat:auto-hold": "on", "onbeat:floor-tone": "casual" });
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    act(() => h.hear("partial", "What size would"));
+    await userEvent.type(screen.getByLabelText("Type a reply"), "L");
+    expect(speak.mock.calls).toEqual([["Hold on, typing."]]);
+    speak.mockRestore();
+  });
+});
