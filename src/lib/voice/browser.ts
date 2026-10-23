@@ -114,7 +114,7 @@ type AudioFormat = "opus" | "mp3" | "wav";
 const NEXT_FORMAT: Record<AudioFormat, AudioFormat | null> = { opus: "mp3", mp3: "wav", wav: null };
 let audioFormat: AudioFormat | null = null;
 
-/** Ogg Opus, a fifth the size of WAV, only where the browser says it plays it (not Safari); MP3 otherwise. */
+/** Ogg Opus, several times smaller than WAV, only where the browser says it plays it (not Safari); MP3 otherwise. */
 export function preferredFormat(): AudioFormat {
   try {
     return typeof Audio !== "undefined" && new Audio().canPlayType("audio/ogg; codecs=opus") ? "opus" : "mp3";
