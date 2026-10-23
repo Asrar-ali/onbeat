@@ -1,4 +1,10 @@
-/** Requests from other sites are refused; a missing Origin (same-origin GET, curl) is allowed. */
+import { checkQuota, quotaRoute, type QuotaRoute } from "./quota";
+import { readSessionCookie, refreshSession, sessionCookie, verifySession } from "./session";
+
+/**
+ * Requests from other sites are refused; a missing Origin (same-origin GET, curl) is allowed.
+ * The routes call this for themselves. `guard()` below is stricter and runs in front of them.
+ */
 export function isSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
@@ -18,4 +24,52 @@ export function clientIp(request: Request): string {
 
 export function json(data: unknown, status: number): Response {
   return Response.json(data, { status, headers: { "cache-control": "no-store" } });
+}
+
+export type GuardResult =
+  | { ok: true; /** A Set-Cookie value to add to the response: the session, renewed. */ setCookie?: string }
+  | { ok: false; response: Response };
+
+/** The browser said the request comes from this site: an Origin on our host, or with no Origin, Sec-Fetch-Site: same-origin. */
+function fromThisSite(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return request.headers.get("sec-fetch-site") === "same-origin";
+  const host = request.headers.get("host") ?? new URL(request.url).host;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+function paused(route: QuotaRoute | null, env: NodeJS.ProcessEnv): boolean {
+  if (route === "suggest") return env.SUGGEST_DISABLED === "1";
+  if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
+  return false;
+}
+
+/**
+ * The checks in front of every /api request, in this order: the request comes from this site
+ * (403), it carries a valid unexpired session cookie (401), the route is not switched off (503),
+ * and the session is within its per-minute and daily quota (429). The proxy runs it, so the routes
+ * need no change. A session with under 3.5 days left comes back with a renewed cookie to send.
+ */
+export async function guard(request: Request): Promise<GuardResult> {
+  if (!fromThisSite(request)) return { ok: false, response: json({ error: "forbidden" }, 403) };
+
+  const token = readSessionCookie(request.headers.get("cookie"));
+  const session = verifySession(token);
+  if (!session) return { ok: false, response: json({ error: "session" }, 401) };
+
+  const url = new URL(request.url);
+  const route = quotaRoute(url);
+  if (paused(route, process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
+
+  if (route) {
+    const verdict = await checkQuota(route, session.id);
+    if (verdict !== "ok") return { ok: false, response: json({ error: verdict }, 429) };
+  }
+
+  const renewed = refreshSession(token);
+  return renewed ? { ok: true, setCookie: sessionCookie(renewed.token, { secure: process.env.NODE_ENV === "production" }) } : { ok: true };
 }

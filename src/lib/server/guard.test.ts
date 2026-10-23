@@ -1,0 +1,154 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { guard, isSameOrigin, type GuardResult } from "./guard";
+import { createSession, SESSION_COOKIE, verifySession } from "./session";
+
+const DAY = 86_400_000;
+
+beforeEach(() => {
+  vi.stubEnv("SESSION_SECRET", "test-secret-of-at-least-thirty-two-characters");
+  vi.stubEnv("NODE_ENV", "test");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/** A request the way the app's own page sends one: same origin, with a good cookie unless told otherwise. */
+function req(
+  opts: { path?: string; method?: string; cookie?: string | null; origin?: string | null; site?: string | null; host?: string } = {},
+): Request {
+  const { path = "/api/suggest", method = "POST", host = "onbeat.test" } = opts;
+  const cookie = opts.cookie === undefined ? `${SESSION_COOKIE}=${createSession().token}` : opts.cookie;
+  const origin = opts.origin === undefined ? `https://${host}` : opts.origin;
+  const headers: Record<string, string> = { host };
+  if (cookie) headers.cookie = cookie;
+  if (origin) headers.origin = origin;
+  if (opts.site) headers["sec-fetch-site"] = opts.site;
+  return new Request(`https://${host}${path}`, { method, headers });
+}
+
+async function denied(result: Promise<GuardResult>) {
+  const r = await result;
+  if (r.ok) throw new Error("expected the guard to refuse");
+  return { status: r.response.status, body: await r.response.json(), cache: r.response.headers.get("cache-control") };
+}
+
+describe("guard", () => {
+  it("lets a same-origin request with a good cookie through", async () => {
+    expect(await guard(req())).toEqual({ ok: true });
+  });
+
+  it("401 without cookie", async () => {
+    expect(await denied(guard(req({ cookie: null })))).toEqual({ status: 401, body: { error: "session" }, cache: "no-store" });
+    // A cookie that is not ours, or not ours alone, is no better.
+    expect((await denied(guard(req({ cookie: "other=1" })))).status).toBe(401);
+  });
+
+  it("401 for a forged, tampered or expired cookie", async () => {
+    const { token } = createSession();
+    const [payload, sig] = token.split(".");
+    const forged = Buffer.from(`attacker-session-id-0000.${Date.now() + 365 * DAY}`).toString("base64url");
+    for (const bad of [`${forged}.${sig}`, `${payload}.${sig.slice(1)}x`, "garbage", `${payload}`]) {
+      expect((await denied(guard(req({ cookie: `${SESSION_COOKIE}=${bad}` })))).status).toBe(401);
+    }
+    const old = createSession(Date.now() - 8 * DAY).token;
+    expect((await denied(guard(req({ cookie: `${SESSION_COOKIE}=${old}` })))).body).toEqual({ error: "session" });
+  });
+
+  it("403 on foreign Origin", async () => {
+    expect(await denied(guard(req({ origin: "https://evil.example" })))).toEqual({ status: 403, body: { error: "forbidden" }, cache: "no-store" });
+    // "null" (a sandboxed frame) and a different port are foreign too.
+    expect((await denied(guard(req({ origin: "null" })))).status).toBe(403);
+    expect((await denied(guard(req({ origin: "https://onbeat.test:8443" })))).status).toBe(403);
+  });
+
+  it("checks the origin before the cookie", async () => {
+    expect((await denied(guard(req({ origin: "https://evil.example", cookie: null })))).status).toBe(403);
+  });
+
+  it("no Origin passes only with Sec-Fetch-Site same-origin", async () => {
+    expect((await denied(guard(req({ origin: null })))).status).toBe(403);
+    expect((await denied(guard(req({ origin: null, site: "cross-site" })))).status).toBe(403);
+    expect((await denied(guard(req({ origin: null, site: "same-site" })))).status).toBe(403);
+    expect((await denied(guard(req({ origin: null, site: "none" })))).status).toBe(403);
+    expect((await guard(req({ origin: null, site: "same-origin" }))).ok).toBe(true);
+  });
+
+  it("503 paused when the kill switch is set", async () => {
+    vi.stubEnv("SUGGEST_DISABLED", "1");
+    expect(await denied(guard(req({ path: "/api/suggest" })))).toEqual({ status: 503, body: { error: "paused" }, cache: "no-store" });
+    // Only the route that was switched off.
+    expect((await guard(req({ path: "/api/speak" }))).ok).toBe(true);
+    expect((await guard(req({ path: "/api/assist" }))).ok).toBe(true);
+    vi.stubEnv("SUGGEST_DISABLED", "");
+    vi.stubEnv("SPEAK_DISABLED", "1");
+    expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
+    expect((await denied(guard(req({ path: "/api/speak" })))).body).toEqual({ error: "paused" });
+    // The voice wake-up is the same endpoint.
+    expect((await denied(guard(req({ path: "/api/speak?warm=1" })))).status).toBe(503);
+  });
+
+  it("an unauthenticated caller learns nothing about the kill switch", async () => {
+    vi.stubEnv("SUGGEST_DISABLED", "1");
+    expect((await denied(guard(req({ cookie: null })))).status).toBe(401);
+  });
+
+  it("daily cap returns 429", async () => {
+    vi.stubEnv("DAILY_SUGGEST_CAP", "3");
+    const cookie = `${SESSION_COOKIE}=${createSession().token}`;
+    for (let i = 0; i < 3; i++) expect((await guard(req({ cookie }))).ok).toBe(true);
+    expect(await denied(guard(req({ cookie })))).toEqual({ status: 429, body: { error: "daily_cap" }, cache: "no-store" });
+    // Another session has its own day.
+    expect((await guard(req())).ok).toBe(true);
+  });
+
+  it("429 past the per-minute limit, counted per session", async () => {
+    const cookie = `${SESSION_COOKIE}=${createSession().token}`;
+    for (let i = 0; i < 5; i++) expect((await guard(req({ path: "/api/notes-from-document", cookie }))).ok).toBe(true);
+    expect(await denied(guard(req({ path: "/api/notes-from-document", cookie })))).toEqual({
+      status: 429,
+      body: { error: "rate_limited" },
+      cache: "no-store",
+    });
+    // The same address with a new session starts again; the route's own per-address limit still applies.
+    expect((await guard(req({ path: "/api/notes-from-document" }))).ok).toBe(true);
+  });
+
+  it("still requires a session on a path with no quota", async () => {
+    expect((await guard(req({ path: "/api/new-thing" }))).ok).toBe(true);
+    expect((await denied(guard(req({ path: "/api/new-thing", cookie: null })))).status).toBe(401);
+  });
+
+  it("re-issues the cookie when under 3.5 days remain, keeping the session", async () => {
+    const old = createSession(Date.now() - 4 * DAY);
+    const result = await guard(req({ cookie: `${SESSION_COOKIE}=${old.token}` }));
+    expect(result.ok).toBe(true);
+    const header = (result as { setCookie?: string }).setCookie!;
+    expect(header).toMatch(/^onbeat_s=[^;]+; Path=\/; Max-Age=604800; HttpOnly; SameSite=Strict$/);
+    const fresh = verifySession(header.split(";")[0].split("=")[1]);
+    expect(fresh?.id).toBe(old.session.id);
+    expect(fresh!.expires - Date.now()).toBeGreaterThan(6.9 * DAY);
+  });
+
+  it("marks the cookie Secure in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const old = createSession(Date.now() - 4 * DAY);
+    const result = await guard(req({ cookie: `${SESSION_COOKIE}=${old.token}` }));
+    expect((result as { setCookie?: string }).setCookie).toMatch(/; Secure$/);
+  });
+
+  it("refuses everything in production when no secret is set", async () => {
+    const { token } = createSession();
+    vi.stubEnv("SESSION_SECRET", "");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await denied(guard(req({ cookie: `${SESSION_COOKIE}=${token}` })))).status).toBe(401);
+  });
+});
+
+describe("isSameOrigin (kept for the routes)", () => {
+  it("still lets a request with no Origin through", () => {
+    expect(isSameOrigin(new Request("http://localhost/api/suggest", { headers: { host: "localhost" } }))).toBe(true);
+    expect(isSameOrigin(new Request("http://localhost/api/suggest", { headers: { host: "localhost", origin: "https://evil.example" } }))).toBe(false);
+  });
+});
