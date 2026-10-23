@@ -127,6 +127,13 @@ describe("session secret", () => {
     expect(verifySession(token, T0)).toEqual(session);
   });
 
+  it("counts a secret shorter than 16 characters as missing", () => {
+    vi.stubEnv("SESSION_SECRET", "too-short");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(sessionSecret()).toBeNull();
+  });
+
   it("in production without it, refuses to sign anything", () => {
     vi.stubEnv("SESSION_SECRET", "");
     vi.stubEnv("NODE_ENV", "production");

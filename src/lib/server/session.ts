@@ -17,6 +17,7 @@ export interface Session {
 }
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+const MIN_SECRET_LENGTH = 16;
 const DEV_STATE = Symbol.for("onbeat.devSession");
 type DevState = { secret?: string; warned?: boolean };
 
@@ -27,18 +28,19 @@ type DevState = { secret?: string; warned?: boolean };
  * instances, so nothing is signed or accepted until the key is set.
  */
 export function sessionSecret(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.SESSION_SECRET) return env.SESSION_SECRET;
+  // A short secret could be guessed from a cookie, so it counts as missing.
+  if (env.SESSION_SECRET && env.SESSION_SECRET.length >= MIN_SECRET_LENGTH) return env.SESSION_SECRET;
   // Kept on globalThis so hot reloads in development don't invalidate every cookie.
   const g = globalThis as unknown as Record<symbol, DevState | undefined>;
   const state = (g[DEV_STATE] ??= {});
   const first = !state.warned;
   state.warned = true;
   if (env.NODE_ENV === "production") {
-    if (first) console.error("SESSION_SECRET is not set: no session cookie is issued and the API routes refuse every request. Set it to a random string of 32 or more characters.");
+    if (first) console.error("SESSION_SECRET is missing or shorter than 16 characters: no session cookie is issued and the API routes refuse every request. Set it to a random string of 32 or more characters.");
     return null;
   }
   state.secret ??= randomBytes(32).toString("base64url");
-  if (first) console.warn("SESSION_SECRET is not set: using a random secret that lasts until this server restarts.");
+  if (first) console.warn("SESSION_SECRET is missing or shorter than 16 characters: using a random secret that lasts until this server restarts.");
   return state.secret;
 }
 

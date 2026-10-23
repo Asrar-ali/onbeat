@@ -26,9 +26,8 @@ export function json(data: unknown, status: number): Response {
   return Response.json(data, { status, headers: { "cache-control": "no-store" } });
 }
 
-export type GuardResult =
-  | { ok: true; /** A Set-Cookie value to add to the response: the session, renewed. */ setCookie?: string }
-  | { ok: false; response: Response };
+/** `setCookie` is the session cookie renewed, to add to the route's response. */
+export type GuardResult = { ok: true; setCookie?: string } | { ok: false; response: Response };
 
 /** The browser said the request comes from this site: an Origin on our host, or with no Origin, Sec-Fetch-Site: same-origin. */
 function fromThisSite(request: Request): boolean {
