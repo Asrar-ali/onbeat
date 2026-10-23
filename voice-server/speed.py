@@ -1,4 +1,4 @@
-"""Speed changes that keep the pitch (Rubber Band's R3 engine; WSOLA warbled on slowed Turbo voices), and WAV output."""
+"""Speed changes that keep the pitch (Rubber Band's R3 engine; WSOLA warbled on slowed Turbo voices), and the clip's audio format: WAV, or smaller Ogg Opus / MP3 when the app asks."""
 import io
 import os
 import subprocess
@@ -29,3 +29,31 @@ def to_wav_bytes(samples: np.ndarray, sr: int) -> bytes:
     buf = io.BytesIO()
     sf.write(buf, np.clip(samples, -1.0, 1.0), sr, format="WAV", subtype="PCM_16")
     return buf.getvalue()
+
+
+# libsndfile's name for each format and subtype, and the Content-Type the app is told.
+ENCODINGS = {
+    "wav": ("WAV", "PCM_16", "audio/wav"),
+    "opus": ("OGG", "OPUS", "audio/ogg"),
+    "mp3": ("MP3", "MPEG_LAYER_III", "audio/mpeg"),
+}
+# What to try, in order, before falling back to WAV. The app decodes whatever Content-Type comes
+# back, so a server whose libsndfile can't write Opus (or MP3) still answers, with the next one down.
+FALLBACKS = {"opus": ("opus", "mp3"), "mp3": ("mp3",), "wav": ()}
+
+
+def _encode(samples: np.ndarray, sr: int, kind: str) -> bytes:
+    container, subtype, _ = ENCODINGS[kind]
+    buf = io.BytesIO()
+    sf.write(buf, np.clip(samples, -1.0, 1.0), sr, format=container, subtype=subtype)
+    return buf.getvalue()
+
+
+def to_audio_bytes(samples: np.ndarray, sr: int, fmt: str = "wav") -> tuple[bytes, str]:
+    """(the clip, its Content-Type) in the format asked for: "wav" (the default), "opus" (Ogg Opus) or "mp3"."""
+    for kind in FALLBACKS[fmt]:
+        try:
+            return _encode(samples, sr, kind), ENCODINGS[kind][2]
+        except (RuntimeError, ValueError):
+            continue
+    return _encode(samples, sr, "wav"), ENCODINGS["wav"][2]

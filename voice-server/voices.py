@@ -19,6 +19,7 @@ VOICES: dict[str, tuple[str, str | None]] = {
 }
 SPEEDS = (0.85, 1.0, 1.15)
 MAX_TEXT = 300
+FORMATS = ("opus", "mp3", "wav")
 
 
 def check_request(body: dict) -> tuple[str, str, float]:
@@ -31,3 +32,13 @@ def check_request(body: dict) -> tuple[str, str, float]:
     if not isinstance(speed, (int, float)) or float(speed) not in SPEEDS:
         raise ValueError("speed")
     return text.strip(), voice, float(speed)
+
+
+def check_format(body: dict) -> str:
+    """The audio format a /speak body asks for. WAV when it doesn't ask, so clients from before this existed keep working."""
+    fmt = body.get("format")
+    if fmt is None:
+        return "wav"
+    if fmt not in FORMATS:
+        raise ValueError("format")
+    return fmt

@@ -29,6 +29,92 @@ describe("warmServer", () => {
   });
 });
 
+/** A 16-bit mono WAV of `n` samples. */
+function wav(n = 4): ArrayBuffer {
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const text = (at: number, s: string) => [...s].forEach((ch, i) => v.setUint8(at + i, ch.charCodeAt(0)));
+  text(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); text(8, "WAVE"); text(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 24000, true);
+  v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, n * 2, true);
+  return buf;
+}
+
+describe("speakViaServer", () => {
+  const req = { text: "Hello there", voice: "f_us_bright", speed: 1 };
+  /** The formats asked for, in order, over the calls made so far. */
+  const asked = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map((c) => (JSON.parse((c[1] as RequestInit).body as string) as { format: string }).format);
+
+  async function fresh(canPlayType: string) {
+    vi.resetModules();
+    vi.stubGlobal("Audio", class { canPlayType = vi.fn(() => canPlayType); });
+    return (await import("./browser")).speakViaServer;
+  }
+
+  it("requests opus when canPlayType says so, mp3 otherwise; plays a WAV response either way", async () => {
+    for (const [canPlay, format] of [["probably", "opus"], ["maybe", "opus"], ["", "mp3"]]) {
+      const speakViaServer = await fresh(canPlay);
+      const fetchMock = vi.fn(async () => new Response(wav(6), { status: 200, headers: { "content-type": "audio/wav" } }));
+      vi.stubGlobal("fetch", fetchMock);
+      const clip = await speakViaServer(req, new AbortController().signal);
+      expect(asked(fetchMock)).toEqual([format]);
+      expect(clip).toMatchObject({ sampleRate: 24000 });
+      expect((clip as { samples: Float32Array }).samples).toHaveLength(6);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("/api/speak");
+      expect(JSON.parse(init.body as string)).toEqual({ ...req, format });
+    }
+  });
+
+  it("asked a server for formats before the format option, which answers WAV, still plays it", async () => {
+    const speakViaServer = await fresh("probably");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(wav(3), { status: 200 })));
+    expect(((await speakViaServer(req, new AbortController().signal)) as { samples: Float32Array }).samples).toHaveLength(3);
+  });
+
+  it("throws SpeakError with the status for an HTTP error", async () => {
+    const speakViaServer = await fresh("probably");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    await expect(speakViaServer(req, new AbortController().signal)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("asks for the next format down when the browser can't decode what came back, and keeps asking for that", async () => {
+    const speakViaServer = await fresh("probably");
+    class Decoder {
+      async decodeAudioData(): Promise<never> {
+        throw new DOMException("Unable to decode audio data", "EncodingError");
+      }
+    }
+    vi.stubGlobal("OfflineAudioContext", Decoder);
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const { format } = JSON.parse(init.body as string) as { format: string };
+      return format === "wav"
+        ? new Response(wav(5), { status: 200, headers: { "content-type": "audio/wav" } })
+        : new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": format === "opus" ? "audio/ogg" : "audio/mpeg" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const clip = (await speakViaServer(req, new AbortController().signal)) as { samples: Float32Array };
+    expect(clip.samples).toHaveLength(5);
+    expect(asked(fetchMock)).toEqual(["opus", "mp3", "wav"]);
+    await speakViaServer(req, new AbortController().signal);
+    expect(asked(fetchMock)).toEqual(["opus", "mp3", "wav", "wav"]);
+  });
+
+  it("doesn't try again once the line has been given up on", async () => {
+    const speakViaServer = await fresh("probably");
+    vi.stubGlobal("OfflineAudioContext", class { async decodeAudioData(): Promise<never> { throw new Error("no"); } });
+    const ctrl = new AbortController();
+    const fetchMock = vi.fn(async () => {
+      ctrl.abort();
+      return new Response(new Uint8Array([1]), { status: 200, headers: { "content-type": "audio/ogg" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(speakViaServer(req, ctrl.signal)).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("lazyWorker", () => {
   it("makes the worker on the first message, not before, and passes its answers on", () => {
     const made: { sent: unknown[]; onmessage: ((e: MessageEvent) => void) | null }[] = [];

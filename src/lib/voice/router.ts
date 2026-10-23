@@ -1,7 +1,7 @@
 import type { WorkerLike } from "@/lib/worker-like";
 import { backupVoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage, VoiceWorkerRequest } from "./messages";
-import { decodeWav } from "./wav";
+import { decodeWav, type Pcm } from "./wav";
 
 /** An HTTP error from /api/speak. 4xx answers are about the request, not an outage. */
 export class SpeakError extends Error {
@@ -33,8 +33,12 @@ export function splitLine(text: string, max: number): string[] {
 
 export interface RouterDeps {
   kokoro: WorkerLike | null;
-  /** Resolves with a WAV clip; rejects with SpeakError(status) for an HTTP error, anything else for a network failure or abort. */
-  speak: (req: { text: string; voice: string; speed: number }, signal: AbortSignal) => Promise<ArrayBuffer>;
+  /**
+   * Resolves with the clip: samples already decoded (Ogg Opus or MP3 from the voice server), or
+   * WAV bytes to read here. Rejects with SpeakError(status) for an HTTP error, anything else for a
+   * network failure, an undecodable clip or an abort.
+   */
+  speak: (req: { text: string; voice: string; speed: number }, signal: AbortSignal) => Promise<ArrayBuffer | Pcm>;
   /** True when the voice server answered that it's ready. */
   warm: () => Promise<boolean>;
   /** False when Kokoro's ~90 MB download is unwelcome (the data saver is on). Asked each time it would start. Default: allowed. */
@@ -269,7 +273,8 @@ export class VoiceRouter implements WorkerLike {
     try {
       // One part after another: asking for the next at once could start a second, cold, server.
       for (const text of parts) {
-        const { samples, sampleRate } = decodeWav(await this.deps.speak({ text, voice: job.voice, speed: job.speed }, ctrl.signal));
+        const clip = await this.deps.speak({ text, voice: job.voice, speed: job.speed }, ctrl.signal);
+        const { samples, sampleRate } = clip instanceof ArrayBuffer ? decodeWav(clip) : clip;
         this.failures = 0;
         this.lastLineAt = Date.now();
         // Each part goes as soon as it is made, so a long line starts playing while the rest is made.

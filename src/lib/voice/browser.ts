@@ -1,8 +1,10 @@
 import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
 import { DEFAULT_VOICE, speedValue, voiceId, type VoiceChoice } from "./choices";
+import { decodeClip, isCompressed } from "./decode";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
 import { SpeakError, VoiceRouter } from "./router";
+import type { Pcm } from "./wav";
 
 export function webAudioOut(): AudioOut {
   let ctx: AudioContext | null = null;
@@ -74,11 +76,42 @@ export function setCurrentVoice(choice: VoiceChoice): void {
   current = { voice: voiceId(choice), speed: speedValue(choice) };
 }
 
-/** One line from the voice server, through OnBeat's own route. */
-export async function speakViaServer(req: { text: string; voice: string; speed: number }, signal: AbortSignal): Promise<ArrayBuffer> {
-  const res = await fetch("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal });
-  if (!res.ok) throw new SpeakError(res.status);
-  return res.arrayBuffer();
+type AudioFormat = "opus" | "mp3" | "wav";
+/** Where to go when the browser can't decode what it asked for. */
+const NEXT_FORMAT: Record<AudioFormat, AudioFormat | null> = { opus: "mp3", mp3: "wav", wav: null };
+let audioFormat: AudioFormat | null = null;
+
+/** Ogg Opus, a fifth the size of WAV, only where the browser says it plays it (not Safari); MP3 otherwise. */
+export function preferredFormat(): AudioFormat {
+  try {
+    return typeof Audio !== "undefined" && new Audio().canPlayType("audio/ogg; codecs=opus") ? "opus" : "mp3";
+  } catch {
+    return "mp3";
+  }
+}
+
+/**
+ * One line from the voice server, through OnBeat's own route, as samples. It asks for a compressed
+ * clip and plays whatever Content-Type comes back (a server from before formats sends WAV). If the
+ * browser can't decode what it asked for, it asks for the next format down, now and from then on.
+ */
+export async function speakViaServer(req: { text: string; voice: string; speed: number }, signal: AbortSignal): Promise<Pcm> {
+  for (;;) {
+    const format: AudioFormat = (audioFormat ??= preferredFormat());
+    const res = await fetch("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...req, format }), signal });
+    if (!res.ok) throw new SpeakError(res.status);
+    const type = res.headers.get("content-type") ?? "";
+    // A body that doesn't arrive is a network failure, not a format the browser can't decode.
+    const bytes = await res.arrayBuffer();
+    try {
+      return await decodeClip(bytes, type);
+    } catch (err) {
+      const next = NEXT_FORMAT[format];
+      if (!isCompressed(type) || !next || signal.aborted) throw err;
+      // Another line may have moved the format on while this one was decoding.
+      if (audioFormat === format) audioFormat = next;
+    }
+  }
 }
 
 /** Starts the voice server; true once it answers that it's ready, false after a minute. */
