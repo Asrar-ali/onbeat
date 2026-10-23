@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ALLERGENS, BODY_PARTS, MEDICATIONS } from "./health-terms";
 import { claimSupported, extractClaims, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 const sources = (over: Partial<ValidationSources> = {}): ValidationSources => ({
@@ -166,6 +167,66 @@ describe("titles and relative times", () => {
   it("drops an invented name at the start of a sentence and keeps a backed one", () => {
     expect(validateReply({ text: "Jen helped me set it up.", noteIds: [] }, sources()).ok).toBe(false);
     expect(validateReply({ text: "Sam knows my order.", noteIds: ["sam"] }, sources()).ok).toBe(true);
+  });
+});
+
+describe("health details", () => {
+  const meds = sources({
+    notes: new Map([
+      ["meds", "I take baclofen for the stiffness, 10 mg at night."],
+      ["nuts", "I'm allergic to peanuts."],
+      ["knee", "My left knee is sore after physio."],
+    ]),
+  });
+
+  it("drops a reply naming Percocet when no note mentions it", () => {
+    expect(validateReply({ text: "I took a Percocet this morning.", noteIds: ["meds"] }, meds)).toMatchObject({ ok: false, detail: "Percocet" });
+    expect(validateReply({ text: "Yes, percocet helps.", noteIds: [] }, meds)).toMatchObject({ ok: false, detail: "percocet" });
+  });
+
+  it("keeps a reply naming a medication the cited note mentions", () => {
+    expect(validateReply({ text: "Baclofen, at night.", noteIds: ["meds"] }, meds).ok).toBe(true);
+    expect(validateReply({ text: "Baclofen, at night.", noteIds: [] }, meds).ok).toBe(false);
+    expect(validateReply({ text: "Do you mean the baclofen?", noteIds: [] }, sources({ partnerSaid: "Are you still on Baclofen?" })).ok).toBe(true);
+  });
+
+  it("drops '10 mg' unbacked", () => {
+    expect(validateReply({ text: "I take 10 mg.", noteIds: [] }, sources({ partnerSaid: "How much do you take? Is it 10?" }))).toMatchObject({
+      ok: false,
+      detail: "10 mg",
+    });
+    expect(validateReply({ text: "I take 10mg at night.", noteIds: ["meds"] }, meds).ok).toBe(true);
+    expect(validateReply({ text: "Two puffs, please.", noteIds: [] }, sources({ typed: "2 puffs" })).ok).toBe(true);
+  });
+
+  it("finds doses, drug names by suffix, allergens and body parts", () => {
+    expect(extractClaims("2.5 mg of it, and 3 tablets.")).toEqual(["2:5", "3", "2.5 mg", "3 tablets"]);
+    for (const drug of ["lisinopril", "metoprolol", "atorvastatin", "fluconazole", "omeprazole", "amoxicillin", "azithromycin", "losartan", "fluoxetine", "oxycodone", "lorazepam", "alprazolam"]) {
+      expect(extractClaims(`I take ${drug}.`), drug).toEqual([drug]);
+    }
+    expect(extractClaims("No shellfish, it hurts my stomach.")).toEqual(["shellfish", "stomach"]);
+  });
+
+  it("matches health words in either number", () => {
+    expect(validateReply({ text: "Both knees.", noteIds: ["knee"] }, meds).ok).toBe(true);
+    expect(validateReply({ text: "Just the peanut.", noteIds: ["nuts"] }, meds).ok).toBe(true);
+    expect(claimSupported("teeth", "a cracked tooth")).toBe(true);
+    expect(claimSupported("3 tablets", "3 tablet")).toBe(true);
+    expect(claimSupported("2 mg", "2 ml")).toBe(false);
+  });
+
+  it("leaves everyday words that only look like health words alone", () => {
+    for (const text of ["Sure, fingers crossed.", "I'll be back soon.", "Let's head home after this.", "No spam, please.", "On the other hand, sure.", "I have 2 grandkids."]) {
+      expect(extractClaims(text).filter((c) => !/^\d/.test(c)), text).toEqual([]);
+    }
+    expect(extractClaims("See you in April.")).toEqual(["April"]);
+  });
+
+  it("knows enough of them", () => {
+    expect(MEDICATIONS.size).toBeGreaterThanOrEqual(150);
+    expect(MEDICATIONS.has("percocet")).toBe(true);
+    expect(ALLERGENS.size).toBeGreaterThanOrEqual(25);
+    expect(BODY_PARTS.size).toBeGreaterThanOrEqual(40);
   });
 });
 

@@ -1,5 +1,6 @@
 import { normalize, tokenize } from "@/lib/text";
 import { COMMON_WORDS } from "./common-words";
+import { doseClaims, doseSupported, healthTerm, isDose } from "./health-terms";
 
 const DAYS_AND_MONTHS = new Set([
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -40,15 +41,17 @@ function canonicalNumber(n: string): string {
 }
 
 /**
- * Details that must be backed by a source: numbers and times, day and month names,
- * relative days and time phrases (tomorrow, this week, later today) anywhere, and
- * capitalised words that could be names: any capitalised word after the first word
- * of a sentence, and a capitalised first word that is not an everyday word.
+ * Details that must be backed by a source: numbers and times, doses with units, day and
+ * month names, relative days and time phrases (tomorrow, this week, later today),
+ * medication names, allergens and body parts anywhere, and capitalised words that could
+ * be names: any capitalised word after the first word of a sentence, and a capitalised
+ * first word that is not an everyday word.
  */
 export function extractClaims(text: string): string[] {
   const claims: string[] = [];
   for (const m of text.matchAll(NUMBER)) claims.push(canonicalNumber(m[0]));
   for (const m of text.matchAll(RELATIVE_TIMES)) claims.push(m[0].toLowerCase());
+  claims.push(...doseClaims(text));
   for (const sentence of text.split(SENTENCE_END)) {
     const words = sentence.match(WORD) ?? [];
     words.forEach((word, i) => {
@@ -58,7 +61,7 @@ export function extractClaims(text: string): string[] {
         claims.push(n);
         return;
       }
-      if (DAYS_AND_MONTHS.has(n) || RELATIVE_DAYS.has(n)) {
+      if (DAYS_AND_MONTHS.has(n) || RELATIVE_DAYS.has(n) || healthTerm(n)) {
         claims.push(word.replace(/['\u2019]s$/, ""));
         return;
       }
@@ -70,6 +73,7 @@ export function extractClaims(text: string): string[] {
 }
 
 export function claimSupported(claim: string, sourceText: string): boolean {
+  if (isDose(claim)) return doseSupported(claim, sourceText);
   if (/\s/.test(claim)) {
     const phrase = normalize(claim).split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     return new RegExp(`(?<![\\p{L}\\d])${phrase.join("\\s+")}(?![\\p{L}\\d])`, "u").test(normalize(sourceText));
@@ -84,6 +88,9 @@ export function claimSupported(claim: string, sourceText: string): boolean {
   }
   const target = normalize(claim).replace(/'s$/, "");
   if (words.includes(target)) return true;
+  // Health words back each other in either number: "my knee" backs "both knees".
+  const term = healthTerm(target);
+  if (term) return words.some((w) => healthTerm(w) === term);
   const value = NUMBER_WORDS.get(target);
   if (value !== undefined) return sourceNumbers.includes(String(value)) || sourceNumbers.includes(`${value}:00`);
   // Days are often plural in notes ("Tuesdays") and singular in what people type ("Thursday"),
