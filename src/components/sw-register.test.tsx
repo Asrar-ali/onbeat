@@ -1,0 +1,71 @@
+import { render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SwRegister, setUpOfflineShell } from "./sw-register";
+
+function fakeWorkers(over: Record<string, unknown> = {}) {
+  const active = { postMessage: vi.fn() };
+  const workers = {
+    register: vi.fn(async () => ({})),
+    ready: Promise.resolve({ active }),
+    getRegistrations: vi.fn(async () => [] as { active?: { scriptURL: string }; unregister: () => Promise<boolean> }[]),
+    ...over,
+  };
+  Object.defineProperty(navigator, "serviceWorker", { value: workers, configurable: true });
+  return { workers, active };
+}
+
+beforeEach(() => {
+  vi.stubEnv("NODE_ENV", "production");
+});
+afterEach(() => {
+  Reflect.deleteProperty(navigator, "serviceWorker");
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("setUpOfflineShell", () => {
+  it("does nothing where service workers don't exist", async () => {
+    expect("serviceWorker" in navigator).toBe(false);
+    await expect(setUpOfflineShell()).resolves.toBeUndefined();
+    render(<SwRegister />);
+  });
+
+  it("registers /sw.js for the whole site and tells it what the page loaded", async () => {
+    const { workers, active } = fakeWorkers();
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      { name: `${location.origin}/_next/static/chunks/main.js` },
+      { name: "https://huggingface.co/model.onnx" },
+    ] as unknown as PerformanceEntryList);
+    await setUpOfflineShell();
+    expect(workers.register).toHaveBeenCalledTimes(1);
+    expect(workers.register).toHaveBeenCalledWith("/sw.js", { scope: "/", updateViaCache: "none" });
+    expect(active.postMessage).toHaveBeenCalledWith({
+      type: "warm",
+      page: "/",
+      assets: [`${location.origin}/_next/static/chunks/main.js`],
+    });
+  });
+
+  it("is started by the component, once, and renders nothing", async () => {
+    const { workers } = fakeWorkers();
+    const { container } = render(<SwRegister />);
+    expect(container).toBeEmptyDOMElement();
+    await vi.waitFor(() => expect(workers.register).toHaveBeenCalledTimes(1));
+  });
+
+  it("does not register outside production, and removes this site's worker left from a production run", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const ours = { active: { scriptURL: `${location.origin}/sw.js` }, unregister: vi.fn(async () => true) };
+    const other = { active: { scriptURL: `${location.origin}/other-worker.js` }, unregister: vi.fn(async () => true) };
+    const { workers } = fakeWorkers({ getRegistrations: vi.fn(async () => [ours, other]) });
+    await setUpOfflineShell();
+    expect(workers.register).not.toHaveBeenCalled();
+    expect(ours.unregister).toHaveBeenCalledTimes(1);
+    expect(other.unregister).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet when registration fails (an insecure page, a blocked worker)", async () => {
+    fakeWorkers({ register: vi.fn(async () => Promise.reject(new DOMException("blocked", "SecurityError"))) });
+    await expect(setUpOfflineShell()).resolves.toBeUndefined();
+  });
+});

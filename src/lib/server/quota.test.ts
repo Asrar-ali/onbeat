@@ -1,0 +1,150 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkQuota, dailyCap, memoryStore, quotaRoute } from "./quota";
+
+const UPSTASH = { UPSTASH_REDIS_REST_URL: "https://eu1-example-1234.upstash.io/", UPSTASH_REDIS_REST_TOKEN: "upstash-token" };
+
+let n = 0;
+const fresh = () => `session-${++n}-${Math.random().toString(36).slice(2)}`;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A stand-in for Upstash's /pipeline endpoint that counts INCRs per key. */
+function fakeUpstash() {
+  const counts = new Map<string, number>();
+  const calls: { url: string; init: RequestInit; commands: string[][] }[] = [];
+  const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const commands = JSON.parse(String(init?.body)) as string[][];
+    calls.push({ url: String(url), init: init!, commands });
+    return Response.json(
+      commands.map(([cmd, key]) => {
+        if (cmd === "INCR") {
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+          return { result: counts.get(key) };
+        }
+        return { result: counts.has(key) ? null : "OK" };
+      }),
+    );
+  });
+  return { fetchImpl: fetchImpl as unknown as typeof fetch, counts, calls };
+}
+
+describe("checkQuota", () => {
+  it("uses Upstash REST when env is set (fetch mocked)", async () => {
+    const up = fakeUpstash();
+    const id = fresh();
+    expect(await checkQuota("suggest", id, { env: UPSTASH, fetchImpl: up.fetchImpl })).toBe("ok");
+
+    // One round trip per counter, sent to the REST pipeline with the token.
+    expect(up.calls).toHaveLength(2);
+    for (const call of up.calls) {
+      expect(call.url).toBe("https://eu1-example-1234.upstash.io/pipeline");
+      expect(call.init.method).toBe("POST");
+      expect(new Headers(call.init.headers).get("authorization")).toBe("Bearer upstash-token");
+    }
+    const keys = up.calls.flatMap((c) => c.commands.filter(([cmd]) => cmd === "INCR").map(([, key]) => key));
+    expect(keys.some((k) => k.includes("min") && k.includes("suggest") && k.includes(id))).toBe(true);
+    expect(keys.some((k) => k.includes("day") && k.includes("suggest") && k.includes(id))).toBe(true);
+    // Each counter starts with an expiry so the keys clean themselves up.
+    const sets = up.calls.flatMap((c) => c.commands.filter(([cmd]) => cmd === "SET"));
+    expect(sets.map((s) => s[3] + s[4])).toEqual(expect.arrayContaining(["EX60", "EX86400"]));
+    // Counts live in Upstash: the same id sees the same count from a second call.
+    expect(await checkQuota("suggest", id, { env: UPSTASH, fetchImpl: up.fetchImpl })).toBe("ok");
+    expect([...up.counts.values()].sort()).toEqual([2, 2]);
+  });
+
+  it("answers from the Upstash counts: per-minute and daily limits", async () => {
+    const up = fakeUpstash();
+    const env = { ...UPSTASH, DAILY_SUGGEST_CAP: "5" };
+    const id = fresh();
+    for (let i = 0; i < 5; i++) expect(await checkQuota("suggest", id, { env, fetchImpl: up.fetchImpl })).toBe("ok");
+    expect(await checkQuota("suggest", id, { env, fetchImpl: up.fetchImpl })).toBe("daily_cap");
+    // Raise the daily cap and the per-minute limit (30) answers instead.
+    const id2 = fresh();
+    for (let i = 0; i < 30; i++) expect(await checkQuota("suggest", id2, { env: UPSTASH, fetchImpl: up.fetchImpl })).toBe("ok");
+    expect(await checkQuota("suggest", id2, { env: UPSTASH, fetchImpl: up.fetchImpl })).toBe("rate_limited");
+  });
+
+  it("keeps counting in memory when Upstash fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const down = vi.fn(async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
+    const id = fresh();
+    const env = { ...UPSTASH, DAILY_SPEAK_CAP: "2" };
+    expect(await checkQuota("speak", id, { env, fetchImpl: down })).toBe("ok");
+    expect(await checkQuota("speak", id, { env, fetchImpl: down })).toBe("ok");
+    expect(await checkQuota("speak", id, { env, fetchImpl: down })).toBe("daily_cap");
+    const broken = vi.fn(async () => Promise.reject(new TypeError("fetch failed"))) as unknown as typeof fetch;
+    expect(await checkQuota("speak", fresh(), { env, fetchImpl: broken })).toBe("ok");
+    expect(warn.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it("falls back to memory otherwise", async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const id = fresh();
+    for (let i = 0; i < 30; i++) expect(await checkQuota("suggest", id, { env: {}, fetchImpl })).toBe("ok");
+    expect(await checkQuota("suggest", id, { env: {}, fetchImpl })).toBe("rate_limited");
+    // Another session is counted on its own.
+    expect(await checkQuota("suggest", fresh(), { env: {}, fetchImpl })).toBe("ok");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    // Only one of the two variables is not enough.
+    expect(await checkQuota("suggest", fresh(), { env: { UPSTASH_REDIS_REST_URL: UPSTASH.UPSTASH_REDIS_REST_URL }, fetchImpl })).toBe("ok");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("counts a minute and a day separately in memory", async () => {
+    let t = 1_000_000;
+    const store = memoryStore(() => t);
+    const id = fresh();
+    const env = { DAILY_SPEAK_CAP: "100" };
+    for (let i = 0; i < 90; i++) expect(await checkQuota("speak", id, { env, store })).toBe("ok");
+    expect(await checkQuota("speak", id, { env, store })).toBe("rate_limited");
+    t += 61_000;
+    expect(await checkQuota("speak", id, { env, store })).toBe("ok");
+    // 92 calls so far (the refused one counts too); the daily count survives the minute turning over.
+    for (let i = 0; i < 8; i++) await checkQuota("speak", id, { env, store });
+    expect(await checkQuota("speak", id, { env, store })).toBe("daily_cap");
+    t += 86_400_000;
+    expect(await checkQuota("speak", id, { env, store })).toBe("ok");
+  });
+
+  it("limits routes with no daily cap by the minute only", async () => {
+    const id = fresh();
+    for (let i = 0; i < 6; i++) expect(await checkQuota("learn", id, { env: {} })).toBe("ok");
+    expect(await checkQuota("learn", id, { env: {} })).toBe("rate_limited");
+  });
+
+  it("does not count a voice wake-up against the daily speak cap", async () => {
+    const id = fresh();
+    const env = { DAILY_SPEAK_CAP: "1" };
+    for (let i = 0; i < 10; i++) expect(await checkQuota("speak-warm", id, { env })).toBe("ok");
+    expect(await checkQuota("speak-warm", id, { env })).toBe("rate_limited");
+    expect(await checkQuota("speak", id, { env })).toBe("ok");
+  });
+});
+
+describe("dailyCap", () => {
+  it("defaults to 1500 suggestions and 600 spoken lines a day", () => {
+    expect(dailyCap("suggest", {})).toBe(1500);
+    expect(dailyCap("speak", {})).toBe(600);
+    expect(dailyCap("assist", {})).toBeNull();
+  });
+
+  it("reads DAILY_SUGGEST_CAP and DAILY_SPEAK_CAP, ignoring values that are not positive whole numbers", () => {
+    expect(dailyCap("suggest", { DAILY_SUGGEST_CAP: "40" })).toBe(40);
+    expect(dailyCap("speak", { DAILY_SPEAK_CAP: "7" })).toBe(7);
+    for (const bad of ["", "0", "-3", "abc", "2.5"]) expect(dailyCap("suggest", { DAILY_SUGGEST_CAP: bad })).toBe(1500);
+  });
+});
+
+describe("quotaRoute", () => {
+  it("names the route a path is limited as", () => {
+    const route = (path: string) => quotaRoute(new URL(path, "http://localhost"));
+    expect(route("/api/suggest")).toBe("suggest");
+    expect(route("/api/speak")).toBe("speak");
+    expect(route("/api/speak?warm=1")).toBe("speak-warm");
+    expect(route("/api/notes-from-document")).toBe("notes-from-document");
+    expect(route("/api/unknown")).toBeNull();
+  });
+});

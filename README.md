@@ -61,6 +61,23 @@ You need Node 24.
 
 The first visit downloads the search model (about 23 MB). Pressing Listen downloads speech recognition (about 53 MB) the first time. The backup voice (about 90 MB) downloads only if the voice server fails or is out of reach once, and never with the browser's data saver on; the device's own voice speaks until it is ready. All are cached by the browser afterwards.
 
+## Offline
+
+After one online visit the app reloads with no network. A service worker (`public/sw.js`, production builds only) keeps the page and the files it needs. A page is fetched from the network first, for up to 3 seconds, then comes from the copy kept last time. The `/api` routes are never cached. The speech models stay where they were: the browser's cache, managed by Transformers.js. Offline, the page, the saved notes and typing work, and a typed line is spoken with the device's voice; suggestions, the Chatterbox voices and clearer captions need the server.
+
+## Settings for a deployment
+
+Set these in `.env.local` or the host's environment (see `.env.example`).
+
+- `SESSION_SECRET`: signs the cookie the page receives and every `/api` request must carry (HttpOnly, SameSite=Strict, 7 days, renewed while in use). Required in production; without it the API refuses every request. In development a random secret is used until the server restarts.
+- `DAILY_SUGGEST_CAP` (default 1500) and `DAILY_SPEAK_CAP` (default 600): requests a session may make in a day. The per-minute limits per session are fixed in `src/lib/server/quota.ts`.
+- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: keep those counts in Upstash Redis so every server instance shares them. Without them each instance counts in memory.
+- `SUGGEST_DISABLED=1` and `SPEAK_DISABLED=1`: that endpoint answers 503 `{"error":"paused"}`. Use them to stop spending.
+
+New sessions are limited to 30 per address per hour (counted in Upstash when it is set, under a keyed hash of the address, else in each instance's memory); a new session starts its quotas again, so this limit is what keeps the daily caps meaningful. The address comes from `x-forwarded-for`, which is only trustworthy where the platform overwrites it (Vercel does). Behind any other proxy, or exposed directly, a client can send its own and the limit means little; set the header at your proxy.
+
+The server never writes what people say to its logs. A test (`src/lib/server/no-logging.test.ts`) fails if server code logs anything but fixed text.
+
 Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`.
 
 Eval: `npm run eval` (needs the API keys; about 20 minutes).

@@ -1,0 +1,43 @@
+"use client";
+
+import { useEffect } from "react";
+
+const WORKER = "/sw.js";
+
+/**
+ * Registers the offline worker (public/sw.js) in a production build, where the browser has
+ * service workers. Anywhere else it does nothing, and a failure to register is not an error:
+ * the app works the same, it just won't reload offline.
+ */
+export async function setUpOfflineShell(): Promise<void> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  const workers = navigator.serviceWorker;
+  try {
+    if (process.env.NODE_ENV !== "production") {
+      // A worker left from a production run on this address would keep serving old files to the dev server.
+      for (const registration of await workers.getRegistrations()) {
+        if (registration.active && new URL(registration.active.scriptURL).pathname === WORKER) await registration.unregister();
+      }
+      return;
+    }
+    // Wait for the page's own downloads to finish, so the worker doesn't compete with them.
+    if (document.readyState !== "complete") await new Promise((resolve) => window.addEventListener("load", resolve, { once: true }));
+    await workers.register(WORKER, { scope: "/", updateViaCache: "none" });
+    const { active } = await workers.ready;
+    // The first visit loaded the page before the worker took over; tell it what that was.
+    const assets = performance
+      .getEntriesByType("resource")
+      .map((entry) => entry.name)
+      .filter((name) => name.startsWith(location.origin + "/"));
+    active?.postMessage({ type: "warm", page: location.pathname + location.search, assets });
+  } catch {
+    // Offline support is a bonus.
+  }
+}
+
+export function SwRegister() {
+  useEffect(() => {
+    void setUpOfflineShell();
+  }, []);
+  return null;
+}
