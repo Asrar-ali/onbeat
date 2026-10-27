@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { en } from "@/lib/language-packs/en";
-import { historyBefore } from "@/lib/conversation/reducer";
+import { replyHistory } from "@/lib/conversation/reducer";
 import { MemoryStore } from "@/lib/memory/store";
 import type { Note, Turn } from "@/lib/types";
 import { SuggestRequestSchema } from "./protocol";
@@ -53,7 +53,7 @@ describe("buildSuggestRequest", () => {
     const { body } = await buildSuggestRequest({
       memory,
       pack: en,
-      input: { mode: "replies", typed: "", partnerSaid: "What can I get you?", context: { now: new Date(2026, 8, 29, 8) }, history: historyBefore(turns, "7") },
+      input: { mode: "replies", typed: "", partnerSaid: "What can I get you?", context: { now: new Date(2026, 8, 29, 8) }, history: replyHistory(turns, "7") },
       simple: false,
     });
     expect(body.history?.map((t) => t.speaker)).toEqual(["partner", "user", "partner", "user"]);
@@ -77,14 +77,27 @@ describe("buildSuggestRequest", () => {
   });
 });
 
-describe("historyBefore", () => {
+describe("replyHistory", () => {
   const turns: Turn[] = [
     { id: "a", speaker: "partner", text: "What size?", at: 1 },
     { id: "b", speaker: "user", text: "Large.", at: 2 },
+    { id: "c", speaker: "user", text: "And a muffin.", at: 3 },
   ];
-  it("stops before the line being answered, and keeps everything for a line still being spoken", () => {
-    expect(historyBefore(turns, "b").map((t) => t.id)).toEqual(["a"]);
-    expect(historyBefore(turns, "a")).toEqual([]);
-    expect(historyBefore(turns, undefined).map((t) => t.id)).toEqual(["a", "b"]);
+  it("leaves out the line being answered, keeps your lines after it, and keeps everything for a line still being spoken", () => {
+    expect(replyHistory(turns, "a").map((t) => t.id)).toEqual(["b", "c"]);
+    expect(replyHistory(turns, undefined).map((t) => t.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("sends at most 4 of them, oldest first", async () => {
+    const memory = await MemoryStore.create();
+    const thread: Turn[] = ["1", "2", "3", "4"].map((id) => ({ id, speaker: "user", text: `Line ${id}.`, at: Number(id) }));
+    thread.splice(2, 0, { id: "q", speaker: "partner", text: "What size?", at: 2.5 });
+    const { body } = await buildSuggestRequest({
+      memory,
+      pack: en,
+      input: { mode: "replies", typed: "", partnerSaid: "What size?", context: { now: new Date(2026, 8, 29, 8) }, history: replyHistory(thread, "q") },
+      simple: false,
+    });
+    expect(body.history?.map((t) => t.text)).toEqual(["Line 1.", "Line 2.", "Line 3.", "Line 4."]);
   });
 });

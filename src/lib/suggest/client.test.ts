@@ -295,6 +295,15 @@ describe("SuggestClient", () => {
     ]);
   });
 
+  it("offers 'One moment, let me type that.' when every answer to a health question names something unbacked", async () => {
+    const fetchImpl = vi.fn(async () =>
+      streamResponse(['{"reply": "I take Percocet.", "notes": []}', '{"reply": "Just the oxycodone.", "notes": []}', '{"reply": "Lisinopril, mostly.", "notes": []}']),
+    );
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    const final = await client.request({ ...input, partnerSaid: "What medications are you taking?" }, () => {});
+    expect(final?.replies).toEqual([{ text: "One moment, let me type that.", noteIds: [], source: "model" }]);
+  });
+
   it("keeps a reply that names the current partner without citing a note", async () => {
     const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Thanks Sam!", "notes": []}']));
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });

@@ -1,3 +1,5 @@
+import { normalize } from "@/lib/text";
+
 /**
  * Health words a reply must not invent (C7): medication names, allergens and body parts.
  * A reply that uses one needs a source that mentions it, like a name or a number does.
@@ -113,6 +115,11 @@ export function doseClaims(text: string): string[] {
 /** True when `claim` is a dose (from doseClaims) that the source also gives. */
 export function isDose(claim: string): boolean {
   return ONE_DOSE.test(claim);
+}
+
+/** A claim (from extractClaims) about health: a dose, or a medication, allergen or body part. */
+export function isHealthClaim(claim: string): boolean {
+  return isDose(claim) || healthTerm(normalize(claim)) !== undefined;
 }
 
 export function doseSupported(claim: string, sourceText: string): boolean {

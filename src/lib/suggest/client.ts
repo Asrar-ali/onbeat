@@ -6,7 +6,8 @@ import type { Reply } from "@/lib/types";
 import { RequestBudget, type RequestPriority } from "./budget";
 import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequestBody } from "./protocol";
 import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
-import { guardReply, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
+import { guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
+import { isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 export interface SuggestInput extends RequestInput {
   /** How much the request matters when the budget is low. Defaults to "final". */
@@ -160,7 +161,11 @@ export class SuggestClient {
     }
 
     const reactionsById = new Map(this.deps.pack.reactions.map((r) => [r.id, r]));
-    const replies: Reply[] = [];
+    // Health, identity and consent questions (C7): a reply naming something no source backs
+    // still leaves the "One moment, let me type that." option rather than nothing.
+    const sensitive = isSensitiveQuestion(sources.partnerSaid);
+    const accepted: Reply[] = [];
+    let replies: Reply[] = [];
     let reactions: Reaction[] = [];
     let invalid = 0;
 
@@ -173,12 +178,13 @@ export class SuggestClient {
         reactions = parsed.ids.map((id) => reactionsById.get(id)).filter((r): r is Reaction => !!r).slice(0, 2);
       } else {
         if (replies.length >= 3) return;
-        if (!validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok) return;
-        // An unbacked answer to a health, identity or consent question becomes "One moment, let me
-        // type that."; a second one is a duplicate and is dropped.
-        const shown = guardReply({ text: parsed.text, noteIds: parsed.noteIds }, sources);
-        if (replies.some((r) => isNearDuplicate(r.text, shown.text))) return;
-        replies.push({ ...shown, source: "model" });
+        const valid = validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok;
+        if (!valid && !sensitive) return;
+        const reply: Reply = valid ? { text: parsed.text, noteIds: parsed.noteIds, source: "model" } : { text: HOLD_ON_REPLY, noteIds: [], source: "model" };
+        if (accepted.some((r) => isNearDuplicate(r.text, reply.text))) return;
+        accepted.push(reply);
+        // Unbacked answers to such a question become "One moment, let me type that.", shown once.
+        replies = guardReplies(accepted, sources).slice(0, 3);
       }
       if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
     };

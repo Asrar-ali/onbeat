@@ -1,6 +1,6 @@
 import { normalize, tokenize } from "@/lib/text";
 import { COMMON_WORDS } from "./common-words";
-import { ALLERGENS, doseClaims, doseSupported, healthTerm, isDose } from "./health-terms";
+import { doseClaims, doseSupported, healthTerm, isDose, isHealthClaim } from "./health-terms";
 
 const DAYS_AND_MONTHS = new Set([
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -106,7 +106,7 @@ export interface ValidationSources {
   typed: string;
   /** The situation line sent to the model (weekday, time of day, place and partner names). */
   context?: string;
-  /** The earlier lines sent to the model, both speakers': the conversation backs what it said. */
+  /** The other lines sent to the model, both speakers': they back names, days, times and numbers, not health details. */
   history?: string;
 }
 
@@ -118,90 +118,14 @@ export function validateReply(reply: { text: string; noteIds: string[] }, source
   for (const id of reply.noteIds) {
     if (!sources.notes.has(id)) return { ok: false, reason: "unknown-note", detail: id };
   }
-  const sourceText = [
-    ...reply.noteIds.map((id) => sources.notes.get(id) ?? ""),
-    sources.partnerSaid,
-    sources.typed,
-    sources.context ?? "",
-    sources.history ?? "",
-  ].join("\n");
+  const sourceText = [...reply.noteIds.map((id) => sources.notes.get(id) ?? ""), sources.partnerSaid, sources.typed, sources.context ?? ""].join("\n");
+  // Earlier lines back names, days, times and numbers. A medication, dose, allergen or body part
+  // needs a cited note, the line being answered or your typing: earlier lines include replies you chose.
+  const withHistory = `${sourceText}\n${sources.history ?? ""}`;
   for (const claim of extractClaims(reply.text)) {
-    if (!claimSupported(claim, sourceText)) return { ok: false, reason: "unsupported-detail", detail: claim };
+    if (!claimSupported(claim, isHealthClaim(claim) ? sourceText : withHistory)) return { ok: false, reason: "unsupported-detail", detail: claim };
   }
   return { ok: true };
-}
-
-/** What a reply to a health, identity or consent question says instead of an answer nothing backs (C7 stopgap). */
-export const HOLD_ON_REPLY = "One moment, let me type that.";
-
-/** Asks about the person's health, who they are, or their consent to care. Medication names and body parts count too. */
-const SENSITIVE_TOPIC = new RegExp(
-  `\\b(?:${[
-    "pain(?:ful)?", "hurts?", "hurting", "sore", "aches?", "aching", "symptoms?", "allerg(?:y|ies|ic)", "medications?",
-    "medicines?", "meds", "pills?", "doses?", "dosage", "breath(?:e|ing)?",
-    "date of birth", "birth ?date", "dob", "born", "address", "phone number", "health card", "ohip", "insurance", "insured",
-    "consent", "sign(?= (?:here|this|that|it|the|below|off|for)\\b)", "agree to", "permission", "procedures?", "treatments?",
-  ].join("|")})\\b`,
-  "i",
-);
-
-/** A question, or a request such as "Sign here": not the partner talking about themselves. */
-const ASKS =
-  /\?|^\s*(?:are|is|was|were|do|does|did|have|has|had|can|could|will|would|may|should|any|what|what's|when|where|which|who|how|how's|tell|please|sign|state)\b|\b(?:are|is|do|does|did|have|has|can|could|will|would|may)\s+(?:you|your|i|we|it|there)\b/i;
-
-export function isSensitiveQuestion(partnerSaid: string): boolean {
-  if (!ASKS.test(partnerSaid)) return false;
-  return SENSITIVE_TOPIC.test(partnerSaid) || (normalize(partnerSaid).match(WORD) ?? []).some((w) => {
-    const term = healthTerm(w);
-    return term !== undefined && !ALLERGENS.has(term);
-  });
-}
-
-/** Opens an answer, so a question that starts with one ("Yes, why?") still answers. */
-const ANSWER_START = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|absolutely|definitely|never|of course|ok|okay)\b/;
-const NEUTRAL_PHRASE =
-  "(?:not sure(?: yet)?|i'?m not (?:sure|certain)(?: yet)?|i don'?t know(?: yet)?|(?:just )?one moment|just a (?:moment|minute|second|sec)|give me a (?:moment|minute|second|sec)|let me (?:think|type)(?: about it| that| it)?|hold on|wait|pardon(?: me)?|sorry|thanks(?: for asking)?|thank you(?: for asking)?|please|um+|hmm+|oh|so)";
-/** Says nothing about the person: "Not sure.", "One moment, please.", "Hmm, let me think." */
-const NEUTRAL = new RegExp(`^${NEUTRAL_PHRASE}(?:\\s*,?\\s*${NEUTRAL_PHRASE})*$`);
-
-/** A question back or a neutral reply, in every sentence. */
-function saysNothingAboutThem(text: string): boolean {
-  return text.split(/(?<=[.!?])\s+/).every((sentence) => {
-    const s = normalize(sentence).trim();
-    if (s.endsWith("?")) return !ANSWER_START.test(s);
-    return NEUTRAL.test(s.replace(/[.!…]+$/, "").trim());
-  });
-}
-
-/** The user's typed words back a reply that shares one, or that the word they are still typing starts. */
-function typedBacks(typed: string, reply: string): boolean {
-  const said = tokenize(typed);
-  const words = tokenize(reply);
-  const last = said.at(-1);
-  if (!last) return false;
-  return said.some((w) => words.includes(w)) || (last.length >= 2 && words.some((w) => w.startsWith(last)));
-}
-
-/**
- * The reply to show. When the partner asks about the person's health, identity or consent
- * to care, a reply that answers with nothing behind it (no cited note, nothing typed that
- * backs it) is replaced by HOLD_ON_REPLY. Questions back and neutral replies are kept.
- */
-export function guardReply(reply: { text: string; noteIds: string[] }, sources: ValidationSources): { text: string; noteIds: string[] } {
-  if (!isSensitiveQuestion(sources.partnerSaid)) return reply;
-  if (reply.noteIds.length > 0 || typedBacks(sources.typed, reply.text) || saysNothingAboutThem(reply.text)) return reply;
-  return { text: HOLD_ON_REPLY, noteIds: [] };
-}
-
-/** guardReply for a set of replies, keeping at most one HOLD_ON_REPLY. */
-export function guardReplies(replies: { text: string; noteIds: string[] }[], sources: ValidationSources): { text: string; noteIds: string[] }[] {
-  const out: { text: string; noteIds: string[] }[] = [];
-  for (const reply of replies) {
-    const shown = guardReply(reply, sources);
-    if (shown.text === HOLD_ON_REPLY && out.some((r) => r.text === HOLD_ON_REPLY)) continue;
-    out.push(shown);
-  }
-  return out;
 }
 
 export function isNearDuplicate(a: string, b: string): boolean {

@@ -61,6 +61,76 @@ describe("useSuggestions", () => {
     expect(texts(client.calls.length - 1)).toEqual(["partner: Morning!", "user: Morning, Sam.", "partner: What size?"]);
   });
 
+  it("also sends your own lines said after their line", async () => {
+    const client = fakeClient(done);
+    const { result } = await setup(client);
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size?", at: 1 }));
+    await act(async () => result.current.dispatch({ type: "speakStart", id: "2", text: "Large.", at: 2 }));
+    await act(async () => result.current.dispatch({ type: "typed", text: "and a muffin" }));
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(client.calls.at(-1)).toMatchObject({ priority: "typed", partnerSaid: "What size?" });
+    expect(client.calls.at(-1)?.history?.map((t) => `${t.speaker}: ${t.text}`)).toEqual(["user: Large."]);
+  });
+
+  describe("when their line becomes a health question after replies were asked for", () => {
+    const fine: SuggestUpdate = { replies: [{ text: "No, I'm fine.", noteIds: [], source: "model" }], reactions: [], done: true };
+    const shownTexts = (state: ConversationState) => state.replies.map((r) => r.text);
+
+    it("rewrites the replies of a request kept from 'Are you in' when the line ends 'Are you in pain?'", async () => {
+      let answer: (() => void) | undefined;
+      const client = {
+        calls: [] as SuggestInput[],
+        cancel: vi.fn(),
+        request: vi.fn(
+          (input: SuggestInput, onUpdate: (u: SuggestUpdate) => void) =>
+            new Promise<SuggestUpdate | null>((resolve) => {
+              client.calls.push(input);
+              answer = () => {
+                onUpdate(fine);
+                resolve(fine);
+              };
+            }),
+        ),
+      };
+      const { result } = await setup(client as unknown as SuggestClient);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in" }));
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Are you in pain?", at: 1 }));
+      // Kept: only one word was missing.
+      expect(client.calls.map((c) => c.partnerSaid)).toEqual(["Are you in"]);
+      await act(async () => answer?.());
+      expect(shownTexts(result.current.state)).toEqual(["One moment, let me type that."]);
+    });
+
+    it("doesn't judge replies to their next, ordinary line by the health question before it", async () => {
+      const tea: SuggestUpdate = { replies: [{ text: "A tea, please.", noteIds: [], source: "model" }], reactions: [], done: true };
+      const client = fakeClient(tea, () => tea);
+      const { result } = await setup(client);
+      vi.setSystemTime(1_000);
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Are you in any pain?", at: 1 }));
+      expect(shownTexts(result.current.state)).toEqual(["One moment, let me type that."]);
+      // More than REPLY_STEADY_MS later, so the new replies aren't held back.
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Okay, what would you like to drink" }));
+      expect(client.calls.at(-1)).toMatchObject({ priority: "speculative" });
+      expect(shownTexts(result.current.state)).toEqual(["A tea, please."]);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Okay, what would you like to drink today" }));
+      expect(shownTexts(result.current.state)).toEqual(["A tea, please."]);
+    });
+
+    it("rewrites replies already on screen as the line grows into one", async () => {
+      const client = fakeClient(fine, () => fine);
+      const { result } = await setup(client);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in" }));
+      expect(shownTexts(result.current.state)).toEqual(["No, I'm fine."]);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in any pain" }));
+      expect(shownTexts(result.current.state)).toEqual(["One moment, let me type that."]);
+    });
+  });
+
   it("records when the replies on screen were asked for", async () => {
     const client = fakeClient(done);
     const { result } = await setup(client);

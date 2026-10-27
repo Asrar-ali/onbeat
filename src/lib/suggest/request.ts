@@ -15,7 +15,7 @@ export interface RequestInput {
   typed: string;
   partnerSaid: string;
   context: ConversationContext;
-  /** What was said before the line being answered, oldest first. Only the last HISTORY_TURNS are sent. */
+  /** The conversation apart from the line being answered, oldest first. Only the last HISTORY_TURNS are sent. */
   history?: readonly HistoryTurn[];
 }
 

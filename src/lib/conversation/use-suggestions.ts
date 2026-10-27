@@ -3,7 +3,9 @@ import type { MemoryStore } from "@/lib/memory/store";
 import type { RequestPriority } from "@/lib/suggest/budget";
 import { isOutage, ReplyBackoff, type ReplyService } from "@/lib/suggest/backoff";
 import { SuggestSkippedError, SuggestUnavailableError, type SuggestClient, type SuggestInput } from "@/lib/suggest/client";
-import { historyBefore, type ConversationAction, type ConversationState } from "./reducer";
+import { guardReplies } from "@/lib/suggest/guard";
+import type { Reply } from "@/lib/types";
+import { replyHistory, type ConversationAction, type ConversationState } from "./reducer";
 import { SPECULATE_EVERY_MS, Speculation } from "./speculation";
 
 /**
@@ -20,6 +22,40 @@ export const OFFLINE_NOTICE = "Replies offline. Using your phrases.";
 type Run = (mode: SuggestInput["mode"], typed: string, partnerSaid: string, priority: RequestPriority, retry?: boolean) => Promise<boolean>;
 
 const browserOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
+/** The line the partner is on now: the words they are saying (with the line they carry on), or else their last line. */
+function currentLine(s: ConversationState): string {
+  const last = s.turns.findLast((t) => t.speaker === "partner")?.text ?? "";
+  if (!s.partnerPartial) return last;
+  return s.partialJoins ? `${last} ${s.partnerPartial}` : s.partnerPartial;
+}
+
+/** Which line a request answers: a line in the thread by id, or else the next line of theirs after `afterId`. */
+interface Asked {
+  answeringId?: string;
+  afterId?: string;
+}
+
+/** That line as it reads now: it may have grown, or been finished, since the request was made. */
+function askedLineNow(s: ConversationState, asked: Asked): string {
+  if (asked.answeringId !== undefined) {
+    const line = s.turns.find((t) => t.id === asked.answeringId)?.text ?? "";
+    const carriedOn = s.partialJoins && s.partnerPartial && s.turns.at(-1)?.id === asked.answeringId;
+    return carriedOn ? `${line} ${s.partnerPartial}` : line;
+  }
+  const from = asked.afterId === undefined ? 0 : s.turns.findIndex((t) => t.id === asked.afterId) + 1;
+  return s.turns.slice(from).find((t) => t.speaker === "partner")?.text ?? s.partnerPartial;
+}
+
+/**
+ * Replies checked against these lines (C7). Replies asked for before a line grew into a health,
+ * identity or consent question ("Are you in" becoming "Are you in pain?") are judged by the question.
+ */
+function guardAgainst(replies: Reply[], lines: string[], typed: string): Reply[] {
+  return lines.filter(Boolean).reduce((shown, partnerSaid) => guardReplies(shown, { partnerSaid, typed }), replies);
+}
+
+const sameTexts = (a: Reply[], b: Reply[]) => a.length === b.length && a.every((r, i) => r.text === b[i].text);
 
 interface Args {
   client: SuggestClient | null;
@@ -121,7 +157,8 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       const s = stateRef.current;
       // The line being answered is their last one, unless this asks about a new line they are still speaking.
       const answering = priority === "speculative" && !s.partialJoins ? undefined : s.turns.findLast((t) => t.speaker === "partner");
-      const history = historyBefore(s.turns, answering?.id);
+      const history = replyHistory(s.turns, answering?.id);
+      const asked: Asked = answering ? { answeringId: answering.id } : { afterId: s.turns.at(-1)?.id };
       if (!retry) dispatch({ type: "thinking", speculative: priority === "speculative" });
       // Lets the reply timer tell answers prepared for this turn from late ones.
       const askedAt = Date.now();
@@ -139,7 +176,16 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       try {
         const final = await client.request(
           { mode, typed, partnerSaid, priority, history, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
-          (u) => dispatch({ type: "suggestions", replies: u.replies, reactions: u.reactions, done: u.done, hold: holdingRef.current() || steady(), askedAt }),
+          (u) =>
+            dispatch({
+              type: "suggestions",
+              // Checked against the line they answer as it reads now, and the line the partner is on.
+              replies: guardAgainst(u.replies, [askedLineNow(stateRef.current, asked), currentLine(stateRef.current)], typed),
+              reactions: u.reactions,
+              done: u.done,
+              hold: holdingRef.current() || steady(),
+              askedAt,
+            }),
         );
         if (final === null) return false;
         backoff.succeeded();
@@ -191,6 +237,16 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     // The newest replies for these words were held to keep the screen steady: show them now.
     else if (s.heldReplies && !holdingRef.current()) dispatch({ type: "releaseHeld" });
   }, [partnerTurnKey, run, speculation, dispatch]);
+
+  // The line they are on changed: replies on screen or held were asked for before, so check them against it.
+  const line = currentLine(state);
+  useEffect(() => {
+    const s = stateRef.current;
+    const replies = guardAgainst(s.replies, [line], s.typed);
+    const held = s.heldReplies && guardAgainst(s.heldReplies, [line], s.typed);
+    if (sameTexts(replies, s.replies) && (!held || !s.heldReplies || sameTexts(held, s.heldReplies))) return;
+    dispatch({ type: "guarded", replies, heldReplies: held });
+  }, [line, dispatch]);
 
   // The partner is still talking: prepare replies from what they've said so far.
   // When they are carrying their last line on after a pause, that is the whole line so far.
