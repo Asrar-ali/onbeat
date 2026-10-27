@@ -42,6 +42,8 @@ export type ConversationAction =
   | { type: "thinking"; speculative?: boolean }
   | { type: "suggestions"; replies: Reply[]; reactions: Reaction[]; done: boolean; hold: boolean; askedAt?: number }
   | { type: "releaseHeld" }
+  /** The replies on screen and held, checked again against what the partner has said since (C7): only their wording changes. */
+  | { type: "guarded"; replies: Reply[]; heldReplies: Reply[] | null }
   | { type: "unavailable" }
   | { type: "speakStart"; id: string; text: string; at: number }
   | { type: "speakEnd"; text: string }
@@ -72,6 +74,16 @@ export const initialConversation: ConversationState = {
   notice: null,
   lineNotes: {},
 };
+
+/**
+ * The conversation for the reply prompt, oldest first (C3): every turn but the partner line
+ * being answered, so the lines before it and your own lines said since. `answeringId` is that
+ * line's id when it is in the thread: a finished line, or one they are carrying on. A line they
+ * are still speaking isn't in the thread yet, so then the whole thread is history.
+ */
+export function replyHistory(turns: Turn[], answeringId: string | undefined): Turn[] {
+  return answeringId === undefined ? turns : turns.filter((t) => t.id !== answeringId);
+}
 
 function addTurn(turns: Turn[], turn: Turn): Turn[] {
   return [...turns, turn].slice(-MAX_TURNS);
@@ -157,6 +169,8 @@ export function conversationReducer(state: ConversationState, action: Conversati
             heldAskedAt: null,
           }
         : state;
+    case "guarded":
+      return { ...state, replies: action.replies, heldReplies: action.heldReplies };
     case "unavailable":
       return { ...state, status: "paused", notice: PAUSED_NOTICE };
     case "speakStart":

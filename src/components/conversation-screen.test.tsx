@@ -484,10 +484,11 @@ describe("ConversationScreen listening", () => {
     act(() => h.hear("partial", "What size would"));
     expect(screen.getByText("What size would…")).toBeInTheDocument();
     expect(screen.getByText("(still talking)")).toBeInTheDocument();
-    act(() => h.hear("turnEnd", { text: "What size would you like?", endedAt: Date.now() }));
+    // 4 more words than the request made as they talked, so that one doesn't cover the line.
+    act(() => h.hear("turnEnd", { text: "What size would you like this morning?", endedAt: Date.now() }));
     expect(screen.queryByText("(still talking)")).not.toBeInTheDocument();
-    expect(screen.getByText("What size would you like?")).toBeInTheDocument();
-    expect(h.requests.at(-1)?.input).toMatchObject({ partnerSaid: "What size would you like?", priority: "final" });
+    expect(screen.getByText("What size would you like this morning?")).toBeInTheDocument();
+    expect(h.requests.at(-1)?.input).toMatchObject({ partnerSaid: "What size would you like this morning?", priority: "final" });
   });
 
   it("pauses listening while a reply is spoken", async () => {
@@ -855,12 +856,12 @@ describe("ConversationScreen pauses in one line", () => {
     // The live caption shows only the new words, under the line they will join.
     expect(lines()).toEqual(["SamSo the physio", "Sam (still talking)moved to Thursdays…"]);
     expect(h.requests.at(-1)?.input).toMatchObject({ partnerSaid: "So the physio moved to Thursdays", priority: "speculative" });
-    piece("moved to Thursdays, is that OK?", 4_000, 6_000);
-    expect(lines()).toEqual(["SamSo the physio moved to Thursdays, is that OK?"]);
-    expect(h.requests.at(-1)?.input).toMatchObject({ partnerSaid: "So the physio moved to Thursdays, is that OK?", priority: "final" });
+    piece("moved to Thursdays, is that OK with you?", 4_000, 6_000);
+    expect(lines()).toEqual(["SamSo the physio moved to Thursdays, is that OK with you?"]);
+    expect(h.requests.at(-1)?.input).toMatchObject({ partnerSaid: "So the physio moved to Thursdays, is that OK with you?", priority: "final" });
     // More than 3 s later: a new line.
     piece("Anything else?", 9_001, 10_000);
-    expect(lines()).toEqual(["SamSo the physio moved to Thursdays, is that OK?", "SamAnything else?"]);
+    expect(lines()).toEqual(["SamSo the physio moved to Thursdays, is that OK with you?", "SamAnything else?"]);
   });
 
   it("reads out only the new words when a line grows", async () => {

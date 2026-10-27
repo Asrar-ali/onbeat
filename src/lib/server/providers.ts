@@ -72,6 +72,19 @@ export function createCooldown(now: () => number = Date.now): ProviderCooldown {
   };
 }
 
+/** How long to leave a provider alone after it says its model doesn't exist or was decommissioned (C9). */
+export const DEAD_MODEL_MS = 10 * 60_000;
+
+/** Error bodies that say the model is gone, as Groq ("model_decommissioned", "does not exist") and Cloudflare ("No such model") word it. */
+const MODEL_GONE = /decommission|model_not_found|does not exist|no such model|model not found|unknown model/i;
+
+/** True when a refused request says the model doesn't exist or was retired. Reads the error body; never logs it. */
+async function modelIsGone(res: Response): Promise<boolean> {
+  if (![400, 404, 410].includes(res.status)) return false;
+  const text = await res.text().catch(() => "");
+  return MODEL_GONE.test(text.slice(0, 4000));
+}
+
 /** How long to leave a provider alone after a 429: its Retry-After in seconds, 30 s if missing, at most 5 minutes. */
 export function retryAfterMs(header: string | null): number {
   const seconds = Number(header);
@@ -87,6 +100,8 @@ export interface StreamOptions {
   signal?: AbortSignal;
   /** Shared across requests, so a provider that said 429 is skipped until it recovers. */
   cooldown?: ProviderCooldown;
+  /** Shared across requests, so a provider whose model is gone is skipped for DEAD_MODEL_MS. */
+  deadModels?: ProviderCooldown;
   /** Give up on a stream that goes quiet for this long after its first token. */
   idleTimeoutMs?: number;
   /** Longest answer allowed; three replies need about 400 tokens. */
@@ -163,6 +178,10 @@ export async function streamCompletion(
       failures.push(`${id}: cooling down after 429`);
       continue;
     }
+    if (opts.deadModels?.isCooling(id)) {
+      failures.push(`${id}: model unavailable`);
+      continue;
+    }
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
@@ -184,6 +203,7 @@ export async function streamCompletion(
       });
       if (!res.ok || !res.body) {
         if (res.status === 429) opts.cooldown?.block(id, retryAfterMs(res.headers.get("retry-after")));
+        else if (await modelIsGone(res)) opts.deadModels?.block(id, DEAD_MODEL_MS);
         opts.signal?.removeEventListener("abort", onAbort);
         failures.push(`${id}: HTTP ${res.status}`);
         controller.abort();

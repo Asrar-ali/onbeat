@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { RequestPriority } from "@/lib/suggest/budget";
+import { isOutage, ReplyBackoff, type ReplyService } from "@/lib/suggest/backoff";
 import { SuggestSkippedError, SuggestUnavailableError, type SuggestClient, type SuggestInput } from "@/lib/suggest/client";
-import type { ConversationAction, ConversationState } from "./reducer";
+import { guardReplies } from "@/lib/suggest/guard";
+import type { Reply } from "@/lib/types";
+import { replyHistory, type ConversationAction, type ConversationState } from "./reducer";
 import { SPECULATE_EVERY_MS, Speculation } from "./speculation";
 
 /**
@@ -12,7 +15,47 @@ import { SPECULATE_EVERY_MS, Speculation } from "./speculation";
  */
 export const REPLY_STEADY_MS = SPECULATE_EVERY_MS;
 
-type Run = (mode: SuggestInput["mode"], typed: string, partnerSaid: string, priority: RequestPriority) => Promise<boolean>;
+/** Shown while replies are offline (C9). */
+export const OFFLINE_NOTICE = "Replies offline. Using your phrases.";
+
+/** `retry`: the request asks again while replies are offline, so it changes nothing on screen until it works. */
+type Run = (mode: SuggestInput["mode"], typed: string, partnerSaid: string, priority: RequestPriority, retry?: boolean) => Promise<boolean>;
+
+const browserOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
+/** The line the partner is on now: the words they are saying (with the line they carry on), or else their last line. */
+function currentLine(s: ConversationState): string {
+  const last = s.turns.findLast((t) => t.speaker === "partner")?.text ?? "";
+  if (!s.partnerPartial) return last;
+  return s.partialJoins ? `${last} ${s.partnerPartial}` : s.partnerPartial;
+}
+
+/** Which line a request answers: a line in the thread by id, or else the next line of theirs after `afterId`. */
+interface Asked {
+  answeringId?: string;
+  afterId?: string;
+}
+
+/** That line as it reads now: it may have grown, or been finished, since the request was made. */
+function askedLineNow(s: ConversationState, asked: Asked): string {
+  if (asked.answeringId !== undefined) {
+    const line = s.turns.find((t) => t.id === asked.answeringId)?.text ?? "";
+    const carriedOn = s.partialJoins && s.partnerPartial && s.turns.at(-1)?.id === asked.answeringId;
+    return carriedOn ? `${line} ${s.partnerPartial}` : line;
+  }
+  const from = asked.afterId === undefined ? 0 : s.turns.findIndex((t) => t.id === asked.afterId) + 1;
+  return s.turns.slice(from).find((t) => t.speaker === "partner")?.text ?? s.partnerPartial;
+}
+
+/**
+ * Replies checked against these lines (C7). Replies asked for before a line grew into a health,
+ * identity or consent question ("Are you in" becoming "Are you in pain?") are judged by the question.
+ */
+function guardAgainst(replies: Reply[], lines: string[], typed: string): Reply[] {
+  return lines.filter(Boolean).reduce((shown, partnerSaid) => guardReplies(shown, { partnerSaid, typed }), replies);
+}
+
+const sameTexts = (a: Reply[], b: Reply[]) => a.length === b.length && a.every((r, i) => r.text === b[i].text);
 
 interface Args {
   client: SuggestClient | null;
@@ -23,7 +66,7 @@ interface Args {
   debounceMs?: number;
 }
 
-export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300 }: Args): void {
+export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300 }: Args): { replyService: ReplyService } {
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
@@ -49,19 +92,74 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
   const runRef = useRef<Run>(async () => false);
   const [speculation] = useState(() => new Speculation());
 
+  // Replies offline (C9): requests wait for the next try, which asks with the latest words.
+  const [backoff] = useState(() => new ReplyBackoff());
+  const [replyService, setReplyService] = useState<ReplyService>("ok");
+  /** Set while the next try is waiting. */
+  const offlineTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(offlineTimer.current), []);
+  /** Asks again with what is on screen now: their last line and what you have typed. */
+  const retryNow = useCallback(() => {
+    clearTimeout(offlineTimer.current);
+    offlineTimer.current = undefined;
+    const s = stateRef.current;
+    const said = s.turns.findLast((t) => t.speaker === "partner")?.text ?? "";
+    // With nothing to ask, the next request is the next try.
+    if (said || s.typed.trim().length >= 2) void runRef.current(said ? "replies+reactions" : "replies", s.typed, said, said ? "final" : "typed", true);
+  }, []);
+  useEffect(() => {
+    // Back online: try now instead of at the end of the wait.
+    const onOnline = () => {
+      if (offlineTimer.current !== undefined) retryNow();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [retryNow]);
+
   const lastPartner = state.turns.findLast((t) => t.speaker === "partner");
   // A line keeps its id when it grows (the partner carried on after a pause), so its text is part of the key.
   const partnerTurnKey = lastPartner ? `${lastPartner.id}\n${lastPartner.text}` : "";
 
   const run = useCallback<Run>(
-    async (mode, typed, partnerSaid, priority) => {
+    async (mode, typed, partnerSaid, priority, retry = false) => {
       if (!client) return false;
+      if (backoff.state === "offline" && !retry) {
+        // Offline: nothing is asked as they talk, and a try that is waiting will ask with these words.
+        // With none waiting, this request is the next try.
+        if (offlineTimer.current !== undefined || priority === "speculative") return false;
+        retry = true;
+      }
+      /** The service didn't answer: count it, and once replies are offline, try again after the wait. */
+      const failed = () => {
+        const wasOffline = backoff.state === "offline";
+        const wait = backoff.failed(browserOffline());
+        if (wait === null) {
+          dispatch({ type: "unavailable" });
+          return;
+        }
+        if (!wasOffline) {
+          setReplyService("offline");
+          dispatch({ type: "unavailable" });
+          // The offline notice says it instead of the paused one.
+          dispatch({ type: "notice", text: null });
+        }
+        clearTimeout(offlineTimer.current);
+        offlineTimer.current = setTimeout(retryNow, wait);
+      };
+      if (browserOffline()) {
+        failed();
+        return false;
+      }
       // A speculative request is the first to be skipped for budget, so it must
       // not throw away a pending typed or final retry. If it is sent, it
       // already carries the typed text; if the retry fires later, it wins.
       if (priority !== "speculative") clearTimeout(retryTimer.current);
       const s = stateRef.current;
-      dispatch({ type: "thinking", speculative: priority === "speculative" });
+      // The line being answered is their last one, unless this asks about a new line they are still speaking.
+      const answering = priority === "speculative" && !s.partialJoins ? undefined : s.turns.findLast((t) => t.speaker === "partner");
+      const history = replyHistory(s.turns, answering?.id);
+      const asked: Asked = answering ? { answeringId: answering.id } : { afterId: s.turns.at(-1)?.id };
+      if (!retry) dispatch({ type: "thinking", speculative: priority === "speculative" });
       // Lets the reply timer tell answers prepared for this turn from late ones.
       const askedAt = Date.now();
       // While the partner talks, replies from another request wait until those on screen have had REPLY_STEADY_MS.
@@ -77,10 +175,22 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       };
       try {
         const final = await client.request(
-          { mode, typed, partnerSaid, priority, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
-          (u) => dispatch({ type: "suggestions", replies: u.replies, reactions: u.reactions, done: u.done, hold: holdingRef.current() || steady(), askedAt }),
+          { mode, typed, partnerSaid, priority, history, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
+          (u) =>
+            dispatch({
+              type: "suggestions",
+              // Checked against the line they answer as it reads now, and the line the partner is on.
+              replies: guardAgainst(u.replies, [askedLineNow(stateRef.current, asked), currentLine(stateRef.current)], typed),
+              reactions: u.reactions,
+              done: u.done,
+              hold: holdingRef.current() || steady(),
+              askedAt,
+            }),
         );
-        return final !== null;
+        if (final === null) return false;
+        backoff.succeeded();
+        setReplyService("ok");
+        return true;
       } catch (err) {
         if (err instanceof SuggestSkippedError) {
           // Over budget (spec 5, quota guard). Speculative requests are dropped;
@@ -95,20 +205,21 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
           }
           return false;
         }
-        if (err instanceof SuggestUnavailableError) {
-          dispatch({ type: "unavailable" });
-        } else {
-          // Any other error (e.g. memory.searchNotes rejecting, a parser
-          // throw) must not become an unhandled rejection here, since every
-          // call site uses `void run(...)`. Treat it the same as the
-          // service being unavailable so `status` doesn't stay "thinking".
-          console.error("useSuggestions: unexpected error", err);
-          dispatch({ type: "unavailable" });
+        if (isOutage(err)) {
+          failed();
+          return false;
         }
+        // Any other error (e.g. memory.searchNotes rejecting, a parser
+        // throw) must not become an unhandled rejection here, since every
+        // call site uses `void run(...)`. Treat it the same as the
+        // service being unavailable so `status` doesn't stay "thinking".
+        if (!(err instanceof SuggestUnavailableError)) console.error("useSuggestions: unexpected error", err);
+        // A try while offline showed nothing, so it has nothing to undo.
+        if (!retry) dispatch({ type: "unavailable" });
         return false;
       }
     },
-    [client, dispatch],
+    [client, dispatch, backoff, retryNow],
   );
   useEffect(() => {
     runRef.current = run;
@@ -126,6 +237,16 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     // The newest replies for these words were held to keep the screen steady: show them now.
     else if (s.heldReplies && !holdingRef.current()) dispatch({ type: "releaseHeld" });
   }, [partnerTurnKey, run, speculation, dispatch]);
+
+  // The line they are on changed: replies on screen or held were asked for before, so check them against it.
+  const line = currentLine(state);
+  useEffect(() => {
+    const s = stateRef.current;
+    const replies = guardAgainst(s.replies, [line], s.typed);
+    const held = s.heldReplies && guardAgainst(s.heldReplies, [line], s.typed);
+    if (sameTexts(replies, s.replies) && (!held || !s.heldReplies || sameTexts(held, s.heldReplies))) return;
+    dispatch({ type: "guarded", replies, heldReplies: held });
+  }, [line, dispatch]);
 
   // The partner is still talking: prepare replies from what they've said so far.
   // When they are carrying their last line on after a pause, that is the whole line so far.
@@ -200,4 +321,6 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     const said = s.turns.findLast((t) => t.speaker === "partner")?.text ?? "";
     if (said || s.typed.trim().length >= 2) void run(said ? "replies+reactions" : "replies", s.typed, said, "final");
   }, [contextKey, run]);
+
+  return { replyService };
 }

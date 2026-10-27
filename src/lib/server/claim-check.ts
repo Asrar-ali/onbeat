@@ -1,5 +1,5 @@
 import type { ChatMessage } from "@/lib/suggest/prompt";
-import { groqExtraBody } from "./providers";
+import { groqExtraBody, retryAfterMs, type ProviderCooldown } from "./providers";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
@@ -43,16 +43,27 @@ export function claimCheckMessages(c: ClaimCheckInput): ChatMessage[] {
   ];
 }
 
+/** Reads the one-word answer: only the whole word "invented" counts, and "not invented" is ok. */
+export function parseVerdict(answer: string): ClaimVerdict {
+  const text = answer.toLowerCase();
+  if (/\bnot\s+invented\b/.test(text)) return "ok";
+  if (/\binvented\b/.test(text)) return "invented";
+  if (/\bok\b/.test(text)) return "ok";
+  return "unknown";
+}
+
 /**
  * Asks a small, fast model whether a reply states something about the person that
  * the sources don't back. Any error, timeout or unclear answer is "unknown", so a
  * slow or failing checker never hides replies (quality pass spec 4.5).
+ * `cooldown`: shared across requests; after a 429 the check is skipped for the
+ * provider's Retry-After (30 s if missing, at most 5 minutes) and replies pass unchecked.
  */
 export async function checkReply(
   input: ClaimCheckInput,
-  opts: { apiKey: string | undefined; model?: string; timeoutMs?: number; fetchImpl?: typeof fetch },
+  opts: { apiKey: string | undefined; model?: string; timeoutMs?: number; fetchImpl?: typeof fetch; cooldown?: ProviderCooldown },
 ): Promise<ClaimVerdict> {
-  if (!opts.apiKey) return "unknown";
+  if (!opts.apiKey || opts.cooldown?.isCooling("groq")) return "unknown";
   const fetchImpl = opts.fetchImpl ?? fetch;
   const model = opts.model ?? process.env.CLAIM_CHECK_MODEL ?? DEFAULT_CLAIM_CHECK_MODEL;
   const controller = new AbortController();
@@ -70,12 +81,12 @@ export async function checkReply(
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return "unknown";
+    if (!res.ok) {
+      if (res.status === 429) opts.cooldown?.block("groq", retryAfterMs(res.headers.get("retry-after")));
+      return "unknown";
+    }
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    const text = (data.choices?.[0]?.message?.content ?? "").toLowerCase();
-    if (text.includes("invented")) return "invented";
-    if (/\bok\b/.test(text)) return "ok";
-    return "unknown";
+    return parseVerdict(data.choices?.[0]?.message?.content ?? "");
   } catch {
     return "unknown";
   } finally {

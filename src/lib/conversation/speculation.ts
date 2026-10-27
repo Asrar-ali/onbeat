@@ -4,8 +4,18 @@ import { tokenize } from "@/lib/text";
 export const SPECULATE_EVERY_MS = 5000;
 export const SPECULATE_AFTER_WORDS = 3;
 
+/** A request made while they talked still answers their finished line when at most this many words came after it (C9). */
+export const MERGE_MISSING_WORDS = 3;
+
 /** Same words, ignoring case, accents and punctuation. */
 const same = (a: string, b: string) => tokenize(a).join(" ") === tokenize(b).join(" ");
+
+/** `partial` is how `text` starts, with at most MERGE_MISSING_WORDS words missing from its end. */
+function coversStart(partial: string, text: string): boolean {
+  const p = tokenize(partial);
+  const t = tokenize(text);
+  return p.length <= t.length && t.length - p.length <= MERGE_MISSING_WORDS && p.every((w, i) => w === t[i]);
+}
 
 /** Decides when to ask for replies while the partner is still talking (spec 4 and 5). */
 export class Speculation {
@@ -42,9 +52,13 @@ export class Speculation {
     if (ok) this.answered = partial;
   }
 
-  /** True when the finished turn needs its own request: no request for these words is on screen or on its way. */
+  /**
+   * True when the finished turn needs its own request. It doesn't when replies to the same words
+   * are on screen, or when the request on its way asked about all but its last few words: that
+   * one is kept instead of sending another. Otherwise the final request replaces it.
+   */
   needsFinal(text: string): boolean {
-    if (this.pending !== null && same(text, this.pending)) return false;
+    if (this.pending !== null && coversStart(this.pending, text)) return false;
     if (this.answered !== null && same(text, this.answered)) return false;
     return true;
   }

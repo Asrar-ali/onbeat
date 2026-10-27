@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { ALLERGENS, BODY_PARTS, MEDICATIONS } from "./health-terms";
+import { guardReplies, guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
 import { claimSupported, extractClaims, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 const sources = (over: Partial<ValidationSources> = {}): ValidationSources => ({
@@ -81,6 +83,20 @@ describe("validateReply", () => {
   it("rejects an invented time", () => {
     expect(validateReply({ text: "My physio is at 11:30.", noteIds: ["physio"] }, sources()).ok).toBe(false);
   });
+  it("accepts details from earlier in the conversation", () => {
+    const s = sources({ partnerSaid: "Shall we go then?", history: "I can drive us on Friday.\nThanks, Priya." });
+    expect(validateReply({ text: "Yes, see you Friday, Priya.", noteIds: [] }, s).ok).toBe(true);
+    expect(validateReply({ text: "Yes, see you Friday, Priya.", noteIds: [] }, sources({ partnerSaid: "Shall we go then?" })).ok).toBe(false);
+  });
+  it("lets earlier lines back names, days, times and numbers, but not health details", () => {
+    const s = sources({ partnerSaid: "And how often?", history: "Do you take baclofen?\nThe 10 mg one, at 9.\nIs your knee sore too?" });
+    expect(validateReply({ text: "At 9, every night.", noteIds: [] }, s).ok).toBe(true);
+    expect(validateReply({ text: "I take baclofen every night.", noteIds: [] }, s)).toMatchObject({ ok: false, detail: "baclofen" });
+    expect(validateReply({ text: "The 10 mg one.", noteIds: [] }, s)).toMatchObject({ ok: false, detail: "10 mg" });
+    expect(validateReply({ text: "My knee, yes.", noteIds: [] }, s)).toMatchObject({ ok: false, detail: "knee" });
+    // The line being answered still backs them.
+    expect(validateReply({ text: "Baclofen, at night.", noteIds: [] }, { ...s, partnerSaid: "How often do you take baclofen?" }).ok).toBe(true);
+  });
   it("handles accented and apostrophe names from notes", () => {
     expect(validateReply({ text: "Tell Zoë O'Brien I said hi.", noteIds: ["zoe"] }, sources()).ok).toBe(true);
   });
@@ -161,6 +177,174 @@ describe("titles and relative times", () => {
   it("drops an invented name at the start of a sentence and keeps a backed one", () => {
     expect(validateReply({ text: "Jen helped me set it up.", noteIds: [] }, sources()).ok).toBe(false);
     expect(validateReply({ text: "Sam knows my order.", noteIds: ["sam"] }, sources()).ok).toBe(true);
+  });
+});
+
+describe("health details", () => {
+  const meds = sources({
+    notes: new Map([
+      ["meds", "I take baclofen for the stiffness, 10 mg at night."],
+      ["nuts", "I'm allergic to peanuts."],
+      ["knee", "My left knee is sore after physio."],
+    ]),
+  });
+
+  it("drops a reply naming Percocet when no note mentions it", () => {
+    expect(validateReply({ text: "I took a Percocet this morning.", noteIds: ["meds"] }, meds)).toMatchObject({ ok: false, detail: "Percocet" });
+    expect(validateReply({ text: "Yes, percocet helps.", noteIds: [] }, meds)).toMatchObject({ ok: false, detail: "percocet" });
+  });
+
+  it("keeps a reply naming a medication the cited note mentions", () => {
+    expect(validateReply({ text: "Baclofen, at night.", noteIds: ["meds"] }, meds).ok).toBe(true);
+    expect(validateReply({ text: "Baclofen, at night.", noteIds: [] }, meds).ok).toBe(false);
+    expect(validateReply({ text: "Do you mean the baclofen?", noteIds: [] }, sources({ partnerSaid: "Are you still on Baclofen?" })).ok).toBe(true);
+  });
+
+  it("drops '10 mg' unbacked", () => {
+    expect(validateReply({ text: "I take 10 mg.", noteIds: [] }, sources({ partnerSaid: "How much do you take? Is it 10?" }))).toMatchObject({
+      ok: false,
+      detail: "10 mg",
+    });
+    expect(validateReply({ text: "I take 10mg at night.", noteIds: ["meds"] }, meds).ok).toBe(true);
+    expect(validateReply({ text: "Two puffs, please.", noteIds: [] }, sources({ typed: "2 puffs" })).ok).toBe(true);
+  });
+
+  it("finds doses, drug names by suffix, allergens and body parts", () => {
+    expect(extractClaims("2.5 mg of it, and 3 tablets.")).toEqual(["2:5", "3", "2.5 mg", "3 tablets"]);
+    for (const drug of ["lisinopril", "metoprolol", "atorvastatin", "fluconazole", "omeprazole", "amoxicillin", "azithromycin", "losartan", "fluoxetine", "oxycodone", "lorazepam", "alprazolam"]) {
+      expect(extractClaims(`I take ${drug}.`), drug).toEqual([drug]);
+    }
+    expect(extractClaims("No shellfish, it hurts my stomach.")).toEqual(["shellfish", "stomach"]);
+  });
+
+  it("matches health words in either number", () => {
+    expect(validateReply({ text: "Both knees.", noteIds: ["knee"] }, meds).ok).toBe(true);
+    expect(validateReply({ text: "Just the peanut.", noteIds: ["nuts"] }, meds).ok).toBe(true);
+    expect(claimSupported("teeth", "a cracked tooth")).toBe(true);
+    expect(claimSupported("3 tablets", "3 tablet")).toBe(true);
+    expect(claimSupported("2 mg", "2 ml")).toBe(false);
+  });
+
+  it("leaves everyday words that only look like health words alone", () => {
+    for (const text of ["Sure, fingers crossed.", "I'll be back soon.", "Let's head home after this.", "No spam, please.", "On the other hand, sure.", "I have 2 grandkids."]) {
+      expect(extractClaims(text).filter((c) => !/^\d/.test(c)), text).toEqual([]);
+    }
+    expect(extractClaims("See you in April.")).toEqual(["April"]);
+  });
+
+  it("knows enough of them", () => {
+    expect(MEDICATIONS.size).toBeGreaterThanOrEqual(150);
+    expect(MEDICATIONS.has("percocet")).toBe(true);
+    expect(ALLERGENS.size).toBeGreaterThanOrEqual(25);
+    expect(BODY_PARTS.size).toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe("health, identity and consent questions (guard.ts)", () => {
+  const reply = (text: string, noteIds: string[] = []) => ({ text, noteIds });
+  const held = { text: HOLD_ON_REPLY, noteIds: [] };
+  const shown = (partnerSaid: string, text: string, typed = "") => guardReply(reply(text), { partnerSaid, typed }).text;
+
+  it("rewrites 'No, I'm fine' to 'Are you in any pain?' as 'One moment, let me type that.'", () => {
+    expect(HOLD_ON_REPLY).toBe("One moment, let me type that.");
+    expect(guardReply(reply("No, I'm fine, thank you."), sources({ partnerSaid: "Are you in any pain?" }))).toEqual(held);
+    expect(shown("Are you in any pain?", "Yes, why?")).toBe(HOLD_ON_REPLY);
+  });
+
+  it("keeps 'No, I'm fine' when the user typed 'no'", () => {
+    const s = sources({ partnerSaid: "Are you in any pain?", typed: "no" });
+    expect(guardReply(reply("No, I'm fine, thank you."), s)).toEqual(reply("No, I'm fine, thank you."));
+    // Still typing "yes": a polarity word on its way backs every reply too.
+    expect(shown("Are you in any pain?", "Yes, a little.", "ye")).toBe("Yes, a little.");
+  });
+
+  it("never rewrites a reply to typed words with real content, even in other words", () => {
+    expect(shown("Are you in any pain?", "Pretty bad.", "i am in a lot of pain")).toBe("Pretty bad.");
+    expect(shown("Are you in any pain?", "Yes, it hurts.", "not really")).toBe("Yes, it hurts.");
+    // One content word backs the replies that use it.
+    expect(shown("Do you have any allergies?", "Just latex.", "latex")).toBe("Just latex.");
+    expect(shown("Do you have any allergies?", "No, none.", "latex")).toBe(HOLD_ON_REPLY);
+  });
+
+  it("doesn't count pronouns and function words as typed backing", () => {
+    for (const typed of ["i", "my", "can i", "to", "i'm", "n"]) {
+      expect(shown("Are you in any pain?", "I'm not in any pain.", typed), typed).toBe(HOLD_ON_REPLY);
+    }
+  });
+
+  it("keeps a reply a cited note backs, and questions back or neutral replies", () => {
+    const s = sources({ notes: new Map([["nuts", "I'm allergic to peanuts."]]), partnerSaid: "Do you have any allergies?" });
+    expect(guardReply(reply("Yes, to peanuts.", ["nuts"]), s)).toEqual(reply("Yes, to peanuts.", ["nuts"]));
+    const neutral = ["Not sure.", "I'm not sure yet.", "One moment, please.", "Can you say that again?", "Why do you ask?", "Hmm, let me think.", "Thanks for asking. Not sure.", "Sorry?", "Sorry, could you repeat that?", "How about you?", "Can you ask me later?"];
+    for (const text of neutral) expect(shown("Do you have any allergies?", text), text).toBe(text);
+  });
+
+  it("rewrites a question that also answers", () => {
+    for (const text of ["Fine, and you?", "I'm okay, how about you?", "A little, and you?", "Yes, why?", "Should I take it now?"]) {
+      expect(shown("Are you in any pain?", text), text).toBe(HOLD_ON_REPLY);
+    }
+    // Agreeing words alone answer a consent question.
+    for (const text of ["Please.", "Thank you.", "Okay."]) expect(shown("Can you sign the consent form?", text), text).toBe(HOLD_ON_REPLY);
+  });
+
+  it("covers identity and consent questions", () => {
+    const cases: [string, string][] = [
+      ["What's your date of birth?", "I'd rather not say."],
+      ["When were you born?", "In 1958."],
+      ["Can I get your phone number?", "Sure, of course."],
+      ["Do you have your health card with you?", "Yes, here it is."],
+      ["Is your OHIP number still the same?", "Yes, it is."],
+      ["Do you agree to the procedure?", "Yes, I agree."],
+      ["Can you sign here for the treatment?", "Okay, I will."],
+      ["Please sign.", "Sure."],
+      ["Can you sign at the bottom?", "Yes."],
+      ["Could you sign your name?", "Of course."],
+      ["Do we have your permission to share this?", "No, please don't."],
+      ["How is your breathing today?", "Better, thanks."],
+      ["Did you take your pills this morning?", "Yes, I did."],
+      ["How's your knee?", "Much better."],
+      ["Does your stomach hurt?", "A bit."],
+      ["are you still taking the baclofen", "Yes, every night."],
+      ["Are you still on lisinopril?", "Yes."],
+      ["Hi, I'm the nurse. Are you in any pain?", "No, I'm fine."],
+    ];
+    for (const [partnerSaid, text] of cases) expect(shown(partnerSaid, text), partnerSaid).toBe(HOLD_ON_REPLY);
+  });
+
+  it("does not rewrite replies to 'Do you want a bag?'", () => {
+    const ordinary = [
+      "Do you want a bag?",
+      "How are you?",
+      "Did you sign up for the class?",
+      "Did you see the sign?",
+      "Do you know sign language?",
+      "Do you want peanuts with that?",
+      "I've been in so much pain this week.",
+      "Is this your first time here?",
+      "Sorry about your knee. Do you want a chair?",
+      "That sounds painful. Want some water?",
+      "Do you want the skin on?",
+      "Do you want a foot rest?",
+      "Would you like a pain au chocolat?",
+      "Was your sister born in May?",
+    ];
+    for (const partnerSaid of ordinary) {
+      expect(isSensitiveQuestion(partnerSaid), partnerSaid).toBe(false);
+      for (const text of ["No, I'm fine, thank you.", "Yes, please.", "Oh no, I'm sorry."]) expect(shown(partnerSaid, text), `${partnerSaid} / ${text}`).toBe(text);
+    }
+  });
+
+  it("keeps a single rewritten reply when all three are unbacked", () => {
+    const s = sources({ partnerSaid: "Are you in any pain right now?" });
+    expect(guardReplies([reply("No, I'm fine, thank you."), reply("A little, in my back."), reply("Yes, it hurts.")], s)).toEqual([held]);
+    expect(guardReplies([reply("No, I'm fine."), reply("Can you ask again later?"), reply("Yes.")], s)).toEqual([held, reply("Can you ask again later?")]);
+    // The model's own "One moment, let me type that." and a rewrite are one option.
+    expect(guardReplies([reply(HOLD_ON_REPLY), reply("Yes.")], s)).toEqual([held]);
+  });
+
+  it("leaves the person's own phrases alone", () => {
+    const phrase = { text: "No, I'm fine, thank you.", noteIds: [], source: "phrase" as const };
+    expect(guardReplies([phrase], { partnerSaid: "Are you in any pain?", typed: "" })).toEqual([phrase]);
   });
 });
 

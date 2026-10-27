@@ -113,6 +113,46 @@ describe("streamCompletion", () => {
     expect(fetchImpl.mock.calls.filter(([u]) => String(u).includes("groq"))).toHaveLength(1);
   });
 
+  it("a decommissioned-model error disables the provider for 10 minutes", async () => {
+    let t = 0;
+    const cooldown = createCooldown(() => t);
+    const deadModels = createCooldown(() => t);
+    const gone = () =>
+      new Response(
+        JSON.stringify({ error: { message: "The model `qwen/qwen3.8-27b` has been decommissioned and is no longer supported.", type: "invalid_request_error", code: "model_decommissioned" } }),
+        { status: 400 },
+      );
+    const fetchImpl = vi.fn(async (url: string) => (url.includes("groq") ? gone() : sse(["ok"])));
+    const ask = () => streamCompletion(messages, { order: ["groq", "cloudflare"], configs, fetchImpl: fetchImpl as unknown as typeof fetch, cooldown, deadModels });
+    const groqCalls = () => fetchImpl.mock.calls.filter(([u]) => String(u).includes("groq")).length;
+
+    expect((await ask()).provider).toBe("cloudflare");
+    // Separate from the 429 cooldown, which is left alone.
+    expect(cooldown.isCooling("groq")).toBe(false);
+    t = 10 * 60_000 - 1;
+    expect((await ask()).provider).toBe("cloudflare");
+    expect(groqCalls()).toBe(1);
+    t = 10 * 60_000 + 1;
+    await ask();
+    expect(groqCalls()).toBe(2);
+  });
+
+  it("also knows a model that doesn't exist, but not other refusals", async () => {
+    const answers: [number, string, boolean][] = [
+      [404, '{"error":{"message":"The model `x` does not exist or you do not have access to it.","code":"model_not_found"}}', true],
+      [400, '{"errors":[{"message":"AiError: No such model @cf/meta/llama-9 or task","code":5007}],"success":false}', true],
+      [400, '{"error":{"message":"Please reduce the length of the messages."}}', false],
+      [503, '{"error":{"message":"The model is overloaded."}}', false],
+    ];
+    for (const [status, body, dead] of answers) {
+      const deadModels = createCooldown();
+      await expect(
+        streamCompletion(messages, { order: ["groq"], configs, fetchImpl: vi.fn(async () => new Response(body, { status })), deadModels }),
+      ).rejects.toBeInstanceOf(AllProvidersFailedError);
+      expect(deadModels.isCooling("groq"), body).toBe(dead);
+    }
+  });
+
   it("fails a stream that stalls after the first token", async () => {
     const fetchImpl = vi.fn(async () => stalling("Hi"));
     const r = await streamCompletion(messages, { order: ["groq"], configs, fetchImpl, idleTimeoutMs: 50 });

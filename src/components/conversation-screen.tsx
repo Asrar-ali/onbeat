@@ -8,7 +8,7 @@ import { GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
-import { useSuggestions } from "@/lib/conversation/use-suggestions";
+import { OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
 import { getBrowserHearing } from "@/lib/hearing/browser";
 import type { Hearing, HearingStatus } from "@/lib/hearing/engine";
 import { en } from "@/lib/language-packs/en";
@@ -249,7 +249,10 @@ function Screen() {
   const replyListRef = useRef<HTMLElement>(null);
   const releaseHeld = useCallback(() => dispatch({ type: "releaseHeld" }), []);
   const isHolding = useStableTargets(replyListRef, releaseHeld);
-  useSuggestions({ client, memory, state, dispatch, isHolding });
+  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding });
+  useEffect(() => {
+    if (replyService === "offline") announce(OFFLINE_NOTICE);
+  }, [replyService, announce]);
 
   useEffect(() => {
     if (!voice) return;
@@ -693,6 +696,7 @@ function Screen() {
         <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "px-4 pt-3" : "pb-4"}`}>
           {unsavedNotice && <Notice text={unsavedNotice} onDismiss={() => setUnsavedDismissed(true)} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
+          {replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
         </div>
         {view === "setup" && (
           <ProfileSetup

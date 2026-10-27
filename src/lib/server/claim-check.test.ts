@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { checkReply, claimCheckMaxTokens, claimCheckMessages, DEFAULT_CLAIM_CHECK_MODEL, type ClaimCheckInput } from "./claim-check";
+import { createCooldown } from "./providers";
 
 const input: ClaimCheckInput = {
   reply: "I went to the park.",
@@ -26,6 +27,37 @@ describe("checkReply", () => {
   it("reads ok and invented", async () => {
     expect(await checkReply(input, { apiKey: "k", fetchImpl: vi.fn(async () => answer("invented")) })).toBe("invented");
     expect(await checkReply(input, { apiKey: "k", fetchImpl: vi.fn(async () => answer(" OK.")) })).toBe("ok");
+  });
+
+  it("'not invented' parses as ok", async () => {
+    const verdict = (content: string) => checkReply(input, { apiKey: "k", fetchImpl: vi.fn(async () => answer(content)) });
+    expect(await verdict("Not invented.")).toBe("ok");
+    expect(await verdict("not  invented")).toBe("ok");
+    expect(await verdict("Invented.")).toBe("invented");
+    // Only the whole word counts.
+    expect(await verdict("uninventedness")).toBe("unknown");
+  });
+
+  it("429 starts a cooldown and replies pass unchecked", async () => {
+    let t = 0;
+    const cooldown = createCooldown(() => t);
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 429, headers: { "retry-after": "20" } }));
+    const check = () => checkReply(input, { apiKey: "k", fetchImpl, cooldown });
+    expect(await check()).toBe("unknown");
+    t = 19_999;
+    expect(await check()).toBe("unknown");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    t = 20_001;
+    await check();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    // Without Retry-After, 30 s.
+    const quiet = vi.fn(async () => new Response("{}", { status: 429 }));
+    const c2 = createCooldown(() => t);
+    await checkReply(input, { apiKey: "k", fetchImpl: quiet, cooldown: c2 });
+    t += 29_999;
+    await checkReply(input, { apiKey: "k", fetchImpl: quiet, cooldown: c2 });
+    expect(quiet).toHaveBeenCalledTimes(1);
   });
 
   it("sends a short deterministic request to the check model", async () => {

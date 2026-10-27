@@ -153,6 +153,16 @@ describe("SuggestClient", () => {
     await expect(client.request(input, () => {})).rejects.toBeInstanceOf(SuggestUnavailableError);
   });
 
+  it("says which HTTP status failed, and none for a network error", async () => {
+    for (const [fetchImpl, status] of [
+      [vi.fn(async () => new Response('{"error":"session"}', { status: 401 })), 401],
+      [vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))), undefined],
+    ] as const) {
+      const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: fetchImpl as unknown as typeof fetch });
+      await expect(client.request(input, () => {})).rejects.toMatchObject({ name: "SuggestUnavailableError", status });
+    }
+  });
+
   it("a newer request cancels the older one", async () => {
     let releaseFirst: (() => void) | undefined;
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
@@ -199,6 +209,18 @@ describe("SuggestClient", () => {
     await client.request(input, () => {});
     await client.request({ ...input, context: { ...ctx, partnerId: undefined } }, () => {});
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends what was said before, and misses the cache when that differs", async () => {
+    const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Large, please."}']));
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    const history = [{ speaker: "partner" as const, text: "Morning!" }];
+    await client.request({ ...input, history }, () => {});
+    await client.request({ ...input, history }, () => {});
+    await client.request({ ...input, history: [...history, { speaker: "user" as const, text: "Morning, Sam." }] }, () => {});
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.history).toEqual(history);
   });
 
   it("misses the cache when simpleLanguage toggles", async () => {
@@ -255,6 +277,31 @@ describe("SuggestClient", () => {
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
     const final = await client.request(input, () => {});
     expect(final?.replies.map((r) => r.text)).toEqual(["Large, please.", "What sizes do you have?"]);
+  });
+
+  it("shows one 'One moment, let me type that.' for unbacked answers to a health question", async () => {
+    const fetchImpl = vi.fn(async () =>
+      streamResponse([
+        '{"reply": "No, I\'m fine, thank you.", "notes": []}',
+        '{"reply": "Can you ask me later?", "notes": []}',
+        '{"reply": "Yes, a little.", "notes": []}',
+      ]),
+    );
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    const final = await client.request({ ...input, partnerSaid: "Are you in any pain right now?" }, () => {});
+    expect(final?.replies).toEqual([
+      { text: "One moment, let me type that.", noteIds: [], source: "model" },
+      { text: "Can you ask me later?", noteIds: [], source: "model" },
+    ]);
+  });
+
+  it("offers 'One moment, let me type that.' when every answer to a health question names something unbacked", async () => {
+    const fetchImpl = vi.fn(async () =>
+      streamResponse(['{"reply": "I take Percocet.", "notes": []}', '{"reply": "Just the oxycodone.", "notes": []}', '{"reply": "Lisinopril, mostly.", "notes": []}']),
+    );
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    const final = await client.request({ ...input, partnerSaid: "What medications are you taking?" }, () => {});
+    expect(final?.replies).toEqual([{ text: "One moment, let me type that.", noteIds: [], source: "model" }]);
   });
 
   it("keeps a reply that names the current partner without citing a note", async () => {

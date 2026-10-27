@@ -6,7 +6,7 @@ import { SuggestSkippedError, SuggestUnavailableError, type SuggestClient, type 
 import { conversationReducer, initialConversation, PAUSED_NOTICE, type ConversationAction, type ConversationState } from "./reducer";
 import { useSuggestions } from "./use-suggestions";
 
-function fakeClient(fixed: SuggestUpdate | Error, next?: () => SuggestUpdate) {
+function fakeClient(fixed: SuggestUpdate | Error, next?: () => SuggestUpdate | Error) {
   const calls: SuggestInput[] = [];
   const client = {
     calls,
@@ -29,8 +29,8 @@ async function setup(client: SuggestClient) {
   await memory.replaceAll([], [{ id: "p", text: "My usual, please.", context: { timeOfDay: "morning" }, timesUsed: 3, lastUsed: 1 }]);
   return renderHook(() => {
     const [state, dispatch] = useReducer(conversationReducer, initialConversation);
-    useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
-    return { state, dispatch };
+    const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
+    return { state, dispatch, replyService };
   });
 }
 
@@ -44,6 +44,91 @@ describe("useSuggestions", () => {
     await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size?", at: 1 }));
     expect(client.calls[0]).toMatchObject({ mode: "replies+reactions", partnerSaid: "What size?" });
     expect(result.current.state.replies[0].text).toBe("Large, please.");
+  });
+
+  it("sends what was said before the line being answered", async () => {
+    const client = fakeClient(done);
+    const { result } = await setup(client);
+    const texts = (i: number) => client.calls[i].history?.map((t) => `${t.speaker}: ${t.text}`);
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Morning!", at: 1 }));
+    await act(async () => result.current.dispatch({ type: "speakStart", id: "2", text: "Morning, Sam.", at: 2 }));
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "3", text: "What size?", at: 3 }));
+    expect(texts(1)).toEqual(["partner: Morning!", "user: Morning, Sam."]);
+    // While they speak a new line, the whole thread came before it.
+    vi.setSystemTime(10_000);
+    await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Or a small one" }));
+    expect(client.calls.at(-1)).toMatchObject({ priority: "speculative", partnerSaid: "Or a small one" });
+    expect(texts(client.calls.length - 1)).toEqual(["partner: Morning!", "user: Morning, Sam.", "partner: What size?"]);
+  });
+
+  it("also sends your own lines said after their line", async () => {
+    const client = fakeClient(done);
+    const { result } = await setup(client);
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size?", at: 1 }));
+    await act(async () => result.current.dispatch({ type: "speakStart", id: "2", text: "Large.", at: 2 }));
+    await act(async () => result.current.dispatch({ type: "typed", text: "and a muffin" }));
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(client.calls.at(-1)).toMatchObject({ priority: "typed", partnerSaid: "What size?" });
+    expect(client.calls.at(-1)?.history?.map((t) => `${t.speaker}: ${t.text}`)).toEqual(["user: Large."]);
+  });
+
+  describe("when their line becomes a health question after replies were asked for", () => {
+    const fine: SuggestUpdate = { replies: [{ text: "No, I'm fine.", noteIds: [], source: "model" }], reactions: [], done: true };
+    const shownTexts = (state: ConversationState) => state.replies.map((r) => r.text);
+
+    it("rewrites the replies of a request kept from 'Are you in' when the line ends 'Are you in pain?'", async () => {
+      let answer: (() => void) | undefined;
+      const client = {
+        calls: [] as SuggestInput[],
+        cancel: vi.fn(),
+        request: vi.fn(
+          (input: SuggestInput, onUpdate: (u: SuggestUpdate) => void) =>
+            new Promise<SuggestUpdate | null>((resolve) => {
+              client.calls.push(input);
+              answer = () => {
+                onUpdate(fine);
+                resolve(fine);
+              };
+            }),
+        ),
+      };
+      const { result } = await setup(client as unknown as SuggestClient);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in" }));
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Are you in pain?", at: 1 }));
+      // Kept: only one word was missing.
+      expect(client.calls.map((c) => c.partnerSaid)).toEqual(["Are you in"]);
+      await act(async () => answer?.());
+      expect(shownTexts(result.current.state)).toEqual(["One moment, let me type that."]);
+    });
+
+    it("doesn't judge replies to their next, ordinary line by the health question before it", async () => {
+      const tea: SuggestUpdate = { replies: [{ text: "A tea, please.", noteIds: [], source: "model" }], reactions: [], done: true };
+      const client = fakeClient(tea, () => tea);
+      const { result } = await setup(client);
+      vi.setSystemTime(1_000);
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Are you in any pain?", at: 1 }));
+      expect(shownTexts(result.current.state)).toEqual(["One moment, let me type that."]);
+      // More than REPLY_STEADY_MS later, so the new replies aren't held back.
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Okay, what would you like to drink" }));
+      expect(client.calls.at(-1)).toMatchObject({ priority: "speculative" });
+      expect(shownTexts(result.current.state)).toEqual(["A tea, please."]);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Okay, what would you like to drink today" }));
+      expect(shownTexts(result.current.state)).toEqual(["A tea, please."]);
+    });
+
+    it("rewrites replies already on screen as the line grows into one", async () => {
+      const client = fakeClient(fine, () => fine);
+      const { result } = await setup(client);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in" }));
+      expect(shownTexts(result.current.state)).toEqual(["No, I'm fine."]);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in any pain" }));
+      expect(shownTexts(result.current.state)).toEqual(["One moment, let me type that."]);
+    });
   });
 
   it("records when the replies on screen were asked for", async () => {
@@ -345,6 +430,54 @@ describe("useSuggestions", () => {
     expect(result.current.state.partnerPartial).toBe("");
   });
 
+  describe("when the turn ends while a request made as they talked is on its way", () => {
+    /** Answers each request only when told to, with a reply naming the words it was asked about. */
+    function waitingClient() {
+      const waiting: (() => void)[] = [];
+      const calls: SuggestInput[] = [];
+      const client = {
+        calls,
+        answerAll: () => waiting.splice(0).forEach((answer) => answer()),
+        cancel: vi.fn(),
+        request: vi.fn(
+          (input: SuggestInput, onUpdate: (u: SuggestUpdate) => void) =>
+            new Promise<SuggestUpdate | null>((resolve) => {
+              calls.push(input);
+              waiting.push(() => {
+                const u: SuggestUpdate = { replies: [{ text: `For ${input.partnerSaid}`, noteIds: [], source: "model" }], reactions: [], done: true };
+                onUpdate(u);
+                resolve(u);
+              });
+            }),
+        ),
+      };
+      return client as typeof client & SuggestClient;
+    }
+
+    it("keeps it when the finished line adds at most 3 words", async () => {
+      const client = waitingClient();
+      const { result } = await setup(client);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would you" }));
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size would you like today, then?", at: 1 }));
+      expect(client.calls.map((c) => c.priority)).toEqual(["speculative"]);
+      await act(async () => client.answerAll());
+      expect(result.current.state.replies.map((r) => r.text)).toEqual(["For What size would you"]);
+    });
+
+    it("asks with the whole line when it adds 4 words or more", async () => {
+      const client = waitingClient();
+      const { result } = await setup(client);
+      vi.setSystemTime(10_000);
+      await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would you" }));
+      await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size would you like for it today?", at: 1 }));
+      expect(client.calls.map((c) => [c.priority, c.partnerSaid])).toEqual([
+        ["speculative", "What size would you"],
+        ["final", "What size would you like for it today?"],
+      ]);
+    });
+  });
+
   it("sends a final request when the turn ended with new words", async () => {
     const client = fakeClient(done);
     const { result } = await setup(client);
@@ -441,7 +574,7 @@ describe("useSuggestions", () => {
   });
 
   it("does not clear and re-announce the paused notice for each speculative attempt", async () => {
-    const client = fakeClient(new SuggestUnavailableError("HTTP 503"));
+    const client = fakeClient(new SuggestUnavailableError("HTTP 503", 503));
     const memory = await MemoryStore.create();
     const notices: (string | null)[] = [];
     const { result } = renderHook(() => {
@@ -450,8 +583,8 @@ describe("useSuggestions", () => {
         notices.push(next.notice);
         return next;
       }, initialConversation);
-      useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
-      return { state, dispatch };
+      const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
+      return { state, dispatch, replyService };
     });
     await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "Hi", at: 1 }));
     expect(result.current.state.notice).toBe(PAUSED_NOTICE);
@@ -459,12 +592,115 @@ describe("useSuggestions", () => {
 
     vi.setSystemTime(10_000);
     await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would" }));
+    // The attempt left the paused notice alone. It failed too, so replies are offline, whose notice replaces it once.
+    expect(notices.slice(0, -1).every((n) => n === PAUSED_NOTICE)).toBe(true);
+    expect(notices.at(-1)).toBeNull();
+    expect(result.current.replyService).toBe("offline");
+    // While offline, nothing is asked as they talk, so nothing changes on screen.
+    notices.length = 0;
     vi.setSystemTime(15_000);
     await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would you like today" }));
-    expect(client.calls.filter((c) => c.priority === "speculative")).toHaveLength(2);
-    expect(notices.length).toBeGreaterThan(0);
-    expect(notices.every((n) => n === PAUSED_NOTICE)).toBe(true);
+    expect(client.calls.filter((c) => c.priority === "speculative")).toHaveLength(1);
+    expect(notices.every((n) => n === null)).toBe(true);
     expect(result.current.state.status).toBe("paused");
+  });
+
+  describe("when replies keep failing", () => {
+    const failing = () => new SuggestUnavailableError("HTTP 503", 503);
+    const said = (id: string, text: string) => ({ type: "partnerSaid", id, text, at: Number(id) }) as const;
+    const wait = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+
+    it("goes offline after 2 failures and backs off 5/10/20/40/60 s", async () => {
+      const client = fakeClient(failing());
+      const { result } = await setup(client);
+      await act(async () => result.current.dispatch(said("1", "Hi")));
+      expect(result.current.replyService).toBe("ok");
+      await act(async () => result.current.dispatch(said("2", "Are you there?")));
+      expect(result.current.replyService).toBe("offline");
+      expect(client.calls).toHaveLength(2);
+      // A new line waits for the next retry instead of asking at once.
+      await act(async () => result.current.dispatch(said("3", "Hello?")));
+      expect(client.calls).toHaveLength(2);
+
+      for (const ms of [5_000, 10_000, 20_000, 40_000, 60_000, 60_000]) {
+        const before = client.calls.length;
+        await wait(ms - 1);
+        expect(client.calls, `${ms} ms`).toHaveLength(before);
+        await wait(1);
+        expect(client.calls, `${ms} ms`).toHaveLength(before + 1);
+        // Each retry asks for the newest line.
+        expect(client.calls.at(-1)).toMatchObject({ partnerSaid: "Hello?", priority: "final" });
+      }
+      // Nothing spins: suggestions stay paused while offline.
+      expect(result.current.state.status).toBe("paused");
+      expect(result.current.replyService).toBe("offline");
+    });
+
+    it("goes offline at once when navigator.onLine is false", async () => {
+      let online = false;
+      const onLine = vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+      try {
+        const client = fakeClient(done);
+        const { result } = await setup(client);
+        await act(async () => result.current.dispatch(said("1", "What size?")));
+        expect(result.current.replyService).toBe("offline");
+        expect(client.calls).toHaveLength(0);
+        // Phrase matches keep working.
+        await act(async () => result.current.dispatch({ type: "typed", text: "my us" }));
+        expect(result.current.state.replies.map((r) => r.text)).toEqual(["My usual, please."]);
+        await wait(300);
+        expect(client.calls).toHaveLength(0);
+        // Back online: asked again at once, with the latest words.
+        online = true;
+        await act(async () => {
+          window.dispatchEvent(new Event("online"));
+        });
+        expect(client.calls).toHaveLength(1);
+        expect(client.calls[0]).toMatchObject({ partnerSaid: "What size?", typed: "my us" });
+        expect(result.current.replyService).toBe("ok");
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+
+    it("one success resets to ok", async () => {
+      let fail = true;
+      const client = fakeClient(done, () => (fail ? failing() : done));
+      const { result } = await setup(client);
+      await act(async () => result.current.dispatch(said("1", "Hi")));
+      await act(async () => result.current.dispatch(said("2", "Hello?")));
+      expect(result.current.replyService).toBe("offline");
+      fail = false;
+      await wait(5_000);
+      expect(result.current.replyService).toBe("ok");
+      expect(result.current.state.replies.map((r) => r.text)).toEqual(["Large, please."]);
+      expect(result.current.state.status).toBe("ready");
+
+      // Counting starts again: one failure is not enough, and the first retry is 5 s again.
+      fail = true;
+      await act(async () => result.current.dispatch(said("3", "Anything else?")));
+      expect(result.current.replyService).toBe("ok");
+      await act(async () => result.current.dispatch(said("4", "Anything else at all?")));
+      expect(result.current.replyService).toBe("offline");
+      const before = client.calls.length;
+      await wait(4_999);
+      expect(client.calls).toHaveLength(before);
+      await wait(1);
+      expect(client.calls).toHaveLength(before + 1);
+    });
+
+    it("doesn't count a refused request (such as a 400) as the service being down", async () => {
+      const client = fakeClient(new SuggestUnavailableError("HTTP 400", 400));
+      const { result } = await setup(client);
+      await act(async () => result.current.dispatch(said("1", "Hi")));
+      await act(async () => result.current.dispatch(said("2", "Hello?")));
+      expect(result.current.replyService).toBe("ok");
+      expect(result.current.state.status).toBe("paused");
+    });
   });
 
   it("drops a skipped speculative request without retrying", async () => {
