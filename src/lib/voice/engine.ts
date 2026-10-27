@@ -34,6 +34,8 @@ type Job = { id: number; key: string; text: string; voice: string; speed: number
  */
 type Events = {
   start: string;
+  /** Sound is about to come out: the first clip plays or the device voice begins. A reply only, once for a line. */
+  audioStart: string;
   end: string;
   sampleStart: string;
   sampleEnd: string;
@@ -75,6 +77,7 @@ export class VoiceEngine {
   private lastReplies: string[] = [];
   private listeners: { [K in keyof Events]: Set<(v: Events[K]) => void> } = {
     start: new Set(),
+    audioStart: new Set(),
     end: new Set(),
     sampleStart: new Set(),
     sampleEnd: new Set(),
@@ -176,6 +179,12 @@ export class VoiceEngine {
     const now = { text: t, sample: as !== undefined };
     this.playing = now;
     this.emit(now.sample ? "sampleStart" : "start", t);
+    let sounded = false;
+    const sounding = () => {
+      if (sounded || now.sample) return;
+      sounded = true;
+      this.emit("audioStart", t);
+    };
     try {
       const natural = this.mode === "natural";
       let entry: Entry | null = null;
@@ -195,6 +204,7 @@ export class VoiceEngine {
             toldBackup = true;
             this.emit("backup", t);
           }
+          sounding();
           await this.deps.audio.play(clip.samples, clip.sampleRate);
           if (token !== this.token) return;
           if (entry.value && i + 1 >= entry.value.length) break;
@@ -211,6 +221,7 @@ export class VoiceEngine {
       } else {
         // Not silent: the screen says the device voice said it instead.
         if (natural && !now.sample) this.emit("fallback", t);
+        sounding();
         await this.deps.basic.speak(t, as?.speed ?? this.deps.speed());
       }
     } finally {

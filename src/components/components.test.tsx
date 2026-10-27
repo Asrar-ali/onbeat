@@ -233,6 +233,9 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   autoHold: false,
   captionSize: "m",
   simpleLanguage: false,
+  metricsLog: false,
+  stats: null,
+  gaps: [],
   onTheme: () => {},
   onDigitKeys: () => {},
   onCloudCaptions: () => {},
@@ -242,6 +245,8 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   onAutoHold: () => {},
   onCaptionSize: () => {},
   onSimpleLanguage: () => {},
+  onMetricsLog: () => {},
+  onClearStats: () => {},
   ...over,
 });
 
@@ -336,12 +341,13 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel {...panelProps()} />);
     const section = within(screen.getByRole("region", { name: "What leaves this device" }));
     const features = section.getAllByRole("term").map((t) => t.textContent);
-    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Everything else", "Analytics"]);
+    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Timing stats", "Everything else", "Analytics"]);
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
     expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
     expect(said("Replies")).toMatch(/what they said, what you have typed and the few of your notes that match are sent through OnBeat's server/);
     expect(said("Your voice")).toMatch(/sent through OnBeat's server to the voice service/);
     expect(said("Suggested notes")).toMatch(/Off until you turn it on.*Nothing is saved until you choose Keep\./);
+    expect(said("Timing stats")).toMatch(/Off until you turn it on\..*never what anyone said\..*stay on this device\./);
     expect(said("Analytics")).toBe("What you or the other person says is never sent to analytics.");
     // After the toggles it describes, before the shortcuts.
     const order = [screen.getByRole("checkbox", { name: "Suggest notes from my conversations" }), section.getByRole("heading", { name: "What leaves this device" }), screen.getByRole("heading", { name: "Keyboard shortcuts" })];
@@ -354,6 +360,62 @@ describe("SettingsPanel", () => {
     expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Number keys speak replies/ })).not.toBeChecked();
     for (const key of ["1, 2, 3", "Alt+1, Alt+2", "Enter", "Up arrow", "Esc"]) expect(screen.getByText(key)).toBeInTheDocument();
+  });
+});
+
+const stats = {
+  medianTimeToSpeakMs: 3200,
+  timeToSpeakSamples: 12,
+  spokenLines: 20,
+  selections: 22,
+  selectionsPerLine: 1.1,
+  share: { typed: 0.1, edited: 0.3, accepted: 0.6 },
+};
+
+describe("Your numbers", () => {
+  const section = () => within(screen.getByRole("region", { name: "Your numbers" }));
+
+  it("is off until the user turns it on, and says what it keeps", async () => {
+    const onMetricsLog = vi.fn();
+    render(<SettingsPanel {...panelProps({ onMetricsLog })} />);
+    const box = screen.getByRole("checkbox", { name: "Keep my timing stats" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/never what was said.*stays on this device/);
+    await userEvent.click(box);
+    expect(onMetricsLog).toHaveBeenCalledWith(true);
+  });
+
+  it("asks for the switch instead of showing numbers when there is nothing yet", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    expect(section().getByText("Turn on timing stats to see how quickly you speak.")).toBeInTheDocument();
+    expect(section().queryByText("Time to speak")).toBeNull();
+  });
+
+  it("shows the median time to speak, picks per line and how lines were made, for the last 7 days", () => {
+    render(<SettingsPanel {...panelProps({ metricsLog: true, stats })} />);
+    const said = (label: string) => section().getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(screen.getByRole("heading", { name: "Your numbers" })).toBeInTheDocument();
+    expect(said("Time to speak")).toBe("3.2 s median, over 12 turns");
+    expect(said("Picks per line")).toBe("1.1");
+    expect(said("How lines are made")).toBe("60% accepted, 30% edited, 10% typed");
+    expect(section().getByText(/last 7 days/)).toBeInTheDocument();
+  });
+
+  it("says so when there are no turns to time yet, with logging on", () => {
+    render(<SettingsPanel {...panelProps({ metricsLog: true, stats: { ...stats, medianTimeToSpeakMs: null, timeToSpeakSamples: 0, spokenLines: 0, selections: 0, selectionsPerLine: null, share: null } })} />);
+    expect(section().getByText("Nothing yet. Numbers appear after a few turns.")).toBeInTheDocument();
+  });
+
+  it("carries the response-gap timer as a line, with no ?timer needed", () => {
+    render(<SettingsPanel {...panelProps({ metricsLog: true, stats, gaps: [400, 1200, 800] })} />);
+    expect(section().getByText("Replies were ready 0.8 s after they stopped. Median 0.8 s over 3 turns.")).toBeInTheDocument();
+  });
+
+  it("deletes the stats on request", async () => {
+    const onClearStats = vi.fn();
+    render(<SettingsPanel {...panelProps({ metricsLog: true, stats, onClearStats })} />);
+    await userEvent.click(section().getByRole("button", { name: "Delete my stats" }));
+    expect(onClearStats).toHaveBeenCalled();
   });
 });
 

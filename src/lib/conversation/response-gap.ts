@@ -85,6 +85,12 @@ export function loadGaps(storage: Pick<Storage, "getItem"> | null = browserStora
   }
 }
 
+export function clearGaps(storage: Pick<Storage, "removeItem"> | null = browserStorage()): void {
+  try {
+    storage?.removeItem(KEY);
+  } catch {}
+}
+
 export function saveGap(ms: number, storage: Pick<Storage, "getItem" | "setItem"> | null = browserStorage()): number[] {
   const all = [...loadGaps(storage), Math.round(ms)].slice(-KEEP);
   try {

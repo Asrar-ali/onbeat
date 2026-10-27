@@ -813,3 +813,54 @@ describe("voices", () => {
     await reply;
   });
 });
+
+describe("VoiceEngine audioStart", () => {
+  it("fires when the device voice begins, not when the line is asked for", async () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const order: string[] = [];
+    const basic: BasicSpeech = { speak: vi.fn(async () => void order.push("device voice")), stop: vi.fn() };
+    const v = new VoiceEngine(deps(w, a.audio, basic));
+    v.on("start", () => order.push("start"));
+    v.on("audioStart", () => order.push("audioStart"));
+    v.load();
+    await v.speak("Hello");
+    expect(order).toEqual(["start", "audioStart", "device voice"]);
+  });
+
+  it("fires when the chosen voice's first clip plays, once for a line", async () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine(deps(w, a.audio, basic));
+    const started: string[] = [];
+    v.on("audioStart", (t) => started.push(t));
+    v.load();
+    w.emit({ type: "ready" });
+    v.prepareReply("Large, please.");
+    w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(10), sampleRate: 24000 });
+    const done = v.speak("Large, please.");
+    await vi.waitFor(() => expect(a.played).toEqual([10]));
+    expect(started).toEqual(["Large, please."]);
+    a.finish();
+    await done;
+    expect(started).toEqual(["Large, please."]);
+  });
+
+  it("does not fire for a voice sample or a line that was stopped before it began", async () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine({ ...deps(w, a.audio, basic), naturalWaitMs: 50 });
+    const started: string[] = [];
+    v.on("audioStart", (t) => started.push(t));
+    v.load();
+    w.emit({ type: "ready" });
+    const waiting = v.speak("Not ready");
+    v.stop();
+    await waiting;
+    void v.sample("Sample", { voice: "af_heart", speed: 1 });
+    v.stop();
+    expect(started).toEqual([]);
+  });
+});

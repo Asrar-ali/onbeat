@@ -2,7 +2,7 @@ import { percentile } from "@/lib/stats";
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
-/** Reply timer for demos and measurements; shown when the page URL has ?timer. */
+/** The reply timer, as a line in Settings under Your numbers. */
 export function ResponseGap({ gaps }: { gaps: number[] }) {
   if (gaps.length === 0) return <p className="text-label text-muted">Reply timer: waiting for the first turn.</p>;
   const last = gaps[gaps.length - 1];

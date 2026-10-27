@@ -12,6 +12,7 @@ const h = vi.hoisted(() => {
   type Listener = (v: unknown) => void;
   const listeners: Record<string, Set<Listener>> = {
     start: new Set(),
+    audioStart: new Set(),
     end: new Set(),
     sampleStart: new Set(),
     sampleEnd: new Set(),
@@ -35,6 +36,7 @@ const h = vi.hoisted(() => {
     prepareReplies: (() => {}) as (texts: string[]) => void,
     speak: async (text: string) => {
       for (const cb of listeners.start) cb(text);
+      for (const cb of listeners.audioStart) cb(text);
     },
     sample: async (text: string) => {
       for (const cb of listeners.sampleStart) cb(text);
@@ -82,7 +84,9 @@ const h = vi.hoisted(() => {
     learnBodies.push(body);
     return { ok: true as const, proposals: learnAnswer(body) };
   };
-  return { voice, setCurrentVoice, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
+  /** What the screen asked the measurement log to keep. */
+  const logged: { type: string; at: number; index?: number | null; mode?: string }[] = [];
+  return { logged, voice, setCurrentVoice, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
 const flags = vi.hoisted(() => ({ assistant: true }));
@@ -92,6 +96,10 @@ vi.mock("@/lib/assist/enabled", () => ({
   },
 }));
 vi.mock("@/lib/voice/browser", () => ({ getBrowserVoice: () => h.voice, setCurrentVoice: h.setCurrentVoice }));
+vi.mock("@/lib/metrics/log", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/metrics/log")>()),
+  logEvent: (e: (typeof h.logged)[number]) => void h.logged.push(e),
+}));
 vi.mock("@/lib/hearing/browser", () => ({ getBrowserHearing: () => h.hearing }));
 vi.mock("@/lib/learning/client", () => ({ postLearnBatch: (body: import("@/lib/learning/protocol").LearnRequest) => h.postLearn(body) }));
 
@@ -227,6 +235,7 @@ beforeEach(() => {
   h.hearing.pause = vi.fn();
   h.hearing.resume = vi.fn();
   h.learnBodies.length = 0;
+  h.logged.length = 0;
   h.setLearnAnswer(() => []);
 });
 
@@ -1290,5 +1299,97 @@ describe("ConversationScreen off the record", () => {
     await waitFor(() => expect(liveRegion()).toHaveTextContent("Off the record. No notes are suggested and captions stay on this device."), { timeout: 2000 });
     await userEvent.click(toggle());
     await waitFor(() => expect(liveRegion()).toHaveTextContent("Back on the record."), { timeout: 2000 });
+  });
+});
+
+describe("measurement calls", () => {
+  // The log is off until chosen: this is someone who chose it.
+  beforeEach(() => saved({ "onbeat:metrics": "on" }));
+  const types = () => h.logged.map((e) => e.type);
+
+  it("logs the partner's turn end and the replies shown for it, once", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    expect(types()).toEqual(["partner_turn_end"]);
+    answer("Large, please.", "Medium, please.");
+    expect(types()).toEqual(["partner_turn_end", "replies_shown"]);
+    // More of the same answer streaming in is not another showing.
+    act(() => h.requests.at(-1)!.onUpdate({ replies: [reply("Large, please."), reply("Medium, please."), reply("Small.")], reactions: [], done: true }));
+    expect(types()).toEqual(["partner_turn_end", "replies_shown"]);
+  });
+
+  it("logs a tapped reply as accepted with its place, then the audio starting", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    answer("Large, please.", "Medium, please.");
+    await userEvent.click(screen.getByRole("button", { name: "Medium, please." }));
+    const chosen = h.logged.find((e) => e.type === "reply_chosen");
+    expect(chosen).toMatchObject({ index: 1, mode: "accepted" });
+    expect(types().slice(-2)).toEqual(["reply_chosen", "audio_start"]);
+  });
+
+  it("logs a typed line as typed", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    answer("Large, please.", "Medium, please.");
+    await userEvent.type(screen.getByLabelText("Type a reply"), "My stomach hurts{Enter}");
+    expect(h.logged.findLast((e) => e.type === "reply_chosen")).toMatchObject({ index: null, mode: "typed" });
+  });
+
+  it("logs a shown reply with words added as edited", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    answer("Large, please.", "Medium, please.");
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Large, please, and a straw{Enter}");
+    expect(h.logged.findLast((e) => e.type === "reply_chosen")).toMatchObject({ index: 0, mode: "edited" });
+  });
+
+  it("logs a floor line as floor_used, with no pick, and a reaction as neither", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    answerWithReaction("Mm-hmm");
+    h.logged.length = 0;
+    await userEvent.click(screen.getByRole("button", { name: "Mm-hmm." }));
+    expect(types()).toEqual(["floor_used", "audio_start"]);
+    h.logged.length = 0;
+    await userEvent.click(screen.getByRole("button", { name: "Mm-hmm" }));
+    expect(types()).toEqual(["audio_start"]);
+  });
+
+  it("keeps response gaps only while logging is on", async () => {
+    const heardTurn = async () => {
+      act(() => {
+        h.hear("speechStart", Date.now() - 1500);
+        h.hear("turnEnd", { text: "What size?", startedAt: Date.now() - 1500, endedAt: Date.now() - 100 });
+      });
+      await waitFor(() => expect(h.requests.length).toBeGreaterThan(0));
+      answer("Large, please.");
+    };
+    await startWithMaya();
+    await heardTurn();
+    expect(localStorage.getItem("onbeat:gaps")).not.toBeNull();
+    expect(h.logged.map((e) => e.type)).toEqual(["partner_turn_end", "replies_shown"]);
+    expect(h.logged[0].at).toBeLessThan(Date.now());
+  });
+
+  it("keeps no response gaps while logging is off", async () => {
+    saved();
+    await startWithMaya();
+    act(() => {
+      h.hear("speechStart", Date.now() - 1500);
+      h.hear("turnEnd", { text: "What size?", startedAt: Date.now() - 1500, endedAt: Date.now() - 100 });
+    });
+    await waitFor(() => expect(h.requests.length).toBeGreaterThan(0));
+    answer("Large, please.");
+    expect(localStorage.getItem("onbeat:gaps")).toBeNull();
+  });
+
+  it("never gives the log any words", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    answer("Large, please.");
+    await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+    await userEvent.type(screen.getByLabelText("Type a reply"), "My stomach hurts{Enter}");
+    expect(JSON.stringify(h.logged)).not.toMatch(/size|Large|stomach/i);
   });
 });

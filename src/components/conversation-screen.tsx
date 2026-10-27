@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncE
 import { personas, type Persona } from "@/data/personas";
 import { ASSISTANT_ENABLED } from "@/lib/assist/enabled";
 import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
-import { GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
+import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
@@ -12,6 +12,9 @@ import { OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestio
 import { getBrowserHearing } from "@/lib/hearing/browser";
 import type { Hearing, HearingStatus } from "@/lib/hearing/engine";
 import { en } from "@/lib/language-packs/en";
+import { ShownReplies } from "@/lib/metrics/classify";
+import { logEvent, metricsActive } from "@/lib/metrics/log";
+import { useMetricsSummary } from "@/lib/metrics/use-metrics";
 import { PendingStore } from "@/lib/learning/pending";
 import { clearQueues } from "@/lib/learning/queue";
 import type { PendingSuggestion } from "@/lib/learning/types";
@@ -36,6 +39,7 @@ import {
   setFloorTone,
   setJoinLines,
   setLearning,
+  setMetricsLog,
   setOffTheRecord,
   setSimpleLanguage,
   setTheme,
@@ -65,7 +69,6 @@ import { PhraseRow } from "./phrase-row";
 import { ReactionBar } from "./reaction-bar";
 import { ReplyList } from "./reply-list";
 import { SettingsButton, SettingsDrawer } from "./settings-drawer";
-import { ResponseGap } from "./response-gap";
 import { SuggestedNotes } from "./suggested-notes";
 import { VoiceScreen } from "./voice-picker";
 import { TheySaidButton, TheySaidForm } from "./they-said";
@@ -77,7 +80,6 @@ import { VoiceStatus } from "./voice-status";
 const subscribeNever = () => () => {};
 const noVoice = (): VoiceEngine | null => null;
 const noHearing = (): Hearing | null => null;
-const hasTimerFlag = () => new URLSearchParams(window.location.search).has("timer");
 
 function isTextField(el: Element | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
@@ -166,10 +168,12 @@ function Screen() {
   const subscribeHearing = useCallback((cb: () => void) => (hearing ? hearing.on("status", cb) : () => {}), [hearing]);
   const hearingStatus = useSyncExternalStore<HearingStatus>(subscribeHearing, () => hearing?.status ?? "off", () => "off");
   const [hearingProgress, setHearingProgress] = useState(0);
-  const showTimer = useSyncExternalStore(subscribeNever, hasTimerFlag, () => false);
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getServerSettings);
   const [gaps, setGaps] = useState<number[]>(() => (typeof window === "undefined" ? [] : loadGaps()));
-  const [gapTimer] = useState(() => new GapTimer((ms) => setGaps(saveGap(ms))));
+  // The response gap is a timing like the rest of the measurement log: kept only while that is on.
+  /** Words of the replies shown this turn, in memory only and only while logging is on: so an edit can be told from a new line. */
+  const [shown] = useState(() => new ShownReplies());
+  const [gapTimer] = useState(() => new GapTimer((ms) => (metricsActive() ? setGaps(saveGap(ms)) : undefined)));
 
   useEffect(() => {
     if (!voice) return;
@@ -179,6 +183,7 @@ function Screen() {
         dispatch({ type: "speakStart", id: crypto.randomUUID(), text, at: Date.now() });
         navigator.vibrate?.(40);
       }),
+      voice.on("audioStart", () => logEvent({ type: "audio_start", at: Date.now() })),
       voice.on("end", (text) => dispatch({ type: "speakEnd", text })),
       voice.on("waiting", setVoiceWaiting),
       voice.on("fallback", (text) => dispatch({ type: "lineNote", text, note: VOICE_FALLBACK })),
@@ -222,6 +227,8 @@ function Screen() {
         speechStartedAt = undefined;
         dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now(), heard: { startedAt, endedAt }, join: getSettings().joinLines });
         gapTimer.turnEnded(endedAt);
+        shown.reset();
+        logEvent({ type: "partner_turn_end", at: endedAt });
       }),
       hearing.on("turnRevised", ({ from, to }) => dispatch({ type: "partnerRevised", from, to })),
     ];
@@ -229,7 +236,7 @@ function Screen() {
       offs.forEach((off) => off());
       hearing.stop();
     };
-  }, [hearing, gapTimer]);
+  }, [hearing, gapTimer, shown]);
 
   // Read at each request, so turning "Fewer, simpler replies" on or off applies to the next one.
   const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en, simpleLanguage: () => getSettings().simpleLanguage }) : null), [memory]);
@@ -260,6 +267,7 @@ function Screen() {
   );
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const metrics = useMetricsSummary(settingsOpen);
   /** Runs once the settings drawer has closed, so a screen it opens gets focus after the drawer gives it back. */
   const afterSettings = useRef<(() => void) | null>(null);
   const closeSettings = () => {
@@ -282,9 +290,17 @@ function Screen() {
     // A changed voice makes the prepared clips the wrong ones: prepare them again (after the current-voice effect above).
   }, [voice, state.replies, voiceKey]);
 
+  // One replies_shown for each request, however many updates stream in for it.
+  const showingAsk = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     gapTimer.repliesShown(Date.now(), state.replies, state.repliesAskedAt);
-  }, [state.replies, state.repliesAskedAt, gapTimer]);
+    if (metricsActive()) shown.add(state.replies.map((r) => r.text));
+    if (state.replies.length === 0) showingAsk.current = undefined;
+    else if (showingAsk.current !== state.repliesAskedAt) {
+      showingAsk.current = state.repliesAskedAt;
+      logEvent({ type: "replies_shown", at: Date.now() });
+    }
+  }, [state.replies, state.repliesAskedAt, gapTimer, shown]);
 
   /** The first-Listen sheet about what leaves the device is showing. */
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -293,6 +309,7 @@ function Screen() {
     if (hearingStatus === "listening" || hearingStatus === "loading") {
       hearing.stop();
       gapTimer.reset();
+    shown.reset();
     } else if (!settings.privacyChoicesAsked) {
       // Nothing is heard until the choices are saved; Save and listen then starts it.
       setPrivacyOpen(true);
@@ -321,9 +338,15 @@ function Screen() {
   }, [state.notice, announce]);
 
   const speak = useCallback(
-    (text: string, opts?: { isReaction?: boolean; quick?: boolean }) => {
+    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean }) => {
       const t = text.trim();
       if (!t || !voice) return;
+      // Only the kind of line and its place among the replies go to the log, never the words.
+      if (opts?.floor) logEvent({ type: "floor_used", at: Date.now() });
+      else if (!opts?.isReaction) {
+        const how = opts?.quick ? { index: null, mode: "typed" as const } : shown.classify(t);
+        logEvent({ type: "reply_chosen", at: Date.now(), ...how });
+      }
       void voice.speak(t);
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
@@ -337,10 +360,10 @@ function Screen() {
         client?.clearCache();
       });
     },
-    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext],
+    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
-  const sayFloorLine = (text: string) => speak(text, { isReaction: true });
+  const sayFloorLine = (text: string) => speak(text, { isReaction: true, floor: true });
 
   // Typing while the other person is still talking holds the floor, once for each turn they take.
   useAutoHold({
@@ -455,6 +478,7 @@ function Screen() {
   const openAssistant = () => {
     hearing?.stop();
     gapTimer.reset();
+    shown.reset();
     leaveConversation("assistant");
   };
 
@@ -465,6 +489,7 @@ function Screen() {
     if (state.speaking) stop();
     dispatch({ type: "reset" });
     gapTimer.reset();
+    shown.reset();
     learning.session?.conversationEnded();
     announce("Conversation cleared.");
     if (theySaidOpen) closeTheySaid();
@@ -479,6 +504,7 @@ function Screen() {
     if (state.speaking) stop();
     dispatch({ type: "reset" });
     gapTimer.reset();
+    shown.reset();
     dispatch({ type: "setContext", placeId: context.placeId, partnerId: context.partnerId });
     setMemory(store);
     setNotesVersion((v) => v + 1);
@@ -884,7 +910,11 @@ function Screen() {
             />
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
             {theySaidOpen && (
-              <TheySaidForm onSubmit={(text) => dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now() })} onClose={closeTheySaid} />
+              <TheySaidForm onSubmit={(text) => {
+                  dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now() });
+                  shown.reset();
+                  logEvent({ type: "partner_turn_end", at: Date.now() });
+                }} onClose={closeTheySaid} />
             )}
             <div hidden={theySaidOpen}>
               <Composer
@@ -898,7 +928,6 @@ function Screen() {
             <div className="typing-hide">
               <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />
             </div>
-            {showTimer && <ResponseGap gaps={gaps} />}
           </Tray>
         </div>
       </main>
@@ -940,6 +969,15 @@ function Screen() {
         onAutoHold={setAutoHold}
         onCaptionSize={setCaptionSize}
         onSimpleLanguage={setSimpleLanguage}
+        metricsLog={settings.metricsLog}
+        onMetricsLog={setMetricsLog}
+        stats={metrics.summary}
+        gaps={gaps}
+        onClearStats={() => {
+          metrics.clear();
+          clearGaps();
+          setGaps([]);
+        }}
       />
     </div>
   );

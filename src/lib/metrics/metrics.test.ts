@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { classifyChoice } from "./classify";
+import { classifyChoice, ShownReplies } from "./classify";
 import { summarize } from "./derive";
 import { EVENT_TYPES, sanitizeEvent, type MetricEvent } from "./events";
 import { logEvent } from "./log";
@@ -103,9 +103,36 @@ describe("classifyChoice", () => {
     expect(classifyChoice("No thanks, just water please", replies)).toEqual({ index: 2, mode: "edited" });
   });
 
+  it("is edited when words are added to a reply or cut from it", () => {
+    expect(classifyChoice("Large, please, and a straw", replies)).toEqual({ index: 0, mode: "edited" });
+    expect(classifyChoice("No thanks", replies)).toEqual({ index: 2, mode: "edited" });
+  });
+
+  it("is typed when only a word or so is shared", () => {
+    expect(classifyChoice("Yes, I do have a pain", ["Yes."])).toEqual({ index: null, mode: "typed" });
+    expect(classifyChoice("I have a large pain", replies)).toEqual({ index: null, mode: "typed" });
+  });
+
   it("is typed when it matches no shown reply, with no index", () => {
     expect(classifyChoice("My stomach hurts", replies)).toEqual({ index: null, mode: "typed" });
     expect(classifyChoice("Hello", [])).toEqual({ index: null, mode: "typed" });
+  });
+});
+
+describe("ShownReplies", () => {
+  it("recognises an edit of a reply that has since been replaced, with its original place", () => {
+    const shown = new ShownReplies();
+    shown.add(["Large, please.", "Medium, please."]);
+    shown.add(["Medium, please.", "Do you have oat milk?"]);
+    expect(shown.classify("Large, please, and a straw")).toEqual({ index: 0, mode: "edited" });
+    expect(shown.classify("Do you have oat milk?")).toEqual({ index: 1, mode: "accepted" });
+  });
+
+  it("forgets everything on reset", () => {
+    const shown = new ShownReplies();
+    shown.add(["Large, please."]);
+    shown.reset();
+    expect(shown.classify("Large, please.")).toEqual({ index: null, mode: "typed" });
   });
 });
 
