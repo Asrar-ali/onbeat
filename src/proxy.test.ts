@@ -19,9 +19,10 @@ afterEach(() => {
 let ip = 0;
 const nextIp = () => `10.1.0.${++ip}`;
 
-function page(opts: { path?: string; cookie?: string; mode?: string | null; ip?: string } = {}) {
-  const headers: Record<string, string> = { host: "onbeat.test", "x-forwarded-for": opts.ip ?? nextIp(), accept: "text/html" };
+function page(opts: { path?: string; cookie?: string; mode?: string | null; dest?: string; accept?: string; ip?: string } = {}) {
+  const headers: Record<string, string> = { host: "onbeat.test", "x-forwarded-for": opts.ip ?? nextIp(), accept: opts.accept ?? "text/html" };
   if (opts.mode !== null) headers["sec-fetch-mode"] = opts.mode ?? "navigate";
+  if (opts.dest) headers["sec-fetch-dest"] = opts.dest;
   if (opts.cookie) headers.cookie = opts.cookie;
   return new NextRequest(`https://onbeat.test${opts.path ?? "/"}`, { headers });
 }
@@ -75,12 +76,18 @@ describe("proxy: page navigations", () => {
   });
 
   it("does not issue a cookie to requests that are not page navigations", async () => {
-    expect(setCookie(await proxy(page({ mode: "cors" })))).toBeNull();
-    expect(setCookie(await proxy(page({ path: "/manifest.webmanifest", mode: "same-origin" })))).toBeNull();
+    expect(setCookie(await proxy(page({ mode: "no-cors", dest: "script", accept: "*/*" })))).toBeNull();
+    expect(setCookie(await proxy(page({ path: "/manifest.webmanifest", mode: "same-origin", dest: "manifest", accept: "*/*" })))).toBeNull();
+    expect(setCookie(await proxy(page({ mode: "navigate", dest: "iframe" })))).toBeNull();
+    expect(setCookie(await proxy(page({ mode: "cors", accept: "text/x-component" })))).toBeNull();
     // An old browser with no Sec-Fetch headers still asks for HTML.
     expect(setCookie(await proxy(page({ mode: null })))).toMatch(/^onbeat_s=/);
     const post = new NextRequest("https://onbeat.test/", { method: "POST", headers: { "sec-fetch-mode": "navigate", host: "onbeat.test" } });
     expect(setCookie(await proxy(post))).toBeNull();
+  });
+
+  it("issues a cookie to a page the service worker forwards (fetch(event.request): Sec-Fetch-Dest empty)", async () => {
+    expect(setCookie(await proxy(page({ mode: "same-origin", dest: "empty" })))).toMatch(/^onbeat_s=/);
   });
 
   it("caps new sessions at 30 per IP per hour, but still serves the page", async () => {

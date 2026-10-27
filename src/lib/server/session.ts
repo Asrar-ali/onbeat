@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { createRateLimiter } from "./rate-limit";
+import { counterStore, type CounterStore } from "./quota";
 
 export const SESSION_COOKIE = "onbeat_s";
 
@@ -105,10 +105,21 @@ export function readSessionCookie(cookieHeader: string | null | undefined): stri
   return undefined;
 }
 
+const MINTS_PER_HOUR = 30;
+
 /**
- * At most 30 new sessions per address per hour. Counted in this process only: an address is
- * personal data, so it is not sent to the shared counter store.
+ * At most 30 new sessions per address per hour. A fresh session starts its quotas again, so this
+ * is what keeps the daily caps meaningful. Counted in Upstash when it is set (shared by every
+ * instance), else in this process. The count is kept under an HMAC of the address with the session
+ * secret, so no address leaves the server and the stored key can't be turned back into one.
  */
-export function createIssueLimiter(now?: () => number) {
-  return createRateLimiter({ limit: 30, windowMs: 3_600_000, now });
+export async function allowNewSession(
+  ip: string,
+  opts: { env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; store?: CounterStore } = {},
+): Promise<boolean> {
+  const secret = sessionSecret();
+  if (!secret) return false;
+  const store = opts.store ?? counterStore(opts.env ?? process.env, opts.fetchImpl);
+  const count = await store.incr(`onbeat:mint:${sign(ip, secret)}`, 3600);
+  return count <= MINTS_PER_HOUR;
 }

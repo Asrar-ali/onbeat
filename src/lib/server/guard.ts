@@ -41,7 +41,7 @@ function fromThisSite(request: Request): boolean {
   }
 }
 
-function paused(route: QuotaRoute | null, env: NodeJS.ProcessEnv): boolean {
+function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
   if (route === "suggest") return env.SUGGEST_DISABLED === "1";
   if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
   return false;
@@ -49,8 +49,8 @@ function paused(route: QuotaRoute | null, env: NodeJS.ProcessEnv): boolean {
 
 /**
  * The checks in front of every /api request, in this order: the request comes from this site
- * (403), it carries a valid unexpired session cookie (401), the route is not switched off (503),
- * and the session is within its per-minute and daily quota (429). The proxy runs it, so the routes
+ * (403), it carries a valid unexpired session cookie (401), the path is a known route (404),
+ * it is not switched off (503), and the session is within its per-minute and daily quota (429). The proxy runs it, so the routes
  * need no change. A session with under 3.5 days left comes back with a renewed cookie to send.
  */
 export async function guard(request: Request): Promise<GuardResult> {
@@ -60,14 +60,13 @@ export async function guard(request: Request): Promise<GuardResult> {
   const session = verifySession(token);
   if (!session) return { ok: false, response: json({ error: "session" }, 401) };
 
-  const url = new URL(request.url);
-  const route = quotaRoute(url);
+  // A path with no quota is not served: a new route stays closed until it is added to quota.ts.
+  const route = quotaRoute(new URL(request.url));
+  if (!route) return { ok: false, response: json({ error: "not_found" }, 404) };
   if (paused(route, process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
 
-  if (route) {
-    const verdict = await checkQuota(route, session.id);
-    if (verdict !== "ok") return { ok: false, response: json({ error: verdict }, 429) };
-  }
+  const verdict = await checkQuota(route, session.id);
+  if (verdict !== "ok") return { ok: false, response: json({ error: verdict }, 429) };
 
   const renewed = refreshSession(token);
   return renewed ? { ok: true, setCookie: sessionCookie(renewed.token, { secure: process.env.NODE_ENV === "production" }) } : { ok: true };

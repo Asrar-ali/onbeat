@@ -114,9 +114,15 @@ describe("guard", () => {
     expect((await guard(req({ path: "/api/notes-from-document" }))).ok).toBe(true);
   });
 
-  it("still requires a session on a path with no quota", async () => {
-    expect((await guard(req({ path: "/api/new-thing" }))).ok).toBe(true);
+  it("refuses a path no quota knows, rather than letting a session through to it", async () => {
+    expect(await denied(guard(req({ path: "/api/new-thing" })))).toEqual({ status: 404, body: { error: "not_found" }, cache: "no-store" });
     expect((await denied(guard(req({ path: "/api/new-thing", cookie: null })))).status).toBe(401);
+  });
+
+  it("reads an encoded path the way the router does", async () => {
+    vi.stubEnv("SUGGEST_DISABLED", "1");
+    expect((await denied(guard(req({ path: "/api/%73uggest" })))).status).toBe(503);
+    expect((await denied(guard(req({ path: "/%61pi/%73uggest" })))).status).toBe(503);
   });
 
   it("re-issues the cookie when under 3.5 days remain, keeping the session", async () => {

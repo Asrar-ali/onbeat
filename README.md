@@ -74,6 +74,8 @@ Set these in `.env.local` or the host's environment (see `.env.example`).
 - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: keep those counts in Upstash Redis so every server instance shares them. Without them each instance counts in memory.
 - `SUGGEST_DISABLED=1` and `SPEAK_DISABLED=1`: that endpoint answers 503 `{"error":"paused"}`. Use them to stop spending.
 
+New sessions are limited to 30 per address per hour (counted in Upstash when it is set, under a keyed hash of the address, else in each instance's memory); a new session starts its quotas again, so this limit is what keeps the daily caps meaningful. The address comes from `x-forwarded-for`, which is only trustworthy where the platform overwrites it (Vercel does). Behind any other proxy, or exposed directly, a client can send its own and the limit means little; set the header at your proxy.
+
 The server never writes what people say to its logs. A test (`src/lib/server/no-logging.test.ts`) fails if server code logs anything but fixed text.
 
 Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`.

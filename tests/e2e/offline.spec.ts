@@ -122,3 +122,32 @@ test("installs as an app: a manifest, and a worker the browser always re-checks"
   expect(worker.headers()["content-type"]).toContain("javascript");
   expect(worker.headers()["cross-origin-embedder-policy"]).toBe("credentialless");
 });
+
+test("a cleared cookie is replaced when the worker serves the reload, and the API works again", async ({ page, context }) => {
+  await stubDevice(page);
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  // A reload now goes through the worker's fetch(event.request).
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  const first = (await context.cookies()).find((c) => c.name === "onbeat_s")!;
+  await context.clearCookies();
+  expect((await context.cookies()).find((c) => c.name === "onbeat_s")).toBeUndefined();
+
+  await page.reload();
+  const second = (await context.cookies()).find((c) => c.name === "onbeat_s");
+  expect(second, "a fresh session cookie").toBeDefined();
+  expect(second!.value).not.toBe(first.value);
+  expect(second!.expires - Date.now() / 1000).toBeGreaterThan(6.9 * 86_400);
+  // And the API answers the page again (no keys here: 400 or 503, not 401).
+  const status = await page.evaluate(async () => (await fetch("/api/suggest", { method: "POST", body: "{}" })).status);
+  expect([400, 503]).toContain(status);
+});
+
+test("another way of writing an API path doesn't get round the guard", async ({ request, baseURL }) => {
+  // No cookie: the guard must answer for each, not the route (which would say 400 or 503).
+  for (const path of ["/api/%73uggest", "/%61pi/suggest", "/%61pi/%73uggest", "//api/suggest", "/api//suggest", "/api/suggest/", "/api/suggest/%2e%2e/speak", "/api/unknown-route"]) {
+    const res = await request.post(baseURL + path, { headers: { origin: baseURL! }, data: "{}", maxRedirects: 0 });
+    expect([401, 404, 307, 308], path).toContain(res.status());
+  }
+});

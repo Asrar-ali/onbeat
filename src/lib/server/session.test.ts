@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { memoryStore } from "./quota";
 import {
-  createIssueLimiter,
+  allowNewSession,
   createSession,
   readSessionCookie,
   refreshSession,
@@ -97,15 +98,45 @@ describe("session cookie", () => {
 });
 
 describe("new session limit", () => {
-  it("caps new sessions at 30 per IP per hour", () => {
+  it("caps new sessions at 30 per IP per hour", async () => {
     let t = 0;
-    const limiter = createIssueLimiter(() => t);
-    for (let i = 0; i < 30; i++) expect(limiter.check("1.2.3.4")).toBe(true);
-    expect(limiter.check("1.2.3.4")).toBe(false);
+    const store = memoryStore(() => t);
+    for (let i = 0; i < 30; i++) expect(await allowNewSession("1.2.3.4", { store })).toBe(true);
+    expect(await allowNewSession("1.2.3.4", { store })).toBe(false);
     // Another address has its own allowance.
-    expect(limiter.check("5.6.7.8")).toBe(true);
+    expect(await allowNewSession("5.6.7.8", { store })).toBe(true);
     t = 3_600_001;
-    expect(limiter.check("1.2.3.4")).toBe(true);
+    expect(await allowNewSession("1.2.3.4", { store })).toBe(true);
+  });
+
+  it("counts in Upstash when it is set, under a keyed hash so no address leaves the server", async () => {
+    const sent: string[] = [];
+    let over = false;
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      sent.push(String(init?.body));
+      return Response.json([{ result: "OK" }, { result: over ? 31 : 1 }]);
+    }) as unknown as typeof fetch;
+    const env = { UPSTASH_REDIS_REST_URL: "https://x.upstash.io", UPSTASH_REDIS_REST_TOKEN: "t" };
+    expect(await allowNewSession("203.0.113.9", { env, fetchImpl })).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("onbeat:mint:");
+    expect(sent[0]).not.toContain("203.0.113.9");
+    // The same address is the same key; another secret gives another key.
+    await allowNewSession("203.0.113.9", { env, fetchImpl });
+    expect(JSON.parse(sent[1])[1][1]).toBe(JSON.parse(sent[0])[1][1]);
+    vi.stubEnv("SESSION_SECRET", "a-completely-different-secret-value-here");
+    await allowNewSession("203.0.113.9", { env, fetchImpl });
+    expect(JSON.parse(sent[2])[1][1]).not.toBe(JSON.parse(sent[0])[1][1]);
+    // Past 30 in the shared count, no more sessions.
+    over = true;
+    expect(await allowNewSession("203.0.113.9", { env, fetchImpl })).toBe(false);
+  });
+
+  it("issues nothing without a secret", async () => {
+    vi.stubEnv("SESSION_SECRET", "");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await allowNewSession("1.2.3.4", { store: memoryStore() })).toBe(false);
   });
 });
 

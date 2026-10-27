@@ -11,7 +11,7 @@ export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "le
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
  * can't be reached around), and these count the same numbers per session.
  */
-const MINUTE_LIMITS: Record<QuotaRoute, number> = {
+export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   suggest: 30,
   transcribe: 60,
   speak: 90,
@@ -85,7 +85,7 @@ const sharedMemory = memoryStore();
 let warnedUpstash = false;
 
 /** Upstash when both variables are set, otherwise this process's memory. A failed Upstash call is counted in memory instead. */
-function storeFor(env: Env, fetchImpl: typeof fetch | undefined): CounterStore {
+export function counterStore(env: Env, fetchImpl?: typeof fetch): CounterStore {
   const url = env.UPSTASH_REDIS_REST_URL;
   const token = env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return sharedMemory;
@@ -114,9 +114,18 @@ export function dailyCap(route: QuotaRoute, env: Env = process.env): number | nu
   return Number.isInteger(n) && n >= 1 ? n : DAILY_DEFAULTS[route];
 }
 
+/** A path as the router reads it (`/api/%73uggest` is `/api/suggest`); null when the encoding is broken. */
+export function decodedPath(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+}
+
 /** The quota route for an API path, or null for one that has no quota. */
 export function quotaRoute(url: URL): QuotaRoute | null {
-  switch (url.pathname) {
+  switch (decodedPath(url.pathname)) {
     case "/api/suggest":
       return "suggest";
     case "/api/transcribe":
@@ -147,7 +156,7 @@ export async function checkQuota(
   opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore } = {},
 ): Promise<QuotaResult> {
   const env = opts.env ?? process.env;
-  const store = opts.store ?? storeFor(env, opts.fetchImpl);
+  const store = opts.store ?? counterStore(env, opts.fetchImpl);
   const cap = dailyCap(route, env);
   const [perMinute, today] = await Promise.all([
     store.incr(`onbeat:min:${route}:${key}`, MINUTE_S),
