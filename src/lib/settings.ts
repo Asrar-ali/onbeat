@@ -30,6 +30,8 @@ export interface Settings {
   autoHold: boolean;
   /** Shorter replies in plainer words. */
   simpleLanguage: boolean;
+  /** Keep a content-free log of timings on this device, for the stats in Settings. Off until the user turns it on. */
+  metricsLog: boolean;
   /** The first-Listen sheet about what leaves the device has been answered. */
   privacyChoicesAsked: boolean;
   /** For this page only, never saved: nothing is queued for suggested notes and Clearer captions are off. */
@@ -47,6 +49,7 @@ const FLOOR_TONE_KEY = "onbeat:floor-tone";
 const AUTO_HOLD_KEY = "onbeat:auto-hold";
 const SIMPLE_LANGUAGE_KEY = "onbeat:simple-language";
 const PRIVACY_ASKED_KEY = "onbeat:privacy-asked";
+const METRICS_KEY = "onbeat:metrics";
 
 let current: Settings | null = null;
 const listeners = new Set<() => void>();
@@ -84,6 +87,7 @@ export function getSettings(): Settings {
       floorTone: FLOOR_TONES.includes(tone as FloorTone) ? (tone as FloorTone) : "polite",
       autoHold: read(AUTO_HOLD_KEY) === "on",
       simpleLanguage: read(SIMPLE_LANGUAGE_KEY) === "on",
+      metricsLog: read(METRICS_KEY) === "on",
       privacyChoicesAsked: read(PRIVACY_ASKED_KEY) === "yes",
       offTheRecord: false,
     };
@@ -101,6 +105,7 @@ const SERVER_SETTINGS: Settings = {
   floorTone: "polite",
   autoHold: false,
   simpleLanguage: false,
+  metricsLog: false,
   privacyChoicesAsked: false,
   offTheRecord: false,
 };
@@ -168,6 +173,11 @@ export function setAutoHold(on: boolean) {
 export function setSimpleLanguage(on: boolean) {
   write(SIMPLE_LANGUAGE_KEY, on ? "on" : null);
   update({ simpleLanguage: on });
+}
+
+export function setMetricsLog(on: boolean) {
+  write(METRICS_KEY, on ? "on" : null);
+  update({ metricsLog: on });
 }
 
 /** Not written anywhere: it ends with the page. */
