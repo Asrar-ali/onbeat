@@ -816,6 +816,7 @@ function Screen() {
               status={state.status}
               onSpeak={speak}
               onStop={stop}
+              onPrefetch={(text) => voice?.prepareReply(text)}
               aside={<ReactionBar reactions={state.reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
               below={<PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />}
             />

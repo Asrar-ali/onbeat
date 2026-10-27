@@ -1,5 +1,11 @@
+/** A clip as the engine plays it: mono samples between -1 and 1. */
+export interface Pcm {
+  samples: Float32Array;
+  sampleRate: number;
+}
+
 /** The voice server's clip (16-bit PCM WAV) as samples the engine can play. Throws on anything else, including an empty clip. */
-export function decodeWav(buffer: ArrayBuffer): { samples: Float32Array; sampleRate: number } {
+export function decodeWav(buffer: ArrayBuffer): Pcm {
   const v = new DataView(buffer);
   const tag = (at: number) => String.fromCharCode(v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2), v.getUint8(at + 3));
   if (buffer.byteLength < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") throw new Error("not a WAV file");

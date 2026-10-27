@@ -46,12 +46,16 @@ type Events = {
 };
 
 /**
- * Once the natural voice is ready, a reply waits this long for its clip rather than being said
- * in the device's voice, which sounds nothing like the one the user chose. A clip takes a few
- * seconds on a laptop's processor; a sample's first use of a voice also downloads its file.
+ * Once the natural voice is ready, a reply waits this long for its clip before the device's voice
+ * says it instead. Someone who types to talk can't wait longer in silence: a clip from the voice
+ * server takes 1 to 2 s, so more than 2 s means it is cold or down. The clip is still made and
+ * cached, so the same line is in the chosen voice next time.
  */
-const REPLY_WAIT_MS = 20_000;
+const REPLY_WAIT_MS = 2_000;
+/** A sample is not in a hurry: it waits for that voice rather than playing the device's, which would be a different voice. */
 const SAMPLE_WAIT_MS = 20_000;
+/** Clips kept, by voice + speed + text. The one used longest ago goes first. A short line is a few hundred KB of samples. */
+const CLIP_CACHE_SIZE = 50;
 
 export interface VoiceEngineDeps {
   worker: WorkerLike | null;
@@ -114,27 +118,35 @@ export class VoiceEngine {
     this.deps.worker.postMessage({ type: "load" });
   }
 
-  prepare(text: string): void {
+  /** Makes one line's clip ahead of time, if the natural voice is ready. A reply's card calls this when a pointer or the keyboard reaches it. */
+  prepareReply(text: string): void {
     const t = text.trim();
     if (t && this.mode === "natural") this.clip(t).promise.catch(() => {});
   }
 
+  /** The same as `prepareReply`; kept for callers that use the old name. */
+  prepare(text: string): void {
+    this.prepareReply(text);
+  }
+
   /**
-   * Prepares the replies on screen. Clips for earlier replies that the worker hasn't started are
-   * dropped, so it never works through replies nobody can tap any more.
+   * Prepares the replies on screen: the first reply's clip now, since it is the one most often
+   * tapped. The others are made when their card is hovered or focused (`prepareReply`), because
+   * each clip costs a voice-server call and three replies make three calls whether or not they
+   * are tapped. Clips for earlier replies that the worker hasn't started are dropped, so it never
+   * works through replies nobody can tap any more; a reply still on screen keeps its place.
    */
   prepareReplies(texts: string[]): void {
     this.lastReplies = texts;
     if (this.mode !== "natural") return;
     const keep = new Set(texts.map((t) => this.keyFor(t.trim())));
     for (const job of this.queue.filter((j) => !j.urgent && !keep.has(j.key))) this.drop(job);
-    for (const t of texts) this.prepare(t);
+    if (texts.length) this.prepareReply(texts[0]);
   }
 
-  /** Speaks a reply in the current voice. A long line is made in parts, so it waits the full time for each. */
+  /** Speaks a reply in the current voice. A long line starts with its first part and waits the same time for each part after it. */
   speak(text: string): Promise<void> {
-    const parts = splitLine(text, MAX_LINE).length;
-    return this.play(text, (this.deps.naturalWaitMs ?? REPLY_WAIT_MS) * parts);
+    return this.play(text, this.deps.naturalWaitMs ?? REPLY_WAIT_MS);
   }
 
   /**
@@ -290,7 +302,7 @@ export class VoiceEngine {
     );
     entry.promise.catch(() => this.clips.get(key) === entry && this.clips.delete(key));
     this.clips.set(key, entry);
-    while (this.clips.size > (this.deps.cacheSize ?? 30)) this.clips.delete(this.clips.keys().next().value as string);
+    while (this.clips.size > (this.deps.cacheSize ?? CLIP_CACHE_SIZE)) this.clips.delete(this.clips.keys().next().value as string);
     const job: Job = { id, key, text, voice: as?.voice ?? this.deps.voice(), speed: as?.speed ?? this.deps.speed(), urgent };
     if (urgent) this.queue.unshift(job);
     else this.queue.push(job);

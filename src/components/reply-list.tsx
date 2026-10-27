@@ -17,13 +17,15 @@ interface Props {
   status: SuggestStatus;
   onSpeak: (text: string) => void;
   onStop: () => void;
+  /** A pointer or the keyboard reached a reply: its voice clip can be made ahead of the tap. */
+  onPrefetch?: (text: string) => void;
   /** Shown to the right of the cue light (quick reactions). */
   aside?: ReactNode;
   /** Shown under the cue row (your phrases). */
   below?: ReactNode;
 }
 
-export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, onSpeak, onStop, aside, below }, ref) {
+export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, onSpeak, onStop, onPrefetch, aside, below }, ref) {
   return (
     <section ref={ref} id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3 outline-none">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3">
@@ -48,6 +50,9 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   aria-keyshortcuts={String(i + 1)}
                   aria-label={isSpeaking ? `Stop saying: ${reply.text}` : undefined}
                   onClick={() => (isSpeaking ? onStop() : onSpeak(reply.text))}
+                  // A touch also comes first as a pointer, a moment before the tap.
+                  onPointerEnter={() => onPrefetch?.(reply.text)}
+                  onFocus={() => onPrefetch?.(reply.text)}
                   className={`reply-in flex min-h-16 w-full items-center gap-4 rounded-2xl border-2 px-4 py-3 text-left transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}

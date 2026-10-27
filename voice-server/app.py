@@ -66,10 +66,11 @@ class Voice:
             self.models[name] = m
         print(f"voices ready in {time.time() - started:.1f} s")
 
-    def _make(self, text: str, voice: str, speed: float) -> bytes:
+    def _make(self, text: str, voice: str, speed: float, fmt: str = "wav") -> tuple[bytes, str]:
+        """(the clip in the format asked for, its Content-Type)."""
         import torch
 
-        from speed import change_speed, to_wav_bytes
+        from speed import change_speed, to_audio_bytes
         from voices import VOICES
 
         m = self.models[VOICES[voice][0]]
@@ -79,19 +80,20 @@ class Voice:
         wav = m.generate(text)
         torch.cuda.synchronize()
         samples = wav.squeeze(0).cpu().numpy()
-        return to_wav_bytes(change_speed(samples, m.sr, speed), m.sr)
+        return to_audio_bytes(change_speed(samples, m.sr, speed), m.sr, fmt)
 
     @modal.method()
     def make(self, text: str, voice: str, speed: float) -> bytes:
+        """A WAV clip; check.py uses this."""
         from voices import check_request
 
-        return self._make(*check_request({"text": text, "voice": voice, "speed": speed}))
+        return self._make(*check_request({"text": text, "voice": voice, "speed": speed}))[0]
 
     @modal.asgi_app(requires_proxy_auth=True)
     def web(self):
         from fastapi import FastAPI, HTTPException, Response
 
-        from voices import check_request
+        from voices import check_format, check_request
 
         api = FastAPI()
 
@@ -104,8 +106,11 @@ class Voice:
         def speak(body: dict):
             try:
                 text, voice, speed = check_request(body)
+                # "opus" (Ogg), "mp3" or "wav"; WAV when the body doesn't say, as before this existed.
+                fmt = check_format(body)
             except ValueError as err:
                 raise HTTPException(status_code=400, detail=str(err)) from err
-            return Response(self._make(text, voice, speed), media_type="audio/wav")
+            audio, media_type = self._make(text, voice, speed, fmt)
+            return Response(audio, media_type=media_type)
 
         return api

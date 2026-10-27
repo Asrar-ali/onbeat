@@ -38,6 +38,39 @@ describe("/api/speak", () => {
     expect(JSON.parse(init.body as string)).toEqual({ text: "Hello", voice: "m_gb_gentle", speed: 0.85 });
   });
 
+  it("forwards format=opus|mp3|wav and returns what the voice server sent, with its Content-Type", async () => {
+    const types: Record<string, string> = { opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav" };
+    for (const format of ["opus", "mp3", "wav"]) {
+      const fetchMock = vi.fn(async () => new Response(new Uint8Array([79, 103, 103, 83]), { status: 200, headers: { "content-type": types[format] } }));
+      vi.stubGlobal("fetch", fetchMock);
+      const res = await POST(req({ text: "Hello", voice: "m_gb_gentle", speed: 1, format }, { ip: `10.0.0.${format.length}` }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe(types[format]);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ text: "Hello", voice: "m_gb_gentle", speed: 1, format });
+    }
+  });
+
+  it("answers WAV when the voice server that is deployed doesn't know about formats yet", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([82, 73, 70, 70]), { status: 200, headers: { "content-type": "audio/wav" } })));
+    const res = await POST(req({ text: "Hello", voice: "m_gb_gentle", speed: 1, format: "opus" }, { ip: "10.1.1.1" }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("audio/wav");
+  });
+
+  it("never hands on a Content-Type that isn't one of the three audio types", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([1]), { status: 200, headers: { "content-type": "text/html; charset=utf-8" } })));
+    const res = await POST(req({ text: "Hello", voice: "m_gb_gentle", speed: 1 }, { ip: "10.2.2.2" }));
+    expect(res.headers.get("content-type")).toBe("audio/wav");
+  });
+
+  it("refuses a format it doesn't offer", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    for (const format of ["flac", "OPUS", "", 5, null, ["opus"]])
+      expect((await POST(req({ text: "Hi", voice: "m_gb_gentle", speed: 1, format }, { ip: "10.3.3.3" }))).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("refuses other sites and bad requests", async () => {
     vi.stubGlobal("fetch", vi.fn());
     expect((await POST(req({ text: "Hi", voice: "m_gb_gentle", speed: 1 }, { origin: "https://evil.example" }))).status).toBe(403);

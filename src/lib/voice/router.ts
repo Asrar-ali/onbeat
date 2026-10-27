@@ -1,13 +1,18 @@
 import type { WorkerLike } from "@/lib/worker-like";
 import { backupVoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage, VoiceWorkerRequest } from "./messages";
-import { decodeWav } from "./wav";
+import { decodeWav, type Pcm } from "./wav";
 
 /** An HTTP error from /api/speak. 4xx answers are about the request, not an outage. */
 export class SpeakError extends Error {
   constructor(readonly status: number) {
     super(`speak failed with ${status}`);
   }
+}
+
+/** True for a 4xx answer: it is about the request (a bad line, no session, rate limited), not an outage. */
+export function aboutTheRequest(err: unknown): boolean {
+  return err instanceof SpeakError && err.status >= 400 && err.status < 500;
 }
 
 /** The most the voice server takes in one request. A longer line is made in parts and joined. */
@@ -33,10 +38,19 @@ export function splitLine(text: string, max: number): string[] {
 
 export interface RouterDeps {
   kokoro: WorkerLike | null;
-  /** Resolves with a WAV clip; rejects with SpeakError(status) for an HTTP error, anything else for a network failure or abort. */
-  speak: (req: { text: string; voice: string; speed: number }, signal: AbortSignal) => Promise<ArrayBuffer>;
-  /** True when the voice server answered that it's ready. */
+  /**
+   * Resolves with the clip: samples already decoded (Ogg Opus or MP3 from the voice server), or
+   * WAV bytes to read here. Rejects with SpeakError(status) for an HTTP error, anything else for a
+   * network failure, an undecodable clip or an abort.
+   */
+  speak: (req: { text: string; voice: string; speed: number }, signal: AbortSignal) => Promise<ArrayBuffer | Pcm>;
+  /**
+   * True when the voice server answered that it's ready, false when it is down. Rejects with a
+   * SpeakError(4xx) when it refused the call (no session, rate limited): that is not an outage.
+   */
   warm: () => Promise<boolean>;
+  /** False when Kokoro's ~90 MB download is unwelcome (the data saver is on). Asked each time it would start. Default: allowed. */
+  canDownload?: () => boolean;
   lineWaitMs?: number;
   preparedWaitMs?: number;
   idleMs?: number;
@@ -48,8 +62,12 @@ type Generate = Extract<VoiceWorkerRequest, { type: "generate" }>;
 type InFlight = { job: Generate; parts: number; ctrl: AbortController; deadline: number; timer: ReturnType<typeof setTimeout> };
 
 /**
- * Sits where the Kokoro worker used to: lines go to Chatterbox through /api/speak, and to the
- * Kokoro worker (in each voice's Kokoro partner) when Chatterbox is waking, slow or down.
+ * Sits where the Kokoro worker used to: lines go to Chatterbox through /api/speak. Kokoro, the
+ * backup, is not downloaded until Chatterbox has a real outage once (a 5xx, a network error or a
+ * timeout; never a 4xx, which is about the request) and never with the data saver on. From then on
+ * it makes lines in each voice's Kokoro partner while Chatterbox is down.
+ * A line that Chatterbox can't make while Kokoro isn't ready is answered with an error at once,
+ * so the engine's device voice says it.
  */
 export class VoiceRouter implements WorkerLike {
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -57,6 +75,11 @@ export class VoiceRouter implements WorkerLike {
   private source: VoiceSource | null = null;
   private kokoroReady = false;
   private kokoroFailed: boolean;
+  /** Kokoro has been asked to download. */
+  private kokoroRequested = false;
+  /** Chatterbox has had a real outage (not a refusal) in this session: the backup is worth its download. */
+  private outageSeen = false;
+  private stopped = false;
   private readySent = false;
   private failures = 0;
   private lastLineAt = 0;
@@ -88,7 +111,7 @@ export class VoiceRouter implements WorkerLike {
   postMessage(message: unknown): void {
     const msg = message as VoiceWorkerRequest;
     if (msg.type === "load") {
-      this.deps.kokoro?.postMessage({ type: "load" });
+      // Only the voice server wakes up now. Kokoro waits until Chatterbox has let a line down.
       void this.wake();
       return;
     }
@@ -97,6 +120,7 @@ export class VoiceRouter implements WorkerLike {
   }
 
   terminate(): void {
+    this.stopped = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     for (const f of this.inFlight.values()) {
       clearTimeout(f.timer);
@@ -106,6 +130,11 @@ export class VoiceRouter implements WorkerLike {
     this.queued = [];
     this.kokoroQueue = [];
     this.deps.kokoro?.terminate();
+  }
+
+  /** The voice server answered a keep-warm ping: it is awake, so the next line needn't wake it again. */
+  warmed(): void {
+    if (this.source === "awake") this.lastLineAt = Date.now();
   }
 
   /**
@@ -169,10 +198,15 @@ export class VoiceRouter implements WorkerLike {
         this.held.unshift(...this.queued);
         this.queued = [];
       }
-      const ok = await this.deps.warm().catch(() => false);
+      // A refusal (a 4xx) takes the voice down for the minute like a failure does, but is no outage.
+      let outage = true;
+      const ok = await this.deps.warm().catch((err: unknown) => {
+        outage = !aboutTheRequest(err);
+        return false;
+      });
       this.waking = null;
       if (ok) this.setAwake();
-      else this.setDown();
+      else this.setDown(outage);
     })();
     return this.waking;
   }
@@ -189,7 +223,9 @@ export class VoiceRouter implements WorkerLike {
     for (const job of held) this.toChatterbox(job);
   }
 
-  private setDown(): void {
+  /** `outage`: false when the voice server refused the call rather than being unreachable or failing. */
+  private setDown(outage = true): void {
+    if (outage) this.noteOutage();
     this.setSource("down");
     const waiting = [...this.queued, ...this.held];
     this.queued = [];
@@ -203,9 +239,24 @@ export class VoiceRouter implements WorkerLike {
     this.noVoiceLeft();
   }
 
-  /** Kokoro failed and Chatterbox is down: the engine falls back to the device voice. */
+  /** Chatterbox really failed (a 5xx, a network error or a timeout): from now on the backup is worth its download. */
+  private noteOutage(): void {
+    this.outageSeen = true;
+    this.loadKokoro();
+  }
+
+  /** Starts Kokoro's download, once. It is only worth ~90 MB after a real outage, and not on a data saver. */
+  private loadKokoro(): void {
+    if (this.stopped || !this.outageSeen || this.kokoroRequested || !this.deps.kokoro || this.kokoroFailed) return;
+    if (this.deps.canDownload && !this.deps.canDownload()) return;
+    this.kokoroRequested = true;
+    this.deps.kokoro.postMessage({ type: "load" });
+  }
+
+  /** Kokoro can't be had (failed, absent, or not allowed to download) and Chatterbox is down: the engine falls back to the device voice. */
   private noVoiceLeft(): void {
-    if (!this.kokoroFailed || this.source !== "down") return;
+    if (this.source !== "down") return;
+    if (this.deps.kokoro && !this.kokoroFailed && this.kokoroRequested) return;
     this.readySent = false;
     this.post({ type: "error", message: "No natural voice is available" });
   }
@@ -245,7 +296,8 @@ export class VoiceRouter implements WorkerLike {
     try {
       // One part after another: asking for the next at once could start a second, cold, server.
       for (const text of parts) {
-        const { samples, sampleRate } = decodeWav(await this.deps.speak({ text, voice: job.voice, speed: job.speed }, ctrl.signal));
+        const clip = await this.deps.speak({ text, voice: job.voice, speed: job.speed }, ctrl.signal);
+        const { samples, sampleRate } = "samples" in clip ? clip : decodeWav(clip);
         this.failures = 0;
         this.lastLineAt = Date.now();
         // Each part goes as soon as it is made, so a long line starts playing while the rest is made.
@@ -254,8 +306,11 @@ export class VoiceRouter implements WorkerLike {
         sent++;
       }
     } catch (err) {
-      const aboutTheRequest = err instanceof SpeakError && err.status >= 400 && err.status < 500;
-      const down = !aboutTheRequest && ++this.failures >= 2;
+      const refused = aboutTheRequest(err);
+      const down = !refused && ++this.failures >= 2;
+      // The first real outage starts the backup downloading; this line is said by the device voice.
+      // A refusal (a 4xx) is about the request, so the line falls back without the download.
+      if (!refused) this.noteOutage();
       // f.job, not job: the line may have become urgent while it was in flight. It goes to Kokoro
       // before the prepared lines that were waiting behind it. Parts already sent may be playing:
       // Kokoro makes only the rest.
@@ -274,6 +329,13 @@ export class VoiceRouter implements WorkerLike {
   private viaKokoro(job: Generate, rest?: { from: number; to: number; of: number }): void {
     if (!this.deps.kokoro || this.kokoroFailed) {
       this.post({ type: "error", id: job.id, message: "No backup voice" });
+      return;
+    }
+    // Still downloading, or not allowed to: the line is not queued behind a download that can take
+    // minutes. The engine's device voice says it now.
+    if (!this.kokoroReady) {
+      this.loadKokoro();
+      this.post({ type: "error", id: job.id, message: "The backup voice isn't ready" });
       return;
     }
     if (rest) this.rests.set(job.id, rest);

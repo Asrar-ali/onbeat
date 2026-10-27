@@ -2,7 +2,7 @@ import pathlib
 
 import pytest
 
-from voices import MAX_TEXT, SPEEDS, VOICES, check_request
+from voices import FORMATS, MAX_TEXT, SPEEDS, VOICES, check_format, check_request
 
 ROOT = pathlib.Path(__file__).parent
 APP_IDS = ["f_us_bright", "f_us_clear", "f_us_calm", "f_us_warm", "f_ca_lively", "f_gb_calm", "f_gb_bright",
@@ -33,3 +33,14 @@ def test_check_request():
                 {"text": "Hi", "voice": "af_heart", "speed": 1}, {"text": "Hi", "voice": "f_us_bright", "speed": 2}, {"text": 5, "voice": "f_us_bright", "speed": 1}]:
         with pytest.raises(ValueError):
             check_request(bad)
+
+
+def test_check_format_defaults_to_wav_so_the_deployed_clients_keep_working():
+    assert FORMATS == ("opus", "mp3", "wav")
+    assert check_format({}) == "wav"
+    assert check_format({"format": None}) == "wav"
+    for fmt in FORMATS:
+        assert check_format({"format": fmt}) == fmt
+    for bad in ["flac", "OPUS", "", 5, ["opus"]]:
+        with pytest.raises(ValueError):
+            check_format({"format": bad})
