@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
+import { forgetSettings } from "@/lib/settings";
 import type { SuggestInput, SuggestUpdate } from "@/lib/suggest/client";
 import type { Reply } from "@/lib/types";
 import { DEFAULT_VOICE } from "@/lib/voice/choices";
@@ -45,6 +46,8 @@ const h = vi.hoisted(() => {
     for (const cb of listeners[event]) cb(v);
   };
   const requests: { input: SuggestInput; onUpdate: (u: SuggestUpdate) => void }[] = [];
+  /** What each SuggestClient was built with. */
+  const clientDeps: { simpleLanguage?: () => boolean }[] = [];
   const hearingListeners: Record<string, Set<Listener>> = {
     status: new Set(),
     progress: new Set(),
@@ -79,7 +82,7 @@ const h = vi.hoisted(() => {
     learnBodies.push(body);
     return { ok: true as const, proposals: learnAnswer(body) };
   };
-  return { voice, setCurrentVoice, emit, requests, hearing, hear, learnBodies, setLearnAnswer, postLearn };
+  return { voice, setCurrentVoice, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
 const flags = vi.hoisted(() => ({ assistant: true }));
@@ -115,6 +118,9 @@ vi.mock("@/lib/suggest/client", async (importOriginal) => {
     // update for a request issued before the cancel is dropped when it
     // finally answers instead of applying to whatever is on screen now.
     private generation = 0;
+    constructor(deps: { simpleLanguage?: () => boolean }) {
+      h.clientDeps.push(deps);
+    }
     cancel() {
       this.generation++;
     }
@@ -186,10 +192,34 @@ function hidePage() {
   Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
 }
 
+/**
+ * What the browser has saved. The privacy question is already answered unless a test says otherwise,
+ * so flows that press Listen don't meet the sheet.
+ */
+function saved(values: Record<string, string> = {}) {
+  localStorage.clear();
+  localStorage.setItem("onbeat:privacy-asked", "yes");
+  for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
+  forgetSettings();
+}
+
+/** What the browser has saved when the privacy question has not been answered yet. */
+function asking(values: Record<string, string> = {}) {
+  saved(values);
+  localStorage.removeItem("onbeat:privacy-asked");
+  forgetSettings();
+}
+
+/** Suggested notes are off until chosen: this is someone who has chosen them. */
+const OPTED_INTO_NOTES = { "onbeat:learning": "on", "onbeat:learning-told": "yes" };
+
 const liveRegion = () => document.querySelector<HTMLElement>('[aria-live="polite"]')!;
 
 beforeEach(() => {
+  saved();
   h.requests.length = 0;
+  h.clientDeps.length = 0;
+  h.hearing.status = "off";
   h.voice.stop = vi.fn();
   h.setCurrentVoice.mockClear();
   h.hearing.start = vi.fn(async () => {});
@@ -461,6 +491,7 @@ describe("ConversationScreen new conversation", () => {
   });
 
   it("sends the finished conversation's lines for suggested notes", async () => {
+    saved(OPTED_INTO_NOTES);
     await setUpPriya();
     await partnerSays("Your new carer Ana starts on Monday.");
     await userEvent.type(screen.getByLabelText("Type a reply"), "Great, thanks for telling me{Enter}");
@@ -662,6 +693,8 @@ describe("ConversationScreen voice", () => {
 });
 
 describe("ConversationScreen learning", () => {
+  beforeEach(() => saved(OPTED_INTO_NOTES));
+
   it("learns from the partner and the user, and a kept suggestion becomes a note", async () => {
     h.setLearnAnswer((body) => [{ action: "add", kind: "person", name: "Ana", text: "Ana is my new carer. She starts on Monday.", lineIds: [body.lines[0].id] }]);
     await setUpPriya();
@@ -828,6 +861,7 @@ describe("ConversationScreen cloud caption corrections", () => {
   });
 
   it("learns from the corrected line", async () => {
+    saved(OPTED_INTO_NOTES);
     await setUpPriya();
     piece("Your fizzy oh moved", 1_000, 2_000);
     act(() => h.hear("turnRevised", { from: "Your fizzy oh moved", to: "Your physio moved." }));
@@ -893,6 +927,7 @@ describe("ConversationScreen pauses in one line", () => {
   });
 
   it("learns from the whole line once", async () => {
+    saved(OPTED_INTO_NOTES);
     await setUpPriya();
     piece("Your physio", 1_000, 2_000);
     piece("moved to Thursdays.", 3_000, 4_000);
@@ -903,5 +938,357 @@ describe("ConversationScreen pauses in one line", () => {
       ["partner", "Your physio moved to Thursdays."],
       ["user", "OK, thanks"],
     ]);
+  });
+});
+
+describe("ConversationScreen floor bar", () => {
+  const bar = () => within(screen.getByRole("group", { name: "Say right away" }));
+  /** The newest finished line; the other person's live caption may be below it. */
+  const lastLine = () =>
+    within(screen.getByRole("region", { name: "Conversation" }))
+      .getAllByRole("listitem")
+      .filter((li) => !li.textContent?.includes("(still talking)"))
+      .at(-1)!;
+  const POLITE = ["Please wait, I'm typing.", "Mm-hmm.", "Ha!", "Wait, I have more.", "Going back to what you said."];
+  const CASUAL = ["Hold on, typing.", "Mm-hmm.", "Ha!", "Wait, more coming.", "Back to that."];
+
+  /** Taps each line of the set in turn: each is spoken at once and becomes the user's latest line. */
+  async function tapAll(lines: string[]) {
+    const speak = vi.spyOn(h.voice, "speak");
+    for (const line of lines) {
+      await userEvent.click(bar().getByRole("button", { name: line }));
+      expect(speak).toHaveBeenLastCalledWith(line);
+      expect(lastLine()).toHaveTextContent(line);
+      act(() => h.emit("end", line));
+    }
+    expect(speak).toHaveBeenCalledTimes(lines.length);
+    speak.mockRestore();
+  }
+
+  it("floor bar speaks the polite set by default and the casual set when chosen, and adds the line to the thread", async () => {
+    await startWithMaya();
+    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(POLITE);
+    await tapAll(POLITE);
+
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Casual" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(CASUAL);
+    await tapAll(CASUAL);
+  });
+
+  it("uses the casual set from the start when that was chosen before", async () => {
+    saved({ "onbeat:floor-tone": "casual" });
+    await startWithMaya();
+    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(CASUAL);
+  });
+
+  it("is separate from the reactions the model picks, and is not saved as a phrase or learned from", async () => {
+    saved(OPTED_INTO_NOTES);
+    const addPhrase = vi.spyOn(MemoryStore.prototype, "addPhrase");
+    await startWithMaya();
+    await partnerSays("What size?");
+    answerWithReaction("Thanks!");
+    expect(screen.getByRole("group", { name: "Quick reactions" })).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Quick reactions" })).queryByRole("button", { name: "Ha!" })).toBeNull();
+    await userEvent.click(bar().getByRole("button", { name: "Wait, I have more." }));
+    expect(addPhrase).not.toHaveBeenCalled();
+    addPhrase.mockRestore();
+  });
+
+  it("stays on screen while the other person is talking and while the user types", async () => {
+    await startWithMaya();
+    act(() => h.hear("partial", "What size would"));
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Lar");
+    expect(bar().getAllByRole("button")).toHaveLength(5);
+  });
+
+  it("auto-hold speaks once per partner turn only when enabled", async () => {
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    const box = screen.getByLabelText("Type a reply");
+    act(() => h.hear("speechStart", 1_000));
+    act(() => h.hear("partial", "What size would"));
+    await userEvent.type(box, "Lar");
+    expect(speak).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Auto-hold when I start typing" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    await userEvent.type(box, "ge");
+    expect(speak.mock.calls).toEqual([["Please wait, I'm typing."]]);
+    expect(lastLine()).toHaveTextContent("Please wait, I'm typing.");
+    await userEvent.type(box, ", please");
+    expect(speak).toHaveBeenCalledTimes(1);
+
+    // The next time they talk, typing holds again.
+    act(() => h.emit("end", "Please wait, I'm typing."));
+    act(() => h.hear("turnEnd", { text: "What size would you like?", endedAt: 2_000 }));
+    act(() => h.hear("speechStart", 5_000));
+    act(() => h.hear("partial", "Anything else"));
+    await userEvent.type(box, "!");
+    expect(speak).toHaveBeenCalledTimes(2);
+    speak.mockRestore();
+  });
+
+  it("auto-hold uses the casual wording when that is the tone", async () => {
+    saved({ "onbeat:auto-hold": "on", "onbeat:floor-tone": "casual" });
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    act(() => h.hear("partial", "What size would"));
+    await userEvent.type(screen.getByLabelText("Type a reply"), "L");
+    expect(speak.mock.calls).toEqual([["Hold on, typing."]]);
+    speak.mockRestore();
+  });
+});
+
+describe("ConversationScreen caption size", () => {
+  const scale = () => screen.getByRole("region", { name: "Conversation" }).style.getPropertyValue("--caption-scale");
+  const choose = async (name: string) => {
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("radio", { name }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+  };
+
+  it("caption size applies the scale", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    expect(scale()).toBe("1");
+    await choose("Large");
+    expect(scale()).toBe("1.25");
+    await choose("Extra large");
+    expect(scale()).toBe("1.5");
+    await choose("Small");
+    expect(scale()).toBe("0.875");
+    await choose("Medium");
+    expect(scale()).toBe("1");
+  });
+
+  it("starts at the size that was chosen before", async () => {
+    saved({ "onbeat:caption-size": "xl" });
+    await startWithMaya();
+    expect(scale()).toBe("1.5");
+  });
+});
+
+describe("ConversationScreen simple mode", () => {
+  const simple = () => h.clientDeps.at(-1)!.simpleLanguage!();
+
+  it("passes the Fewer, simpler replies setting to the reply client, read each time it asks", async () => {
+    await startWithMaya();
+    expect(simple()).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
+    expect(simple()).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
+    expect(simple()).toBe(false);
+  });
+
+  it("starts in simple mode when that was chosen before", async () => {
+    saved({ "onbeat:simple-language": "on" });
+    await startWithMaya();
+    expect(simple()).toBe(true);
+  });
+});
+
+describe("ConversationScreen privacy sheet", () => {
+  const sheet = () => within(screen.getByRole("dialog", { name: "Before you listen" }));
+  const stored = () => ({
+    captions: localStorage.getItem("onbeat:cloud-captions"),
+    notes: localStorage.getItem("onbeat:learning"),
+    asked: localStorage.getItem("onbeat:privacy-asked"),
+  });
+
+  it("privacy sheet appears on first Listen, preselects stored values, changes nothing until confirmed", async () => {
+    asking({ "onbeat:cloud-captions": "on" });
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    // Nothing is heard until the choices are saved.
+    expect(h.hearing.start).not.toHaveBeenCalled();
+    expect(sheet().getByRole("checkbox", { name: "Clearer captions" })).toBeChecked();
+    expect(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" })).not.toBeChecked();
+
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Clearer captions" }));
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" }));
+    expect(stored()).toEqual({ captions: "on", notes: null, asked: null });
+    expect(h.hearing.start).not.toHaveBeenCalled();
+
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    expect(stored()).toEqual({ captions: "off", notes: "on", asked: "yes" });
+    expect(h.hearing.start).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByText("Before you listen")).toBeNull());
+  });
+
+  it("offers both choices off to someone who has never chosen", async () => {
+    asking();
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(sheet().getByRole("checkbox", { name: "Clearer captions" })).not.toBeChecked();
+    expect(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" })).not.toBeChecked();
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    expect(stored()).toEqual({ captions: "off", notes: "off", asked: "yes" });
+    expect(h.hearing.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks once: later presses of Listen go straight to listening", async () => {
+    asking();
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    await waitFor(() => expect(screen.queryByText("Before you listen")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(screen.queryByText("Before you listen")).toBeNull();
+    expect(h.hearing.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("closing the sheet changes nothing, does not listen, and asks again next time", async () => {
+    asking({ "onbeat:learning": "off" });
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Clearer captions" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Close privacy choices" }));
+    await waitFor(() => expect(screen.queryByText("Before you listen")).toBeNull());
+    expect(stored()).toEqual({ captions: null, notes: "off", asked: null });
+    expect(h.hearing.start).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(sheet().getByRole("checkbox", { name: "Clearer captions" })).not.toBeChecked();
+  });
+
+  it("choosing notes in the sheet lets them be learned", async () => {
+    asking();
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("checkbox", { name: "Suggest notes from my conversations" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    await partnerSays("Your new carer Ana starts on Monday.");
+    await partnerSays("She comes on weekday mornings.");
+    hidePage();
+    await waitFor(() => expect(h.learnBodies).toHaveLength(1));
+  });
+
+  it("learns nothing when notes were left off in the sheet", async () => {
+    asking();
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await userEvent.click(sheet().getByRole("button", { name: "Save and listen" }));
+    await partnerSays("Your new carer Ana starts on Monday.");
+    await partnerSays("She comes on weekday mornings.");
+    hidePage();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(h.learnBodies).toHaveLength(0);
+  });
+
+  it("does not ask when stopping", async () => {
+    asking();
+    await startWithMaya();
+    act(() => {
+      h.hearing.status = "listening";
+      h.hear("status", "listening");
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(h.hearing.stop).toHaveBeenCalled();
+    expect(screen.queryByText("Before you listen")).toBeNull();
+  });
+});
+
+describe("ConversationScreen captions indicator", () => {
+  const listening = () =>
+    act(() => {
+      h.hearing.status = "listening";
+      h.hear("status", "listening");
+    });
+
+  it("says Captions use Deepgram, and announces it, while listening with Clearer captions on", async () => {
+    saved({ "onbeat:cloud-captions": "on" });
+    await startWithMaya();
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    listening();
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Captions use Deepgram"), { timeout: 2000 });
+  });
+
+  it("does not say it with Clearer captions off", async () => {
+    await startWithMaya();
+    listening();
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+  });
+
+  it("follows the Clearer captions setting while listening", async () => {
+    await startWithMaya();
+    listening();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Clearer captions" }));
+    expect(screen.getByText("Captions use Deepgram")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Clearer captions" }));
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+  });
+});
+
+describe("ConversationScreen off the record", () => {
+  const toggle = () => screen.getByRole("button", { name: "Off the record" });
+
+  it("off the record blocks learning queueing", async () => {
+    saved(OPTED_INTO_NOTES);
+    await setUpPriya();
+    await partnerSays("Your old carer Ben has left.");
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    await partnerSays("Your new carer Ana starts on Monday.");
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Great, thanks for telling me{Enter}");
+    await partnerSays("She comes on weekday mornings.");
+    hidePage();
+    await new Promise((r) => setTimeout(r, 50));
+    // Neither what was said off the record nor what was waiting before it is sent.
+    expect(h.learnBodies).toHaveLength(0);
+
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    await partnerSays("Your physio moved to Thursdays.");
+    await partnerSays("Same time as before.");
+    hidePage();
+    await waitFor(() => expect(h.learnBodies).toHaveLength(1));
+    expect(h.learnBodies[0].lines.map((l) => l.text)).toEqual(["Your physio moved to Thursdays.", "Same time as before."]);
+  });
+
+  it("says so under the top bar while it is on, on a wide screen", async () => {
+    await startWithMaya();
+    // The announcement is a separate, screen-reader-only copy outside the top bar.
+    const topBar = () => within(screen.getByRole("banner"));
+    const line = "Off the record. No notes are suggested and captions stay on this device.";
+    expect(topBar().queryByText(line)).toBeNull();
+    await userEvent.click(toggle());
+    expect(topBar().getByText(line)).toBeVisible();
+    await userEvent.click(toggle());
+    expect(topBar().queryByText(line)).toBeNull();
+  });
+
+  it("is never saved: a new visit starts on the record", async () => {
+    await startWithMaya();
+    await userEvent.click(toggle());
+    expect(localStorage.length).toBe(1);
+    expect(localStorage.getItem("onbeat:privacy-asked")).toBe("yes");
+  });
+
+  it("turns Clearer captions off for the conversation without changing the setting", async () => {
+    saved({ "onbeat:cloud-captions": "on" });
+    await startWithMaya();
+    act(() => {
+      h.hearing.status = "listening";
+      h.hear("status", "listening");
+    });
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+    await userEvent.click(toggle());
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    expect(localStorage.getItem("onbeat:cloud-captions")).toBe("on");
+    await userEvent.click(toggle());
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+  });
+
+  it("says when it starts and ends", async () => {
+    await startWithMaya();
+    await userEvent.click(toggle());
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Off the record. No notes are suggested and captions stay on this device."), { timeout: 2000 });
+    await userEvent.click(toggle());
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Back on the record."), { timeout: 2000 });
   });
 });

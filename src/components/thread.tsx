@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowDown, Info, SpeakerHigh, Stop } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { CAPTION_SCALE, type CaptionSize } from "@/lib/settings";
 import type { Turn } from "@/lib/types";
 import { primaryButton, quietButton, secondaryButton } from "./ui";
 
@@ -23,9 +24,11 @@ interface Props {
   onStop?: () => void;
   /** Clears the screen for the next conversation; asked about first. */
   onNewConversation?: () => void;
+  /** Scales their captions and the text of your lines from their usual size (Settings). */
+  captionSize?: CaptionSize;
 }
 
-export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, onStop, onNewConversation }: Props) {
+export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, onStop, onNewConversation, captionSize = "m" }: Props) {
   const list = useRef<HTMLOListElement>(null);
   const [confirming, setConfirming] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
@@ -109,7 +112,12 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
   };
 
   return (
-    <section aria-labelledby="conversation-heading" className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-1.5">
+    <section
+      aria-labelledby="conversation-heading"
+      // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
+      style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
+      className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-1.5"
+    >
       {/* On phones only the heading is kept, for screen readers: New conversation is in the menu there. */}
       <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only">
         <h2 id="conversation-heading" className="text-label font-bold text-muted">
@@ -172,7 +180,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                 t.speaker === "partner" ? (
                   <li key={t.id} data-theirs className="max-w-[min(92%,calc(100%-3.75rem))] self-start border-l-4 border-partner pl-4">
                     <span className="block text-label font-bold text-partner">{partnerName}</span>
-                    <span className="block text-[1.625rem] leading-[2.0625rem] font-medium [overflow-wrap:anywhere] lg:text-caption">{t.text}</span>
+                    <span className="cap-theirs block font-medium [overflow-wrap:anywhere]">{t.text}</span>
                   </li>
                 ) : (
                   <li key={t.id} className="flex max-w-[80%] flex-col items-end gap-1 self-end lg:max-w-[72%]">
@@ -194,7 +202,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                           </button>
                         )}
                       </span>
-                      <span className="block text-body [overflow-wrap:anywhere]">{t.text}</span>
+                      <span className="cap-yours block [overflow-wrap:anywhere]">{t.text}</span>
                     </div>
                     {lineNotes[t.id] && (
                       <p className="flex items-center gap-1 text-label text-muted">
@@ -210,7 +218,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                   <span className="block text-label font-bold text-partner">
                     {partnerName} <span className="font-medium text-muted">(still talking)</span>
                   </span>
-                  <span className="block text-[1.625rem] leading-[2.0625rem] font-medium [overflow-wrap:anywhere] lg:text-caption">{partial}…</span>
+                  <span className="cap-theirs block font-medium [overflow-wrap:anywhere]">{partial}…</span>
                 </li>
               )}
             </ol>

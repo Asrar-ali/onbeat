@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { listen } from "./helpers";
 
 const wav = path.resolve("tests/fixtures/partner.wav");
 
@@ -18,7 +19,7 @@ test("hears the partner, captions them and times the replies", async ({ page }) 
   await page.goto("/?timer");
   await page.getByRole("button", { name: "Try a demo first" }).click();
   await page.getByRole("button", { name: /^Maya/ }).click();
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
   await expect(page.getByText("Listening. Their words appear in the conversation.")).toBeVisible({ timeout: 300_000 });
   await expect(page.getByRole("region", { name: "Conversation" })).toContainText(/size/i, { timeout: 60_000 });
   // The fixture loops, so the partner keeps asking; collect a few turns.
@@ -42,7 +43,7 @@ test("clearer captions replace each finished line with the cloud's text", async 
   await page.goto("/");
   await page.getByRole("button", { name: "Try a demo first" }).click();
   await page.getByRole("button", { name: /^Maya/ }).click();
-  await page.getByRole("button", { name: "Listen" }).click();
+  await listen(page);
   await expect(page.getByText("Listening. Their words appear in the conversation.")).toBeVisible({ timeout: 300_000 });
   await expect(page.getByRole("region", { name: "Conversation" })).toContainText("Cloud caption number one.", { timeout: 60_000 });
   const first = bodies[0];

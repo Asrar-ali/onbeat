@@ -10,7 +10,8 @@ test("a partner line produces checked replies that can be spoken", async ({ page
   await expect(page.locator("#replies").getByText("Replies ready")).toBeVisible();
   await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Hi Sam, my usual please." })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Mm-hmm" })).toBeVisible();
+  // Exactly: the floor bar has an "Mm-hmm." of its own.
+  await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeVisible();
 
   await page.locator("body").click();
   await page.keyboard.press("1");
@@ -206,7 +207,22 @@ test("the controls are reached with Tab in the order they appear", async ({ page
       }),
     );
   }
-  const expected = ["Place", "Talking with", "Listen", "Demo: Maya", "Settings", "New conversation", "Conversation lines", "Mm-hmm", "Large, please.", "They said", "Speak"];
+  const expected = [
+    "Place",
+    "Talking with",
+    "Off the record",
+    "Listen",
+    "Demo: Maya",
+    "Settings",
+    "New conversation",
+    "Conversation lines",
+    "Mm-hmm",
+    "Large, please.",
+    "Please wait, I'm typing.",
+    "Going back to what you said.",
+    "They said",
+    "Speak",
+  ];
   let at = 0;
   for (const name of names) if (at < expected.length && name.includes(expected[at])) at++;
   expect(at, `missing or out of order: ${expected[at]} in ${names.join(" | ")}`).toBe(expected.length);
@@ -228,8 +244,8 @@ for (const size of [
     await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
     await page.getByLabel("Type a reply").blur();
     await expectThreadAboveTray(page);
-    for (const name of ["Large, please.", "Hi Sam, my usual please.", "What sizes do you have?", "Mm-hmm", "Thank you"]) {
-      await expectTappable(page.getByRole("button", { name }));
+    for (const name of ["Large, please.", "Hi Sam, my usual please.", "What sizes do you have?", "Mm-hmm", "Thank you", "Please wait, I'm typing.", "Going back to what you said."]) {
+      await expectTappable(page.getByRole("button", { name, exact: name === "Mm-hmm" }));
     }
     await expectTappable(page.getByLabel("Type a reply"));
   });

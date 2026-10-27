@@ -119,12 +119,12 @@ describe("DocumentImport", () => {
 });
 
 describe("ProfileSetup", () => {
-  it("says on the last step that notes will be suggested", async () => {
+  it("says on the last step that suggested notes are optional", async () => {
     render(<ProfileSetup onDone={vi.fn()} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Priya{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("OnBeat will suggest notes from your conversations. You choose what to keep. You can turn this off in Settings.")).toBeInTheDocument();
+    expect(screen.getByText("OnBeat can suggest notes from your conversations, but only if you turn that on. You choose what to keep.")).toBeInTheDocument();
   });
 
   it("walks through the steps and builds the notes", async () => {

@@ -22,7 +22,25 @@ import { memoryKeyValue } from "@/lib/profiles/kv";
 import { buildNote, type DraftNote } from "@/lib/profiles/notes";
 import { ProfileRegistry, profileVoice } from "@/lib/profiles/registry";
 import { exportFileName, exportProfile, parseImport } from "@/lib/profiles/transfer";
-import { getServerSettings, getSettings, learningTold, markLearningTold, setCloudCaptions, setDigitKeys, setJoinLines, setLearning, setTheme, subscribeSettings } from "@/lib/settings";
+import {
+  cloudCaptionsActive,
+  confirmPrivacyChoices,
+  getServerSettings,
+  getSettings,
+  learningTold,
+  markLearningTold,
+  setAutoHold,
+  setCaptionSize,
+  setCloudCaptions,
+  setDigitKeys,
+  setFloorTone,
+  setJoinLines,
+  setLearning,
+  setOffTheRecord,
+  setSimpleLanguage,
+  setTheme,
+  subscribeSettings,
+} from "@/lib/settings";
 import { SuggestClient } from "@/lib/suggest/client";
 import type { Note } from "@/lib/types";
 import { getBrowserVoice, setCurrentVoice } from "@/lib/voice/browser";
@@ -31,9 +49,12 @@ import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
-import { ContextButton, ContextChips } from "./context-bar";
+import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
 import { DemoChip } from "./demo-chip";
+import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
+import { OFF_THE_RECORD_ON } from "./privacy-copy";
+import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { ListenControl } from "./listen-control";
 import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
 import { NotesEditor } from "./notes-editor";
@@ -76,7 +97,6 @@ type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voi
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
-const LEARNING_NOTICE = "New: OnBeat can suggest notes from your conversations for you to review. Turn it off in Settings.";
 const VOICE_BACKUP = "Said in the backup voice: yours wasn't ready in time.";
 const VOICE_FALLBACK = "Said in your device's voice: yours wasn't ready in time.";
 
@@ -211,7 +231,8 @@ function Screen() {
     };
   }, [hearing, gapTimer]);
 
-  const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en }) : null), [memory]);
+  // Read at each request, so turning "Fewer, simpler replies" on or off applies to the next one.
+  const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en, simpleLanguage: () => getSettings().simpleLanguage }) : null), [memory]);
 
   const activeProfileId = demo ? null : (registry?.active()?.id ?? null);
 
@@ -225,8 +246,9 @@ function Screen() {
     kv: registry?.keyValue ?? null,
     profileId: activeProfileId,
     memory,
-    // Nothing is queued until the user has been told notes are suggested.
-    enabled: settings.learning && learningTold(),
+    // Nothing is queued until the user has chosen notes, or while off the record. Going off the
+    // record also drops lines still waiting, so nothing from before it is sent while it lasts.
+    enabled: settings.learning && learningTold() && !settings.offTheRecord,
   });
   /** Who the user is talking with and where, for the lines learning keeps. */
   const lineContext = useCallback(
@@ -264,13 +286,24 @@ function Screen() {
     gapTimer.repliesShown(Date.now(), state.replies, state.repliesAskedAt);
   }, [state.replies, state.repliesAskedAt, gapTimer]);
 
+  /** The first-Listen sheet about what leaves the device is showing. */
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const toggleListening = () => {
     if (!hearing) return;
     if (hearingStatus === "listening" || hearingStatus === "loading") {
       hearing.stop();
       gapTimer.reset();
+    } else if (!settings.privacyChoicesAsked) {
+      // Nothing is heard until the choices are saved; Save and listen then starts it.
+      setPrivacyOpen(true);
     } else void hearing.start();
   };
+
+  // The listen control shows when captions are sent to Deepgram; this reads it out, once, as it begins.
+  const captionsGoToCloud = hearingStatus === "listening" && cloudCaptionsActive(settings);
+  useEffect(() => {
+    if (captionsGoToCloud) announce("Captions use Deepgram.");
+  }, [captionsGoToCloud, announce]);
 
   // Every new set of replies on screen is announced; queued updates collapse to the latest.
   useEffect(() => {
@@ -292,7 +325,7 @@ function Screen() {
       const t = text.trim();
       if (!t || !voice) return;
       void voice.speak(t);
-      // A quick reaction (e.g. "Thanks!") isn't a phrase the user composed;
+      // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
       if (opts?.isReaction) return;
       // A reply tapped as it is came from the notes, maybe with an invented detail, and a
@@ -307,6 +340,20 @@ function Screen() {
     [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
+  const sayFloorLine = (text: string) => speak(text, { isReaction: true });
+
+  // Typing while the other person is still talking holds the floor, once for each turn they take.
+  useAutoHold({
+    enabled: settings.autoHold,
+    partnerTalking: state.partnerPartial !== "",
+    typed: state.typed,
+    speaking: state.speaking !== null,
+    onHold: () => {
+      const line = holdLine(settings.floorTone);
+      sayFloorLine(line);
+      announce(`Said: ${line}`);
+    },
+  });
 
   const focusReplies = useCallback(() => {
     // The first reply, not a quick reaction or phrase above it.
@@ -358,13 +405,6 @@ function Screen() {
       else void learning.session?.reviseLine(line);
     }
   }, [state.turns, learning.session, lineContext]);
-
-  // Profiles made before learning existed are told once, the first time they open.
-  useEffect(() => {
-    if (!memory || demo || view !== "conversation" || !settings.learning || learningTold()) return;
-    markLearningTold();
-    dispatch({ type: "notice", text: LEARNING_NOTICE });
-  }, [memory, demo, view, settings.learning]);
 
   useReplyShortcuts({
     enabled: !conversationHidden && !settingsOpen,
@@ -459,8 +499,6 @@ function Screen() {
     }
     // Ask the browser not to clear OnBeat's storage when space runs low. It decides; nothing is shown.
     void navigator.storage?.persist?.().catch(() => {});
-    // The last setup step already said notes will be suggested.
-    markLearningTold();
     setDemo(null);
     bumpProfiles();
     showMemory(store);
@@ -532,8 +570,20 @@ function Screen() {
   };
 
   const toggleLearning = (on: boolean) => {
+    // Turning it on is the user's own choice, made beside the sentence that says what is sent.
+    if (on) markLearningTold();
     setLearning(on);
     if (!on && registry) void clearQueues(registry.keyValue, registry.list().map((p) => p.id));
+  };
+
+  /** Save and listen: both choices are kept together with the answer, then the microphone opens. */
+  const confirmPrivacy = (choices: PrivacyChoices) => {
+    if (choices.learning) markLearningTold();
+    else if (registry) void clearQueues(registry.keyValue, registry.list().map((p) => p.id));
+    confirmPrivacyChoices(choices);
+    setPrivacyOpen(false);
+    announce("Choices saved");
+    void hearing?.start();
   };
 
   const exportActive = () => {
@@ -557,8 +607,6 @@ function Screen() {
       dispatch({ type: "notice", text: "That file isn't an OnBeat profile export, so nothing was imported." });
       return;
     }
-    const told = learningTold();
-    markLearningTold();
     let store: MemoryStore;
     let name: string;
     try {
@@ -574,7 +622,7 @@ function Screen() {
     setDemo(null);
     bumpProfiles();
     showMemory(store);
-    dispatch({ type: "notice", text: told || !settings.learning ? `Imported ${name}.` : `Imported ${name}. ${LEARNING_NOTICE}` });
+    dispatch({ type: "notice", text: `Imported ${name}.` });
   };
 
   const deleteActive = async () => {
@@ -631,8 +679,15 @@ function Screen() {
     placeId: state.placeId,
     partnerId: state.partnerId,
     onChange: (placeId?: string, partnerId?: string) => dispatch({ type: "setContext", placeId, partnerId }),
+    offTheRecord: settings.offTheRecord,
+    onOffTheRecord: (on: boolean) => {
+      setOffTheRecord(on);
+      announce(on ? OFF_THE_RECORD_ON : "Back on the record.");
+    },
   };
-  const listen = <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} onToggle={toggleListening} />;
+  const listen = (
+    <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
+  );
   const openTheySaid = () => setTheySaidOpen(true);
 
   return (
@@ -681,6 +736,8 @@ function Screen() {
             <div className="typing-hide px-4 pb-3">
               <ContextButton {...contextProps} />
             </div>
+          ) : inConversation && settings.offTheRecord ? (
+            <OffTheRecordStrip />
           ) : undefined
         }
       />
@@ -810,6 +867,7 @@ function Screen() {
             lineNotes={state.lineNotes}
             onStop={stop}
             onNewConversation={wide ? newConversation : undefined}
+            captionSize={settings.captionSize}
           />
           <Tray>
             <ReplyList
@@ -824,6 +882,7 @@ function Screen() {
               aside={<ReactionBar reactions={state.reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
               below={<PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />}
             />
+            <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
             {theySaidOpen && (
               <TheySaidForm onSubmit={(text) => dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now() })} onClose={closeTheySaid} />
             )}
@@ -843,6 +902,13 @@ function Screen() {
           </Tray>
         </div>
       </main>
+      <PrivacySheet
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        onConfirm={confirmPrivacy}
+        cloudCaptions={settings.cloudCaptions}
+        learning={settings.learning}
+      />
       <SettingsDrawer
         open={settingsOpen}
         onClose={closeSettings}
@@ -851,6 +917,10 @@ function Screen() {
         cloudCaptions={settings.cloudCaptions}
         learning={settings.learning}
         joinLines={settings.joinLines}
+        floorTone={settings.floorTone}
+        autoHold={settings.autoHold}
+        captionSize={settings.captionSize}
+        simpleLanguage={settings.simpleLanguage}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceBasic={voiceMode === "basic"}
         onVoice={
@@ -866,6 +936,10 @@ function Screen() {
         onCloudCaptions={setCloudCaptions}
         onLearning={toggleLearning}
         onJoinLines={setJoinLines}
+        onFloorTone={setFloorTone}
+        onAutoHold={setAutoHold}
+        onCaptionSize={setCaptionSize}
+        onSimpleLanguage={setSimpleLanguage}
       />
     </div>
   );

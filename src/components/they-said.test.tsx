@@ -86,6 +86,14 @@ describe("They said", () => {
     expect(fireEvent.mouseDown(screen.getByRole("button", { name: "They said" }))).toBe(false);
   });
 
+  it("hides its label on short screens the way the type box's label is hidden, so opening it moves nothing", async () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "They said" }));
+    // Still its accessible name; globals.css only stops showing it on short screens.
+    expect(screen.getByText("What they said")).toHaveClass("typing-quiet");
+    expect(screen.getByLabelText("What they said")).toBeInTheDocument();
+  });
+
   it("gives the box an outline that meets 3:1, not the faint edge", async () => {
     render(<Harness onSubmit={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "They said" }));

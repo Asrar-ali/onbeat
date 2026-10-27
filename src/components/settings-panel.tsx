@@ -1,13 +1,28 @@
 "use client";
 
-import type { ThemeChoice } from "@/lib/settings";
+import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import { holdLine } from "./floor-bar";
+import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { secondaryButton } from "./ui";
+import { WhatLeavesDevice } from "./what-leaves-device";
 
 const THEME_LABELS: Record<ThemeChoice, string> = {
   system: "Match this device",
   light: "Light",
   dark: "Dark",
   contrast: "High contrast",
+};
+
+const SIZE_LABELS: Record<CaptionSize, string> = {
+  s: "Small",
+  m: "Medium",
+  l: "Large",
+  xl: "Extra large",
+};
+
+const TONE_LABELS: Record<FloorTone, string> = {
+  polite: "Polite",
+  casual: "Casual",
 };
 
 const SHORTCUTS: [string, string][] = [
@@ -24,6 +39,10 @@ interface Props {
   cloudCaptions: boolean;
   learning: boolean;
   joinLines: boolean;
+  floorTone: FloorTone;
+  autoHold: boolean;
+  captionSize: CaptionSize;
+  simpleLanguage: boolean;
   voiceLabel?: string;
   voiceBasic?: boolean;
   onVoice?: () => void;
@@ -32,6 +51,10 @@ interface Props {
   onCloudCaptions: (on: boolean) => void;
   onLearning: (on: boolean) => void;
   onJoinLines: (on: boolean) => void;
+  onFloorTone: (tone: FloorTone) => void;
+  onAutoHold: (on: boolean) => void;
+  onCaptionSize: (size: CaptionSize) => void;
+  onSimpleLanguage: (on: boolean) => void;
 }
 
 export function SettingsPanel({
@@ -40,6 +63,10 @@ export function SettingsPanel({
   cloudCaptions,
   learning,
   joinLines,
+  floorTone,
+  autoHold,
+  captionSize,
+  simpleLanguage,
   voiceLabel,
   voiceBasic,
   onVoice,
@@ -48,6 +75,10 @@ export function SettingsPanel({
   onCloudCaptions,
   onLearning,
   onJoinLines,
+  onFloorTone,
+  onAutoHold,
+  onCaptionSize,
+  onSimpleLanguage,
 }: Props) {
   return (
     <div className="flex flex-col gap-6">
@@ -69,6 +100,25 @@ export function SettingsPanel({
             {THEME_LABELS[t]}
           </label>
         ))}
+      </fieldset>
+      <fieldset className="flex flex-col gap-1" aria-describedby="caption-size-hint">
+        <legend className="mb-1 text-label font-bold">Caption size</legend>
+        {CAPTION_SIZES.map((size) => (
+          <label key={size} className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+            <input
+              type="radio"
+              name="caption-size"
+              value={size}
+              checked={captionSize === size}
+              onChange={() => onCaptionSize(size)}
+              className="size-6 shrink-0 accent-ink"
+            />
+            {SIZE_LABELS[size]}
+          </label>
+        ))}
+        <p id="caption-size-hint" className="text-label text-muted">
+          Changes the other person&apos;s captions and the lines in the conversation.
+        </p>
       </fieldset>
       {onVoice && (
         <div className="flex flex-col gap-1">
@@ -97,6 +147,58 @@ export function SettingsPanel({
           </p>
         </div>
       )}
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-label font-bold">Tone of the quick lines</legend>
+        {FLOOR_TONES.map((tone) => (
+          <div key={tone} className="flex flex-col">
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+              <input
+                type="radio"
+                name="floor-tone"
+                value={tone}
+                checked={floorTone === tone}
+                onChange={() => onFloorTone(tone)}
+                aria-describedby={`floor-tone-${tone}`}
+                className="size-6 shrink-0 accent-ink"
+              />
+              {TONE_LABELS[tone]}
+            </label>
+            <p id={`floor-tone-${tone}`} className="pl-9 text-label text-muted">
+              {holdLine(tone)}
+            </p>
+          </div>
+        ))}
+      </fieldset>
+      <div className="flex flex-col gap-1">
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+          <input
+            type="checkbox"
+            checked={autoHold}
+            onChange={(e) => onAutoHold(e.target.checked)}
+            aria-describedby="auto-hold-hint"
+            className="size-6 shrink-0 accent-ink"
+          />
+          Auto-hold when I start typing
+        </label>
+        <p id="auto-hold-hint" className="text-label text-muted">
+          If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+          <input
+            type="checkbox"
+            checked={simpleLanguage}
+            onChange={(e) => onSimpleLanguage(e.target.checked)}
+            aria-describedby="simple-language-hint"
+            className="size-6 shrink-0 accent-ink"
+          />
+          Fewer, simpler replies
+        </label>
+        <p id="simple-language-hint" className="text-label text-muted">
+          Replies are kept to fewer words, so there is less to read.
+        </p>
+      </div>
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
@@ -125,10 +227,7 @@ export function SettingsPanel({
           Clearer captions
         </label>
         <p id="cloud-captions-hint" className="text-label text-muted">
-          When the other person finishes speaking, their words are sent to
-          Deepgram, through Cloudflare, and the caption from this device is
-          corrected with its more accurate one. OnBeat doesn&apos;t keep the
-          audio. If the service is busy, the caption from this device stays.
+          {CLOUD_CAPTIONS_HINT}
         </p>
       </div>
       <div className="flex flex-col gap-1">
@@ -159,11 +258,10 @@ export function SettingsPanel({
           Suggest notes from my conversations
         </label>
         <p id="learning-hint" className="text-label text-muted">
-          After a pause, OnBeat sends recent lines from your conversations, and
-          the notes they relate to, to its AI service to spot new facts. Nothing
-          is saved until you choose Keep.
+          {LEARNING_HINT}
         </p>
       </div>
+      <WhatLeavesDevice />
       <div className="flex flex-col gap-2">
         <h2 className="text-label font-bold">Keyboard shortcuts</h2>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-label">

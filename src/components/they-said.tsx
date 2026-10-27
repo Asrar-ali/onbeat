@@ -44,7 +44,8 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
         onClose();
       }}
     >
-      <label htmlFor="partner-input" className="text-label font-bold text-partner">
+      {/* typing-quiet: on short screens this label and the type box's are not shown (globals.css), so swapping them moves nothing. */}
+      <label htmlFor="partner-input" className="typing-quiet text-label font-bold text-partner">
         What they said
       </label>
       <div className="flex flex-wrap gap-3">

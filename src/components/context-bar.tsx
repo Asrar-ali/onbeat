@@ -1,8 +1,9 @@
 "use client";
 
-import { MapPin, User } from "@phosphor-icons/react";
+import { EyeSlash, MapPin, User } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { Note } from "@/lib/types";
+import { OFF_THE_RECORD_HINT, OFF_THE_RECORD_ON } from "./privacy-copy";
 import { Sheet } from "./sheet";
 import { primaryButton } from "./ui";
 
@@ -12,6 +13,9 @@ interface Props {
   placeId?: string;
   partnerId?: string;
   onChange: (placeId?: string, partnerId?: string) => void;
+  /** For this page only: nothing is queued for suggested notes and Clearer captions are off. */
+  offTheRecord: boolean;
+  onOffTheRecord: (on: boolean) => void;
 }
 
 const nameOf = (n: Note) => n.entities[0] ?? n.text;
@@ -44,7 +48,7 @@ function PersonSelect({ people, placeId, partnerId, onChange, className }: Props
   );
 }
 
-/** Wide screens: the place and the person as two chips in the top bar. */
+/** Wide screens: the place and the person as two chips in the top bar, then the Off the record switch (an icon). */
 export function ContextChips(props: Props) {
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -58,7 +62,34 @@ export function ContextChips(props: Props) {
         <User aria-hidden="true" size={20} className="pointer-events-none absolute left-3.5 text-muted" />
         <PersonSelect {...props} className={chip} />
       </label>
+      {/* An icon, so the top bar stays one row; while it is on, OffTheRecordStrip says so in words. */}
+      <button
+        type="button"
+        aria-pressed={props.offTheRecord}
+        aria-label="Off the record"
+        title="Off the record"
+        aria-describedby="off-the-record-hint"
+        onClick={() => props.onOffTheRecord(!props.offTheRecord)}
+        className={`grid size-12 shrink-0 place-items-center rounded-full border-2 shadow-lift transition-[border-color] duration-150 ${
+          props.offTheRecord ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink hover:border-ink"
+        }`}
+      >
+        <EyeSlash aria-hidden="true" size={22} weight={props.offTheRecord ? "fill" : "regular"} />
+      </button>
+      <span id="off-the-record-hint" className="sr-only">
+        {OFF_THE_RECORD_HINT}
+      </span>
     </div>
+  );
+}
+
+/** Under the top bar on wide screens while the conversation is off the record. Phones show the same line under their chip. */
+export function OffTheRecordStrip() {
+  return (
+    <p className="mx-auto flex w-full max-w-[90rem] items-center gap-2 px-4 pb-3 text-label font-bold lg:px-8">
+      <EyeSlash aria-hidden="true" size={20} weight="fill" className="shrink-0" />
+      {OFF_THE_RECORD_ON}
+    </p>
   );
 }
 
@@ -73,7 +104,7 @@ export function ContextButton(props: Props) {
     <>
       <button
         type="button"
-        aria-label={`Where and who: ${placeName}, ${personName}`}
+        aria-label={`Where and who: ${placeName}, ${personName}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
         className="flex min-h-12 w-full items-center gap-2 rounded-control border-2 border-edge bg-raised px-4 text-left text-body font-semibold shadow-lift"
       >
@@ -85,6 +116,12 @@ export function ContextButton(props: Props) {
         <User aria-hidden="true" size={20} className="shrink-0 text-muted" />
         <span className="truncate">{personName}</span>
       </button>
+      {props.offTheRecord && (
+        <p className="mt-2 flex items-center gap-2 text-label font-bold">
+          <EyeSlash aria-hidden="true" size={20} weight="fill" className="shrink-0" />
+          {OFF_THE_RECORD_ON}
+        </p>
+      )}
       <Sheet open={open} onClose={() => setOpen(false)} title="Where and who" closeLabel="Close where and who">
         <label className="flex flex-col gap-1 text-label text-muted">
           Place
@@ -94,6 +131,21 @@ export function ContextButton(props: Props) {
           Talking with
           <PersonSelect {...props} className={field} />
         </label>
+        <div className="flex flex-col gap-1">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+            <input
+              type="checkbox"
+              checked={props.offTheRecord}
+              onChange={(e) => props.onOffTheRecord(e.target.checked)}
+              aria-describedby="off-the-record-sheet-hint"
+              className="size-6 shrink-0 accent-ink"
+            />
+            Off the record
+          </label>
+          <p id="off-the-record-sheet-hint" className="text-label text-muted">
+            {OFF_THE_RECORD_HINT}
+          </p>
+        </div>
         <button type="button" onClick={() => setOpen(false)} className={primaryButton}>
           Done
         </button>

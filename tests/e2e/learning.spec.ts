@@ -10,8 +10,15 @@ async function setUp(page: Page) {
   await page.getByLabel("About you", { exact: true }).fill("I type to talk.");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("OnBeat will suggest notes from your conversations.")).toBeVisible();
+  await expect(page.getByText("OnBeat can suggest notes from your conversations, but only if you turn that on.")).toBeVisible();
   await page.getByRole("button", { name: "Finish" }).click();
+}
+
+/** Suggested notes are off until chosen: this chooses them in Settings. */
+async function turnOnSuggestedNotes(page: Page) {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Suggest notes from my conversations" }).check();
+  await page.getByRole("button", { name: "Close settings" }).click();
 }
 
 async function say(page: Page, text: string) {
@@ -42,6 +49,7 @@ test("a suggested note is reviewed, kept, and used by the next reply", async ({ 
   });
   await page.goto("/");
   await setUp(page);
+  await turnOnSuggestedNotes(page);
   await say(page, "Your new carer Ana comes on weekday mornings.");
   await say(page, "She starts on Monday.");
   await hidePage(page);
@@ -62,17 +70,20 @@ test("a suggested note is reviewed, kept, and used by the next reply", async ({ 
   expect(suggestBodies.find((b) => b.includes("Is Ana coming tomorrow?"))).toContain("Ana is my new carer.");
 });
 
-test("an existing profile is told about suggested notes once", async ({ page }) => {
+test("nothing is sent for suggested notes until they are turned on", async ({ page }) => {
   await prepare(page);
+  const learnRequests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/learn")) learnRequests.push(r.url());
+  });
   await page.goto("/");
   await setUp(page);
-  // Setup saves the flag as it finishes; wait for that before taking it away.
-  await expect(page.getByRole("heading", { name: "Replies" })).toBeVisible();
-  await page.evaluate(() => localStorage.removeItem("onbeat:learning-told"));
-  await page.reload();
-  const notice = page.getByRole("main").getByText("New: OnBeat can suggest notes from your conversations for you to review. Turn it off in Settings.");
-  await expect(notice).toBeVisible();
-  await page.reload();
+  await say(page, "Your new carer Ana comes on weekday mornings.");
+  await say(page, "She starts on Monday.");
+  await hidePage(page);
   await expect(page.getByRole("button", { name: "Priya", exact: true })).toBeVisible();
-  await expect(notice).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(learnRequests).toEqual([]);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Suggest notes from my conversations" })).not.toBeChecked();
 });

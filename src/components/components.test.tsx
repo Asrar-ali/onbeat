@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Composer } from "./composer";
 import { CueLight } from "./cue-light";
@@ -194,6 +194,19 @@ describe("ListenControl", () => {
     expect(screen.getByText(/Microphone is off/).closest("p")).not.toHaveClass("sr-only");
   });
 
+  it("says in words that captions use Deepgram while listening with Clearer captions on", () => {
+    const { rerender } = render(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions onToggle={() => {}} />);
+    expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+    // The button keeps its name.
+    expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
+    rerender(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions={false} onToggle={() => {}} />);
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    rerender(<ListenControl hearing={null} status="off" progress={0} cloudCaptions onToggle={() => {}} />);
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+    rerender(<ListenControl hearing={null} status="loading" progress={50} cloudCaptions onToggle={() => {}} />);
+    expect(screen.queryByText("Captions use Deepgram")).toBeNull();
+  });
+
   it("shows the download progress on the button without changing its name", () => {
     render(<ListenControl hearing={null} status="loading" progress={42} onToggle={() => {}} />);
     const button = screen.getByRole("button", { name: "Listen" });
@@ -209,11 +222,34 @@ describe("ResponseGap", () => {
   });
 });
 
+/** Every prop the panel takes, with nothing changing; a test overrides what it is about. */
+const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): ComponentProps<typeof SettingsPanel> => ({
+  theme: "system",
+  digitKeys: true,
+  cloudCaptions: false,
+  learning: true,
+  joinLines: true,
+  floorTone: "polite",
+  autoHold: false,
+  captionSize: "m",
+  simpleLanguage: false,
+  onTheme: () => {},
+  onDigitKeys: () => {},
+  onCloudCaptions: () => {},
+  onLearning: () => {},
+  onJoinLines: () => {},
+  onFloorTone: () => {},
+  onAutoHold: () => {},
+  onCaptionSize: () => {},
+  onSimpleLanguage: () => {},
+  ...over,
+});
+
 describe("SettingsPanel", () => {
   it("chooses a theme and turns the number keys off", async () => {
     const onTheme = vi.fn();
     const onDigitKeys = vi.fn();
-    render(<SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onLearning={() => {}} onTheme={onTheme} onDigitKeys={onDigitKeys} onCloudCaptions={() => {}} />);
+    render(<SettingsPanel {...panelProps({ onTheme, onDigitKeys })} />);
     expect(screen.getByRole("radio", { name: "Match this device" })).toBeChecked();
     await userEvent.click(screen.getByRole("radio", { name: "High contrast" }));
     expect(onTheme).toHaveBeenCalledWith("contrast");
@@ -223,19 +259,17 @@ describe("SettingsPanel", () => {
 
   it("turns clearer captions on, saying where the audio goes", async () => {
     const onCloudCaptions = vi.fn();
-    render(<SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onLearning={() => {}} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={onCloudCaptions} />);
+    render(<SettingsPanel {...panelProps({ onCloudCaptions })} />);
     const box = screen.getByRole("checkbox", { name: "Clearer captions" });
     expect(box).not.toBeChecked();
-    expect(box).toHaveAccessibleDescription(/sent to Deepgram, through Cloudflare/);
+    expect(box).toHaveAccessibleDescription(/sent through OnBeat's server to Deepgram, on Cloudflare/);
     await userEvent.click(box);
     expect(onCloudCaptions).toHaveBeenCalledWith(true);
   });
 
   it("turns suggested notes off, saying what is sent", async () => {
     const onLearning = vi.fn();
-    render(
-      <SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={() => {}} onLearning={onLearning} />,
-    );
+    render(<SettingsPanel {...panelProps({ onLearning })} />);
     const box = screen.getByRole("checkbox", { name: "Suggest notes from my conversations" });
     expect(box).toBeChecked();
     expect(box).toHaveAccessibleDescription(/sends recent lines from your conversations, and the notes they relate to/);
@@ -245,9 +279,7 @@ describe("SettingsPanel", () => {
 
   it("turns off keeping the other person's pauses in one line, saying what it does", async () => {
     const onJoinLines = vi.fn();
-    render(
-      <SettingsPanel theme="system" digitKeys={true} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={onJoinLines} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={() => {}} onLearning={() => {}} />,
-    );
+    render(<SettingsPanel {...panelProps({ onJoinLines })} />);
     const box = screen.getByRole("checkbox", { name: "Keep the other person's pauses in one line" });
     expect(box).toBeChecked();
     expect(box).toHaveAccessibleDescription(/When they pause for a moment and carry on, their words stay in one line/);
@@ -256,8 +288,69 @@ describe("SettingsPanel", () => {
     expect(onJoinLines).toHaveBeenCalledWith(false);
   });
 
+  it("chooses the tone of the quick lines, showing the hold line of each", async () => {
+    const onFloorTone = vi.fn();
+    render(<SettingsPanel {...panelProps({ onFloorTone })} />);
+    const group = screen.getByRole("group", { name: "Tone of the quick lines" });
+    expect(within(group).getByRole("radio", { name: "Polite" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "Polite" })).toHaveAccessibleDescription("Please wait, I'm typing.");
+    expect(within(group).getByRole("radio", { name: "Casual" })).toHaveAccessibleDescription("Hold on, typing.");
+    await userEvent.click(within(group).getByRole("radio", { name: "Casual" }));
+    expect(onFloorTone).toHaveBeenCalledWith("casual");
+  });
+
+  it("turns auto-hold on, naming the line it says in the chosen tone", async () => {
+    const onAutoHold = vi.fn();
+    const { rerender } = render(<SettingsPanel {...panelProps({ onAutoHold })} />);
+    const box = screen.getByRole("checkbox", { name: "Auto-hold when I start typing" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/Please wait, I'm typing\./);
+    await userEvent.click(box);
+    expect(onAutoHold).toHaveBeenCalledWith(true);
+    rerender(<SettingsPanel {...panelProps({ onAutoHold, floorTone: "casual" })} />);
+    expect(screen.getByRole("checkbox", { name: "Auto-hold when I start typing" })).toHaveAccessibleDescription(/Hold on, typing\./);
+  });
+
+  it("chooses the size of the captions and the lines in the conversation", async () => {
+    const onCaptionSize = vi.fn();
+    render(<SettingsPanel {...panelProps({ onCaptionSize, captionSize: "l" })} />);
+    const group = screen.getByRole("group", { name: "Caption size" });
+    expect(within(group).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Small", "Medium", "Large", "Extra large"]);
+    expect(within(group).getByRole("radio", { name: "Large" })).toBeChecked();
+    expect(group).toHaveAccessibleDescription(/other person's captions/);
+    await userEvent.click(within(group).getByRole("radio", { name: "Extra large" }));
+    expect(onCaptionSize).toHaveBeenCalledWith("xl");
+  });
+
+  it("turns on fewer, simpler replies, saying what it does", async () => {
+    const onSimpleLanguage = vi.fn();
+    render(<SettingsPanel {...panelProps({ onSimpleLanguage })} />);
+    const box = screen.getByRole("checkbox", { name: "Fewer, simpler replies" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/fewer words/);
+    await userEvent.click(box);
+    expect(onSimpleLanguage).toHaveBeenCalledWith(true);
+  });
+
+  it("lists what leaves the device, feature by feature, next to the toggles", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    const section = within(screen.getByRole("region", { name: "What leaves this device" }));
+    const features = section.getAllByRole("term").map((t) => t.textContent);
+    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Everything else", "Analytics"]);
+    const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
+    expect(said("Replies")).toMatch(/what they said, what you have typed and the few of your notes that match are sent through OnBeat's server/);
+    expect(said("Your voice")).toMatch(/sent through OnBeat's server to the voice service/);
+    expect(said("Suggested notes")).toMatch(/Off until you turn it on.*Nothing is saved until you choose Keep\./);
+    expect(said("Analytics")).toBe("What you or the other person says is never sent to analytics.");
+    // After the toggles it describes, before the shortcuts.
+    const order = [screen.getByRole("checkbox", { name: "Suggest notes from my conversations" }), section.getByRole("heading", { name: "What leaves this device" }), screen.getByRole("heading", { name: "Keyboard shortcuts" })];
+    expect(order[0].compareDocumentPosition(order[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(order[1].compareDocumentPosition(order[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("lists the keyboard shortcuts", async () => {
-    render(<SettingsPanel theme="dark" digitKeys={false} cloudCaptions={false} learning={true} joinLines={true} onJoinLines={() => {}} onLearning={() => {}} onTheme={() => {}} onDigitKeys={() => {}} onCloudCaptions={() => {}} />);
+    render(<SettingsPanel {...panelProps({ theme: "dark", digitKeys: false })} />);
     expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Number keys speak replies/ })).not.toBeChecked();
     for (const key of ["1, 2, 3", "Alt+1, Alt+2", "Enter", "Up arrow", "Esc"]) expect(screen.getByText(key)).toBeInTheDocument();
@@ -273,16 +366,7 @@ describe("SettingsDrawer", () => {
         <SettingsDrawer
           open={open}
           onClose={() => setOpen(false)}
-          theme="system"
-          digitKeys
-          cloudCaptions={false}
-          learning
-          joinLines
-          onTheme={() => {}}
-          onDigitKeys={() => {}}
-          onCloudCaptions={() => {}}
-          onLearning={() => {}}
-          onJoinLines={() => {}}
+          {...panelProps()}
         />
       </>
     );
