@@ -51,7 +51,7 @@ import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
 import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
 import { DemoChip } from "./demo-chip";
-import { FLOOR_LINES, FloorBar, holdLine, useAutoHold } from "./floor-bar";
+import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
@@ -351,12 +351,6 @@ function Screen() {
       announce(`Said: ${line}`);
     },
   });
-
-  // The floor bar's lines are said at a tap, so their clips are made ahead of time.
-  useEffect(() => {
-    if (!voice || voiceMode !== "natural") return;
-    for (const line of FLOOR_LINES[settings.floorTone]) voice.prepare(line);
-  }, [voice, voiceMode, voiceKey, settings.floorTone]);
 
   const focusReplies = useCallback(() => {
     // The first reply, not a quick reaction or phrase above it.
