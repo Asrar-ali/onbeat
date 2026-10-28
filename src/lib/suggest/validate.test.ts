@@ -442,6 +442,28 @@ describe("health, identity and consent questions (guard.ts)", () => {
       }
     });
 
+    it("a birth date keeps its month and day in order, so February 3rd is not March 2nd", () => {
+      expect(withNote("What's your date of birth?", "March 2nd.", "I was born February 3rd")).toEqual(held);
+      expect(withNote("What's your date of birth?", "March 2nd, 1960.", "Born February 3rd, 1960")).toEqual(held);
+      expect(withNote("What's your date of birth?", "March 2nd.", "Born Feb 3")).toEqual(held);
+      expect(withNote("What's your date of birth?", "February 3rd.", "I was born March 2nd. Sam was born February 3rd.")).toEqual(held);
+      expect(kept("What's your date of birth?", "March 2nd.", "I was born March 2nd")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "DOB: 1960-03-02")).toBe(true);
+    });
+
+    it("a street value ends at its street type, and only a plain city and postal code may follow it", () => {
+      expect(withNote("What's your address?", "14 Elm Street.", "Home: 14 Elm Street Maya's place")).toEqual(held);
+      expect(withNote("What's your address?", "14 Elm Street.", "My address is 14 Elm Street and Maya's place")).toEqual(held);
+      expect(kept("What's your address?", "14 Elm Street.", "Home: 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "Home: 14 Elm Street, Toronto, ON M5V 2T6")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "I live at 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "Cedar Street.", "I live on Cedar Street")).toBe(true);
+    });
+
+    it("a birth date can follow 'born in'", () => {
+      expect(kept("What's your date of birth?", "March 2nd.", "Born in March 2nd, Ontario")).toBe(true);
+    });
+
     it("the number, date or street in the reply must be the one in the person's own clause", () => {
       const phone = (note: string, reply: string) => kept("What's your phone number?", reply, note);
       for (const note of ["My cell is 555-0102. Maya's cell is 555-0199.", "Phone: 555-0102\nMaya: 555-0199"]) {

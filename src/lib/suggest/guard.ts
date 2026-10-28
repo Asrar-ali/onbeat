@@ -110,9 +110,12 @@ const TOPICS: Record<string, RegExp> = {
 type Identity = "phone" | "address" | "birth";
 
 const PHONE_VALUE = /\+?[\d(][\d\s().-]{5,}\d/;
-const HOUSE_ADDRESS = /\d+[a-z]?[\s-]+\p{L}[\p{L}\d .'’-]*/u;
-const STREET_TYPE = /(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|way|crescent|cres|boulevard|blvd|place|pl|terrace|trail|circle)\b/;
-const STREET_ONLY = new RegExp(/\p{L}[\p{L} .'’-]*\s+/u.source + STREET_TYPE.source, "u");
+const STREET_WORDS = "street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|way|crescent|cres|boulevard|blvd|place|pl|terrace|trail|circle";
+const STREET_TYPE = new RegExp(`(?:${STREET_WORDS})\\b`);
+/** A word of a street's name is never a street type, so the street ends at the first one ("Elm Street Maya's place" stops at "Street"). */
+const STREET_NAME_WORD = `(?!(?:${STREET_WORDS})\\b)\\p{L}[\\p{L}\\d.'’-]*[\\s-]+`;
+const HOUSE_ADDRESS = new RegExp(`\\d+[a-z]?[\\s-]+(?:${STREET_NAME_WORD})*${STREET_TYPE.source}`, "u");
+const STREET_ONLY = new RegExp(`(?:${STREET_NAME_WORD})+${STREET_TYPE.source}`, "u");
 const MONTH = /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?/;
 const DATE_VALUE = new RegExp(
   "(?:" + MONTH.source + /\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s*\d{4})?/.source + "|" + /\d{1,2}(?:st|nd|rd|th)?\s+/.source + MONTH.source + /(?:,?\s*\d{4})?/.source +
@@ -138,8 +141,8 @@ const SHAPES: Record<Identity, RegExp[]> = {
   ],
   birth: [
     own(new RegExp(/(?:my )?(?:birthday|birth ?date|date of birth|dob)/.source + LABEL.source), DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
-    own(/(?:i was )?born (?:on )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
-    own(/i'?m \d+, born (?:on )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+    own(/(?:i was )?born (?:on |in )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+    own(/i'?m \d+, born (?:on |in )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
   ],
 };
 
@@ -197,7 +200,7 @@ function valuesIn(topic: Identity, text: string): string[] {
         year = nums[2] === undefined ? undefined : nums[2] < 100 ? (nums[2] > 30 ? 1900 : 2000) + nums[2] : nums[2];
       }
       if (pair.some((n) => !Number.isFinite(n))) continue;
-      out.push(`${pair.sort((a, b) => a - b).join("-")}|${year ?? ""}`);
+      out.push(`${pair.join("-")}|${year ?? ""}`);
     }
   } else {
     for (const m of text.matchAll(ADDRESS_ANY)) out.push(`${m[1] ?? ""}|${m[2].toLowerCase()}`);
