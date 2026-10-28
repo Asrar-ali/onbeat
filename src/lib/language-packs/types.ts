@@ -1,6 +1,11 @@
 export interface Reaction {
   id: string;
   text: string;
+  /**
+   * The chip answers a question with a yes, a no or an agreement ("Yes", "I agree", "Same here"). It is
+   * left out when the question is about health, identity or consent to care: nobody should consent by a tap.
+   */
+  answers?: boolean;
 }
 
 export interface VoiceOption {

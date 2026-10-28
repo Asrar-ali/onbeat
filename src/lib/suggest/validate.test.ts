@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ALLERGENS, BODY_PARTS, MEDICATIONS } from "./health-terms";
-import { guardReplies, guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
+import { en } from "@/lib/language-packs/en";
+import { guardReactions, guardReplies, guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
 import { claimSupported, extractClaims, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 const sources = (over: Partial<ValidationSources> = {}): ValidationSources => ({
@@ -345,6 +346,34 @@ describe("health, identity and consent questions (guard.ts)", () => {
   it("leaves the person's own phrases alone", () => {
     const phrase = { text: "No, I'm fine, thank you.", noteIds: [], source: "phrase" as const };
     expect(guardReplies([phrase], { partnerSaid: "Are you in any pain?", typed: "" })).toEqual([phrase]);
+  });
+});
+
+describe("reaction chips on a health, identity or consent question", () => {
+  const all = en.reactions;
+  const ids = (list: { id: string }[]) => list.map((r) => r.id);
+  const answering = ["yes", "no", "agree", "same", "exactly", "mm-hmm"];
+
+  it("drops the chips that answer yes, no, agree or same", () => {
+    for (const q of ["Do you agree to the procedure?", "Are you allergic to penicillin?", "Is your date of birth March 3rd?", "Please sign here."]) {
+      const kept = ids(guardReactions(all, q));
+      for (const id of answering) expect(kept, `${id} for "${q}"`).not.toContain(id);
+    }
+  });
+
+  it("keeps every other chip, so the person can still react", () => {
+    const kept = ids(guardReactions(all, "Do you agree to the procedure?"));
+    expect(kept).toEqual(expect.arrayContaining(["really", "oh-no", "not-sure", "go-on", "wait", "typing", "thanks", "sorry"]));
+    expect(kept).toHaveLength(all.length - answering.length);
+  });
+
+  it("changes nothing for an ordinary question or no line", () => {
+    for (const q of ["What size would you like?", "Do you want fries with that?", "Nice weather today.", ""]) expect(guardReactions(all, q)).toEqual(all);
+  });
+
+  it("judges by any of the lines it is given", () => {
+    expect(ids(guardReactions(all, ["Are you in", "Are you in pain?"]))).not.toContain("yes");
+    expect(ids(guardReactions(all, ["Are you in", "Are you in town?"]))).toContain("yes");
   });
 });
 

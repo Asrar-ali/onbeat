@@ -8,7 +8,7 @@ import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/respo
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
-import { OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
+import { currentLine, OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
 import { getBrowserHearing } from "@/lib/hearing/browser";
 import type { Hearing, HearingStatus } from "@/lib/hearing/engine";
 import { en } from "@/lib/language-packs/en";
@@ -46,6 +46,7 @@ import {
   subscribeSettings,
 } from "@/lib/settings";
 import { SuggestClient } from "@/lib/suggest/client";
+import { guardReactions } from "@/lib/suggest/guard";
 import type { Note } from "@/lib/types";
 import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } from "@/lib/voice/browser";
 import { describeVoice, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
@@ -292,6 +293,10 @@ function Screen() {
     afterSettings.current = null;
     next?.();
   };
+  // On a health, identity or consent question no chip says yes, no or agree: judged by the line as it reads now,
+  // so chips shown before the line grew into one go too.
+  const asking = currentLine(state);
+  const reactions = useMemo(() => guardReactions(state.reactions, asking), [state.reactions, asking]);
   const replyListRef = useRef<HTMLElement>(null);
   const releaseHeld = useCallback(() => dispatch({ type: "releaseHeld" }), []);
   const isHolding = useStableTargets(replyListRef, releaseHeld);
@@ -456,9 +461,9 @@ function Screen() {
     enabled: !conversationHidden && !settingsOpen,
     digitKeys: settings.digitKeys,
     replyCount: state.replies.length,
-    reactionCount: state.reactions.length,
+    reactionCount: reactions.length,
     onReply: (i) => speak(state.replies[i]?.text ?? ""),
-    onReaction: (i) => speak(state.reactions[i]?.text ?? "", { isReaction: true }),
+    onReaction: (i) => speak(reactions[i]?.text ?? "", { isReaction: true }),
     onEscape: () => {
       if (state.speaking) {
         stop();
@@ -928,7 +933,7 @@ function Screen() {
               onSpeak={speak}
               onStop={stop}
               onPrefetch={(text) => voice?.prepareReply(text)}
-              aside={<ReactionBar reactions={state.reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
+              aside={<ReactionBar reactions={reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
               below={<PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />}
             />
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />

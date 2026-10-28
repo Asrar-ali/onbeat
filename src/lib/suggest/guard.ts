@@ -1,5 +1,7 @@
 import { normalize, tokenize } from "@/lib/text";
 import type { Reply } from "@/lib/types";
+import { en } from "@/lib/language-packs/en";
+import type { LanguagePack } from "@/lib/language-packs/types";
 import { ALLERGENS, BODY_PARTS, healthTerm } from "./health-terms";
 
 /**
@@ -128,6 +130,18 @@ export function guardReply<R extends Guarded>(reply: R, ctx: GuardContext): R {
   if (reply.source === "phrase" || !isSensitiveQuestion(ctx.partnerSaid)) return reply;
   if (reply.noteIds.length > 0 || typedBacks(ctx.typed, reply.text) || saysNothingAboutThem(reply.text)) return reply;
   return { ...reply, text: HOLD_ON_REPLY, noteIds: [] };
+}
+
+/**
+ * The one-tap reactions to show. When the partner asks about the person's health, identity or consent
+ * to care (in any of `lines`, such as the line as it was and as it has grown), the ones that answer
+ * yes, no, agree or same are left out, so nobody agrees to something by a tap.
+ */
+export function guardReactions<R extends { id: string }>(reactions: R[], lines: string | string[], pack: LanguagePack = en): R[] {
+  const asked = (Array.isArray(lines) ? lines : [lines]).some((line) => line && isSensitiveQuestion(line));
+  if (!asked) return reactions;
+  const answering = new Set(pack.reactions.filter((r) => r.answers).map((r) => r.id));
+  return reactions.filter((r) => !answering.has(r.id));
 }
 
 /** guardReply for the replies shown together, keeping at most one HOLD_ON_REPLY. */

@@ -58,6 +58,17 @@ describe("SuggestClient", () => {
     expect(updates.at(-1)?.done).toBe(true);
   });
 
+  it("leaves out reactions that answer yes, no or agree when the question is about health, identity or consent", async () => {
+    const lines = ['{"reply": "One moment, let me type that.", "notes": []}', '{"reactions": ["yes", "ha", "agree", "not-sure"]}'];
+    const sensitive = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: vi.fn(async () => streamResponse(lines)) });
+    const updates: SuggestUpdate[] = [];
+    const final = await sensitive.request({ ...input, partnerSaid: "Do you agree to the procedure?" }, (u) => updates.push(u));
+    expect(final?.reactions.map((r) => r.id)).toEqual(["ha", "not-sure"]);
+    expect(updates.flatMap((u) => u.reactions.map((r) => r.id))).not.toContain("yes");
+    const ordinary = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: vi.fn(async () => streamResponse(lines)) });
+    expect((await ordinary.request(input, () => {}))?.reactions.map((r) => r.id)).toEqual(["yes", "ha"]);
+  });
+
   it("sends the context, notes and limits in the body", async () => {
     const fetchImpl = vi.fn(async () => streamResponse([]));
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, simpleLanguage: () => true });

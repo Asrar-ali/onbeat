@@ -24,7 +24,7 @@ type Run = (mode: SuggestInput["mode"], typed: string, partnerSaid: string, prio
 const browserOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
 /** The line the partner is on now: the words they are saying (with the line they carry on), or else their last line. */
-function currentLine(s: ConversationState): string {
+export function currentLine(s: ConversationState): string {
   const last = s.turns.findLast((t) => t.speaker === "partner")?.text ?? "";
   if (!s.partnerPartial) return last;
   return s.partialJoins ? `${last} ${s.partnerPartial}` : s.partnerPartial;

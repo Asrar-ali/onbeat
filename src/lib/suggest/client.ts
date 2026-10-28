@@ -7,7 +7,7 @@ import { RequestBudget, type RequestPriority } from "./budget";
 import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequestBody } from "./protocol";
 import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
 import { fetchWithSession } from "@/lib/session-client";
-import { guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
+import { guardReactions, guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
 import { isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
 export interface SuggestInput extends RequestInput {
@@ -175,7 +175,8 @@ export class SuggestClient {
         return;
       }
       if (parsed.kind === "reactions") {
-        reactions = parsed.ids.map((id) => reactionsById.get(id)).filter((r): r is Reaction => !!r).slice(0, 2);
+        // On a health, identity or consent question, no chip answers yes, no or agree.
+        reactions = guardReactions(parsed.ids.map((id) => reactionsById.get(id)).filter((r): r is Reaction => !!r), sources.partnerSaid, this.deps.pack).slice(0, 2);
       } else {
         if (replies.length >= 3) return;
         const valid = validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok;

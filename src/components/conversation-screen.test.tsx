@@ -570,6 +570,48 @@ describe("ConversationScreen listening", () => {
   });
 });
 
+describe("ConversationScreen reactions on a health, identity or consent question", () => {
+  const withReactions = (...ids: [string, string][]) => act(() => h.requests.at(-1)!.onUpdate({ replies: [], reactions: ids.map(([id, text]) => ({ id, text })), done: true }));
+  const chips = () => within(screen.getByRole("group", { name: "Quick reactions" }));
+
+  it("shows no agreeing reaction after \"Do you agree to the procedure?\"", async () => {
+    await startWithMaya();
+    await partnerSays("Do you agree to the procedure?");
+    withReactions(["yes", "Yes"], ["agree", "I agree"]);
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "I agree" })).toBeNull();
+  });
+
+  it("keeps the others, and keeps them all after an ordinary question", async () => {
+    await startWithMaya();
+    await partnerSays("Do you agree to the procedure?");
+    withReactions(["yes", "Yes"], ["not-sure", "I'm not sure"]);
+    expect(chips().getByRole("button", { name: "I'm not sure" })).toBeInTheDocument();
+    expect(chips().queryByRole("button", { name: "Yes" })).toBeNull();
+    await partnerSays("Do you want fries with that?");
+    withReactions(["yes", "Yes"], ["no", "No"]);
+    expect(chips().getByRole("button", { name: "Yes" })).toBeInTheDocument();
+    expect(chips().getByRole("button", { name: "No" })).toBeInTheDocument();
+  });
+
+  it("takes them away when the line grows into such a question, and the number keys don't reach them", async () => {
+    saved({ "onbeat:digit-keys": "on" });
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    act(() => h.hear("speechStart", 1_000));
+    act(() => h.hear("partial", "Are you in"));
+    withReactions(["yes", "Yes"], ["ha", "Ha!"]);
+    expect(chips().getByRole("button", { name: "Yes" })).toBeInTheDocument();
+    act(() => h.hear("partial", "Are you in pain?"));
+    expect(chips().queryByRole("button", { name: "Yes" })).toBeNull();
+    expect(chips().getByRole("button", { name: "Ha!" })).toBeInTheDocument();
+    // The first key that speaks a reaction (Alt+1) now says "Ha!", not the hidden "Yes".
+    await userEvent.keyboard("{Alt>}1{/Alt}");
+    expect(speak).toHaveBeenLastCalledWith("Ha!");
+    speak.mockRestore();
+  });
+});
+
 describe("ConversationScreen keeps the voice server awake only while someone is doing something", () => {
   it("tells the voice about typing, not about an empty box", async () => {
     await startWithMaya();
