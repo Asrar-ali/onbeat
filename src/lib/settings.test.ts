@@ -37,6 +37,7 @@ describe("settings", () => {
       floorTone: "polite",
       autoHold: false,
       simpleLanguage: false,
+      metricsLog: false,
       privacyChoicesAsked: false,
       offTheRecord: false,
     });
@@ -60,6 +61,7 @@ describe("settings", () => {
       floorTone: "polite",
       autoHold: false,
       simpleLanguage: false,
+      metricsLog: false,
       privacyChoicesAsked: false,
       offTheRecord: false,
     });

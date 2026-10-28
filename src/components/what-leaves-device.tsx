@@ -18,6 +18,10 @@ const ITEMS: [feature: string, sentence: string][] = [
     "Off until you turn it on, and off while a conversation is off the record. After a pause, recent lines (what they said and what you typed) and the few notes they relate to are sent to the AI service. Nothing is saved until you choose Keep.",
   ],
   ["Notes from a document", "Only when you import one: its text is sent to the AI service, which suggests short notes."],
+  [
+    "Timing stats",
+    "Off until you turn it on. Only times and counts are kept, never what anyone said. They stay on this device. You can delete them in Settings.",
+  ],
   ["Everything else", "Your profiles, notes, phrases and settings stay in this browser."],
   ["Analytics", "What you or the other person says is never sent to analytics."],
 ];

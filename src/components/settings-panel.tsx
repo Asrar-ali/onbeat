@@ -2,9 +2,11 @@
 
 import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
 import { holdLine } from "./floor-bar";
+import type { MetricsSummary } from "@/lib/metrics/derive";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { secondaryButton } from "./ui";
 import { WhatLeavesDevice } from "./what-leaves-device";
+import { YourNumbers } from "./your-numbers";
 
 const THEME_LABELS: Record<ThemeChoice, string> = {
   system: "Match this device",
@@ -43,6 +45,11 @@ interface Props {
   autoHold: boolean;
   captionSize: CaptionSize;
   simpleLanguage: boolean;
+  metricsLog: boolean;
+  /** The last 7 days of the timing log; null until it has been read. */
+  stats: MetricsSummary | null;
+  /** Response gaps the reply timer has kept, in ms. */
+  gaps: number[];
   voiceLabel?: string;
   voiceBasic?: boolean;
   onVoice?: () => void;
@@ -55,6 +62,8 @@ interface Props {
   onAutoHold: (on: boolean) => void;
   onCaptionSize: (size: CaptionSize) => void;
   onSimpleLanguage: (on: boolean) => void;
+  onMetricsLog: (on: boolean) => void;
+  onClearStats: () => void;
 }
 
 export function SettingsPanel({
@@ -67,6 +76,9 @@ export function SettingsPanel({
   autoHold,
   captionSize,
   simpleLanguage,
+  metricsLog,
+  stats,
+  gaps,
   voiceLabel,
   voiceBasic,
   onVoice,
@@ -79,6 +91,8 @@ export function SettingsPanel({
   onAutoHold,
   onCaptionSize,
   onSimpleLanguage,
+  onMetricsLog,
+  onClearStats,
 }: Props) {
   return (
     <div className="flex flex-col gap-6">
@@ -261,6 +275,7 @@ export function SettingsPanel({
           {LEARNING_HINT}
         </p>
       </div>
+      <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
       <WhatLeavesDevice />
       <div className="flex flex-col gap-2">
         <h2 className="text-label font-bold">Keyboard shortcuts</h2>

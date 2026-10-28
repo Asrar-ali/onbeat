@@ -16,7 +16,9 @@ test.setTimeout(420_000);
 test("hears the partner, captions them and times the replies", async ({ page }) => {
   // Only speech recognition is under test: skip the voice and search model downloads.
   await page.route(/Kokoro|all-MiniLM/, (route) => route.abort());
-  await page.goto("/?timer");
+  // The reply timer keeps its numbers only while timing stats are on.
+  await page.addInitScript(() => localStorage.setItem("onbeat:metrics", "on"));
+  await page.goto("/");
   await page.getByRole("button", { name: "Try a demo first" }).click();
   await page.getByRole("button", { name: /^Maya/ }).click();
   await listen(page);
