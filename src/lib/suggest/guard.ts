@@ -80,12 +80,12 @@ export function isSensitiveQuestion(partnerSaid: string): boolean {
 }
 
 /**
- * Topics a note, question or reply can speak to. A note backs an answer to a health, identity or
+ * Topics a question or a reply can speak to. A note backs an answer to a health, identity or
  * consent question only if it shares one of these (or a listed health word, such as "knee" or
  * "penicillin") with the question or the answer, so a note about ALS does not back "No, I'm fine."
- * to a question about pain.
+ * to a question about pain. This is topical, not proof: see noteSpeaksTo for what a note must also do.
  */
-const NOTE_TOPICS: Record<string, RegExp> = {
+const TOPICS: Record<string, RegExp> = {
   pain: /\b(?:pain(?! au\b)|painful|hurts?|hurting|sore|aches?|aching|swollen|swelling|numb|stiff|cramps?|spasms?|symptoms?|discomfort)\b/i,
   allergy: /\b(?:allerg(?:y|ies|ic|en|ens)|anaphyla\w*|epipen|hives|rash)\b/i,
   medication: /\b(?:medications?|medicines?|meds|pills?|tablets?|capsules?|doses?|dosage|prescri\w*|refill|drugs?|injections?|inhaler)\b/i,
@@ -98,10 +98,27 @@ const NOTE_TOPICS: Record<string, RegExp> = {
   consent: new RegExp(`\\b(?:consents?|consented|${SIGN}|signed|signature|agree(?:s|d)?(?: to)?|agreement|permission|procedures?|treatments?|surgery|operation)\\b`, "i"),
 };
 
-function topicsOf(text: string): Set<string> {
+/**
+ * What a note must say to speak to these topics. Birth, address and phone are the person's own only
+ * when the note says so ("my birthday", "I live at", "my number"): "Mom's phone: 555-0102" is not
+ * their number. Consent needs a note about consent, signing, agreeing to or permission: knee surgery is not.
+ */
+const NOTE_ONLY_IF: Record<string, RegExp> = {
+  birth: /\bmy (?:birthday|birth ?date|date of birth|dob)\b|\bi was born\b|^\s*(?:dob|date of birth|birth ?date)\b/i,
+  address: /\bmy (?:home |street |mailing )?address\b|\bi live (?:at|on)\b|^\s*(?:home )?address\b/i,
+  phone: /\bmy (?:phone|cell|mobile|telephone)\b|\bmy number\b|^\s*(?:phone|cell|mobile|telephone)\b/i,
+  consent: new RegExp(`\\b(?:consents?|consented|${SIGN}|signing|signed|signature|agrees? to|permission)\\b`, "i"),
+};
+
+const DOSE_ANY = new RegExp(DOSE.source, "i");
+
+function topicsOf(text: string, asNote = false): Set<string> {
   const out = new Set<string>();
-  for (const [name, re] of Object.entries(NOTE_TOPICS)) if (re.test(text)) out.add(name);
-  if (new RegExp(DOSE.source, "i").test(text)) out.add("medication");
+  for (const [name, re] of Object.entries(TOPICS)) {
+    // A note's birth, address, phone and consent topics come only from what it says in the person's own voice.
+    if ((asNote && NOTE_ONLY_IF[name] ? NOTE_ONLY_IF[name] : re).test(text)) out.add(name);
+  }
+  if (DOSE_ANY.test(text)) out.add("medication");
   for (const w of normalize(text).match(WORD) ?? []) {
     const term = healthTerm(w);
     if (term === undefined) continue;
@@ -112,12 +129,48 @@ function topicsOf(text: string): Set<string> {
   return out;
 }
 
-/** A cited note speaks to the answer: it shares a health topic or word with what was asked or with the reply. */
+/** Words a note uses to say it is not so: "no known allergies", "I don't take anything", "no pain". */
+const NOTE_NEGATES = /\b(?:no|not|none|never|without|nothing|don'?t|do not|doesn'?t|does not|didn'?t|haven'?t|have not|hasn'?t|has not|can'?t|cannot|refuse\w*|declines?)\b/i;
+/** Words a note uses to say it is so. */
+const NOTE_ASSERTS = /\b(?:allergic|allergy to|take|takes|taking|have|has|get|gets|suffer\w*|prescribed|uses?|pain in|hurts|consents?|agrees?|signs?|permission)\b/i;
+/** Cues said in the negative ("don't take", "no known allergies", "have no pain"): they assert nothing. */
+const NEGATED_ASSERTION =
+  /\b(?:(?:no|not|never|none|without|don'?t|do not|doesn'?t|does not|didn'?t|haven'?t|have not|hasn'?t|has not|can'?t|cannot)\s+(?:\w+\s+)?(?:allergic|allerg\w+|take|takes|taking|have|has|get|gets|pain|consent|agree|sign|permission|known)|(?:have|has|get|gets|take|takes)\s+(?:no|not|never))\b/gi;
+
+/** "yes", "no": the way a note or a reply points, when it does. */
+function notePolarity(note: string): "yes" | "no" | undefined {
+  const negates = NOTE_NEGATES.test(note);
+  const asserts = NOTE_ASSERTS.test(note.replace(NEGATED_ASSERTION, " "));
+  if (negates && !asserts) return "no";
+  if (asserts && !negates) return "yes";
+  return undefined;
+}
+
+const REPLY_NO_START = /^\W*(?:no|nope|nah|none|never|nothing|not|neither|i don'?t|i do not|i'?m (?:fine|ok|okay|good|alright)|i am (?:fine|ok|okay|good)|fine|all good)\b/i;
+const REPLY_YES_START = /^\W*(?:yes|yeah|yep|yup|sure|i do|i have|i take|i get|i am|i'?m in|a little|a bit|some|it hurts|definitely)\b/i;
+const REPLY_NO_ANY = /\b(?:no|none|never|nothing|not|nope|nah|don'?t|do not|haven'?t)\b/i;
+const REPLY_YES_ANY = /\b(?:yes|yeah|i do|i have|i take|i get|a little|a bit|sometimes|allergic to)\b/i;
+
+function replyPolarity(reply: string): "yes" | "no" | undefined {
+  if (REPLY_NO_START.test(reply)) return "no";
+  if (REPLY_YES_START.test(reply)) return "yes";
+  if (REPLY_NO_ANY.test(reply)) return "no";
+  if (REPLY_YES_ANY.test(reply)) return "yes";
+  return undefined;
+}
+
+/**
+ * A cited note speaks to the answer: it shares a health topic or word with what was asked or with the
+ * reply, and does not point the other way (a note that you take baclofen does not back "No, none.",
+ * and "no known allergies" does not back "Yes, penicillin."). This is topical, not proof: a note on the
+ * same topic with the same polarity is accepted, so a wrong note can still back a wrong answer.
+ */
 function noteSpeaksTo(note: string, partnerSaid: string, reply: string): boolean {
   const asked = topicsOf(sentences(partnerSaid).filter(asksAboutThem).join(" "));
   for (const t of topicsOf(reply)) asked.add(t);
-  for (const t of topicsOf(note)) if (asked.has(t)) return true;
-  return false;
+  if (![...topicsOf(note, true)].some((t) => asked.has(t))) return false;
+  const [said, meant] = [notePolarity(note), replyPolarity(reply)];
+  return said === undefined || meant === undefined || said === meant;
 }
 
 /** A question back starts like one, and says nothing about the person ("How about you?", not "Fine, and you?"). */
@@ -180,7 +233,7 @@ export function guardReply<R extends Guarded>(reply: R, ctx: GuardContext): R {
     return note !== undefined && noteSpeaksTo(note, ctx.partnerSaid, reply.text);
   });
   if (noted || typedBacks(ctx.typed, reply.text) || saysNothingAboutThem(reply.text)) return reply;
-  return { ...reply, text: HOLD_ON_REPLY, noteIds: [] };
+  return { ...reply, text: HOLD_ON_REPLY, noteIds: [], noteTexts: undefined };
 }
 
 /**

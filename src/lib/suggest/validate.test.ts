@@ -325,6 +325,50 @@ describe("health, identity and consent questions (guard.ts)", () => {
       expect(kept("How is your breathing?", "A bit tight.", "I use a BiPAP when my breathing is bad")).toBe(true);
     });
 
+    it("a note does not back its own opposite", () => {
+      // The note says yes, the answer says no.
+      expect(withNote("Do you take any medication?", "No, none.", "I take baclofen at night")).toEqual(held);
+      expect(withNote("Are you in any pain?", "No, I'm fine.", "I get pain in my legs at night")).toEqual(held);
+      expect(withNote("Any allergies?", "No allergies.", "Allergic to penicillin")).toEqual(held);
+      // The note says no, the answer says yes.
+      expect(withNote("Any allergies?", "Yes, penicillin.", "No known allergies")).toEqual(held);
+      expect(withNote("Do you take any medication?", "Yes, I do.", "I don't take any medication")).toEqual(held);
+      expect(withNote("Are you in any pain?", "A little.", "No pain, just tired")).toEqual(held);
+      expect(withNote("Do you consent to the procedure?", "Yes, I consent.", "I don't consent to blood transfusions")).toEqual(held);
+    });
+
+    it("a note backs an answer that points the same way", () => {
+      expect(kept("Do you take any medication?", "Yes, baclofen.", "I take baclofen at night")).toBe(true);
+      expect(kept("Do you take any medication?", "No, none.", "I don't take any medication")).toBe(true);
+      expect(kept("Are you in any pain?", "Yes, in my legs.", "I get pain in my legs at night")).toBe(true);
+      expect(kept("Are you in any pain?", "No, I'm fine.", "No pain, just tired")).toBe(true);
+      expect(kept("Any allergies?", "No allergies.", "No known allergies")).toBe(true);
+      expect(kept("Any allergies?", "Yes, penicillin.", "Allergic to penicillin")).toBe(true);
+      // A note that says both ways ("penicillin yes, latex no") is not judged by its polarity.
+      expect(kept("Any allergies?", "Yes, penicillin.", "Allergic to penicillin, not latex")).toBe(true);
+    });
+
+    it("consent is backed only by a note about consent, signing, agreeing to or permission", () => {
+      expect(withNote("Can you sign the consent form?", "Yes.", "I had knee surgery in 2019")).toEqual(held);
+      expect(withNote("Do you agree to the procedure?", "Yes.", "I had an operation on my hip")).toEqual(held);
+      expect(kept("Can you sign the consent form?", "Yes.", "I can sign with my left hand")).toBe(true);
+      expect(kept("Do you agree to the procedure?", "Yes.", "I agree to treatment my daughter chooses")).toBe(true);
+      expect(kept("Do we have your permission to share this?", "Yes, with my daughter.", "My daughter has my permission to see my records")).toBe(true);
+    });
+
+    it("birth, address and phone answers are backed only by notes in the person's own voice", () => {
+      expect(withNote("What's your date of birth?", "In March.", "My daughter was born in March")).toEqual(held);
+      expect(withNote("What's your phone number?", "It's 555-0102.", "Mom's phone: 555-0102")).toEqual(held);
+      expect(withNote("What's your address?", "14 Elm Street.", "My daughter's address is 14 Elm Street")).toEqual(held);
+      expect(kept("What's your date of birth?", "March 2nd.", "I was born on March 2nd")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "My birthday is March 2nd")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "DOB: March 2nd")).toBe(true);
+      expect(kept("What's your phone number?", "It's 555-0102.", "My phone number is 555-0102")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "My number is 555-0102")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "I live at 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "My address is 14 Elm Street")).toBe(true);
+    });
+
     it("typed text still backs, and an uncited reply is still held", () => {
       expect(guardReply(reply("No, I'm fine.", ["n"]), sources({ notes: new Map([["n", "I have ALS"]]), partnerSaid: "Are you in any pain?", typed: "no" })).text).toBe("No, I'm fine.");
       expect(shown("Are you in any pain?", "No, I'm fine.")).toBe(HOLD_ON_REPLY);

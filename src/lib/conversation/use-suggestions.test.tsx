@@ -120,6 +120,27 @@ describe("useSuggestions", () => {
       expect(shownTexts(result.current.state)).toEqual(["A tea, please."]);
     });
 
+    it("keeps a reply its cited note backs when the line grows, using the note texts carried with it, and holds one an ALS note does not back", async () => {
+      const backed: SuggestUpdate = {
+        replies: [{ text: "Some, yes.", noteIds: ["legs"], noteTexts: { legs: "I get pain in my legs at night" }, source: "model" }],
+        reactions: [],
+        done: true,
+      };
+      const als: SuggestUpdate = {
+        replies: [{ text: "No, I'm fine.", noteIds: ["als"], noteTexts: { als: "I have ALS" }, source: "model" }],
+        reactions: [],
+        done: true,
+      };
+      for (const [update, expected] of [[backed, "Some, yes."], [als, "One moment, let me type that."]] as const) {
+        const { result } = await setup(fakeClient(update, () => update));
+        vi.setSystemTime(10_000);
+        await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in" }));
+        expect(shownTexts(result.current.state)).toEqual([update.replies[0].text]);
+        await act(async () => result.current.dispatch({ type: "partnerPartial", text: "Are you in any pain" }));
+        expect(shownTexts(result.current.state)).toEqual([expected]);
+      }
+    });
+
     it("rewrites replies already on screen as the line grows into one", async () => {
       const client = fakeClient(fine, () => fine);
       const { result } = await setup(client);

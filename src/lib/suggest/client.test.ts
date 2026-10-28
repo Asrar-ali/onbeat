@@ -58,6 +58,27 @@ describe("SuggestClient", () => {
     expect(updates.at(-1)?.done).toBe(true);
   });
 
+  it("drops ids that were never sent from what a reply cites, keeps the real ones with their text, and never sends that text back", async () => {
+    const fetchImpl = vi.fn(async () =>
+      streamResponse([
+        '{"reply": "Hi Sam, my usual please.", "notes": ["t-me", "sam"]}',
+        '{"reply": "Large, please.", "notes": ["t-me"]}',
+        '{"reply": "Sure.", "notes": []}',
+      ]),
+    );
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    const final = await client.request(input, () => {});
+    expect(final?.replies).toEqual([
+      { text: "Hi Sam, my usual please.", noteIds: ["sam"], noteTexts: { sam: NOTES[1].text }, source: "model" },
+      { text: "Large, please.", noteIds: [], source: "model" },
+      { text: "Sure.", noteIds: [], source: "model" },
+    ]);
+    expect(final?.replies[1]).not.toHaveProperty("noteTexts");
+    // A later request carries no note text from the replies, only the notes it picks itself.
+    await client.request({ ...input, typed: "l" }, () => {});
+    for (const [, init] of fetchImpl.mock.calls as unknown as [string, RequestInit][]) expect(init.body as string).not.toContain("noteTexts");
+  });
+
   it("leaves out reactions that answer yes, no or agree when the question is about health, identity or consent", async () => {
     const lines = ['{"reply": "One moment, let me type that.", "notes": []}', '{"reactions": ["yes", "ha", "agree", "not-sure"]}'];
     const sensitive = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: vi.fn(async () => streamResponse(lines)) });
