@@ -39,6 +39,15 @@ describe("warmServer", () => {
     }
   });
 
+  it("rejects when the voice is paused or not set up (a 503 that says so), but a plain 503 is an outage", async () => {
+    for (const error of ["paused", "unconfigured"]) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error }), { status: 503 })));
+      await expect(warmServer()).rejects.toMatchObject({ status: 503, reason: error });
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"unavailable"}', { status: 503 })));
+    expect(await warmServer()).toBe(false);
+  });
+
   it("re-mints a lost session once and wakes the server, so a warm 401 is not an outage", async () => {
     const urls: string[] = [];
     let warmed = 0;
@@ -103,6 +112,14 @@ describe("speakViaServer", () => {
     const speakViaServer = await fresh("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
     await expect(speakViaServer(req, new AbortController().signal)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("keeps the reason a line was refused for", async () => {
+    const speakViaServer = await fresh("probably");
+    for (const [status, error] of [[503, "paused"], [503, "unconfigured"], [429, "daily_cap"]] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error }), { status })));
+      await expect(speakViaServer(req, new AbortController().signal)).rejects.toMatchObject({ status, reason: error });
+    }
   });
 
   it("re-mints a lost session once and asks for the line again", async () => {
@@ -297,6 +314,20 @@ describe("lazyWorker", () => {
     expect(heard).toEqual(["hi"]);
   });
 
+  it("passes on a failure to load or run the worker, so Kokoro can be marked failed", () => {
+    const made: { onmessage: ((e: MessageEvent) => void) | null; onerror?: ((e: ErrorEvent) => void) | null }[] = [];
+    const lazy = lazyWorker(() => {
+      const w = { onmessage: null, onerror: null, postMessage: () => {}, terminate: vi.fn() };
+      made.push(w);
+      return w as WorkerLike;
+    });
+    const failures: string[] = [];
+    lazy.onerror = (e) => failures.push(e.message);
+    lazy.postMessage({ type: "load" });
+    made[0].onerror?.({ message: "script failed to load" } as ErrorEvent);
+    expect(failures).toEqual(["script failed to load"]);
+  });
+
   it("terminating a worker that was never made makes nothing", () => {
     const make = vi.fn();
     lazyWorker(make).terminate();
@@ -318,15 +349,15 @@ describe("the browser voice and Kokoro", () => {
     terminate() {}
   }
 
-  /** A fresh voice engine, with a voice server that answers the wake call and fails every line. */
-  async function voice(saveData = false) {
+  /** A fresh voice engine, with a voice server that answers the wake call and fails every line (with `failure` as its body). */
+  async function voice(saveData = false, failure = "{}") {
     FakeWorker.made = [];
     vi.resetModules();
     vi.stubGlobal("Worker", FakeWorker);
     Object.defineProperty(navigator, "connection", { value: { saveData }, configurable: true });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: string) => (url.includes("warm=1") ? new Response(null, { status: 204 }) : new Response("{}", { status: 503 }))),
+      vi.fn(async (url: string) => (url.includes("warm=1") ? new Response(null, { status: 204 }) : new Response(failure, { status: 503 }))),
     );
     const { getBrowserVoice } = await import("./browser");
     const engine = getBrowserVoice();
@@ -351,6 +382,57 @@ describe("the browser voice and Kokoro", () => {
     await engine.speak("Hello there");
     expect(FakeWorker.made).toHaveLength(1);
     expect(FakeWorker.made[0].sent).toEqual([{ type: "load" }]);
+  });
+
+  it("does not load Kokoro when the voice server is paused or not set up", async () => {
+    for (const error of ["paused", "unconfigured"]) {
+      const engine = await voice(false, JSON.stringify({ error }));
+      await engine.speak("Hello there");
+      await engine.speak("And again");
+      await new Promise((r) => setTimeout(r, 20));
+      expect(FakeWorker.made).toHaveLength(0);
+    }
+  });
+
+  it("stops the keep-warm pings after 10 minutes without activity and starts them again on activity", async () => {
+    vi.useFakeTimers();
+    try {
+      FakeWorker.made = [];
+      vi.resetModules();
+      vi.stubGlobal("Worker", FakeWorker);
+      const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const { getBrowserVoice, noteVoiceActivity } = await import("./browser");
+      getBrowserVoice();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      noteVoiceActivity();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps pinging for as long as hearing is on", async () => {
+    vi.useFakeTimers();
+    try {
+      FakeWorker.made = [];
+      vi.resetModules();
+      vi.stubGlobal("Worker", FakeWorker);
+      const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const { getBrowserVoice, setHearingOn } = await import("./browser");
+      getBrowserVoice();
+      setHearingOn(true);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(fetchMock).toHaveBeenCalledTimes(15);
+      setHearingOn(false);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(18);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the voice server warm while the page is visible", async () => {

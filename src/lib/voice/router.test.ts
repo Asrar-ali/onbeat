@@ -20,6 +20,7 @@ class FakeKokoro implements WorkerLike {
   /** Ids sent and not answered yet, oldest first, and the most there ever were at once. */
   open: number[] = [];
   maxOpen = 0;
+  onerror: ((e: ErrorEvent) => void) | null = null;
   /** Answers each line by itself, a tick later. */
   auto = false;
   postMessage(m: unknown) {
@@ -653,6 +654,81 @@ describe("VoiceRouter and Kokoro's 90 MB download", () => {
       await vi.advanceTimersByTimeAsync(120_000);
       expect(t.kokoro.sent).toEqual([]);
     }
+  });
+
+  it("a paused or unconfigured voice server (503) is a refusal too: no Kokoro download, however many lines", async () => {
+    for (const reason of ["paused", "unconfigured"]) {
+      const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503, reason); }) });
+      await awake(t);
+      for (let id = 1; id <= 3; id++) t.gen(id, `Line ${id}`, true);
+      await vi.waitFor(() => expect(answered(t.got)).toEqual([1, 2, 3]));
+      expect(t.kokoro.sent).toEqual([]);
+      expect(types(t.got)).not.toContain("source:down");
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(t.kokoro.sent).toEqual([]);
+    }
+  });
+
+  it("an ordinary 503 is still an outage and still starts the backup", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503, "unavailable"); }) });
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(loads(t)).toHaveLength(1));
+  });
+
+  it("a refused wake call because the voice is paused marks the voice down without loading Kokoro", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "load" });
+    t.refuse(new SpeakError(503, "paused"));
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
+    t.gen(1, "One", true);
+    expect(answered(t.got)).toEqual([1]);
+    expect(t.kokoro.sent).toEqual([]);
+  });
+
+  it("tells the engine when the day's allowance of lines is used up, whichever voice then says the line", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(429, "daily_cap"); }) });
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    expect(t.got.findIndex((m) => m.type === "capped")).toBeGreaterThanOrEqual(0);
+    expect(t.got.findIndex((m) => m.type === "capped")).toBeLessThan(t.got.findIndex((m) => m.type === "error" && m.id === 1));
+    expect(t.kokoro.sent).toEqual([]);
+  });
+
+  it("a minute's rate limit is not the day's allowance", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(429, "rate_limited"); }) });
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    expect(t.got.some((m) => m.type === "capped")).toBe(false);
+  });
+
+  it("a backup voice that fails to load (the worker script errors) is marked failed, and the device voice speaks", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503, "unavailable"); }) });
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(loads(t)).toHaveLength(1));
+    t.kokoro.onerror?.({ message: "failed to load the voice worker" } as ErrorEvent);
+    t.gen(2, "Two", true);
+    await vi.waitFor(() => expect(answered(t.got)).toContain(2));
+    expect(t.got.find((m) => m.type === "error" && m.id === 2)).toMatchObject({ message: "No backup voice" });
+    expect(t.kokoro.gens()).toEqual([]);
+  });
+
+  it("a backup voice that cannot be asked to load is marked failed rather than throwing", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503, "unavailable"); }) });
+    t.kokoro.postMessage = () => {
+      throw new Error("Worker construction failed");
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await awake(t);
+    t.gen(1, "One", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    t.gen(2, "Two", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1, 2]));
+    expect(t.got.find((m) => m.type === "error" && m.id === 2)).toMatchObject({ message: "No backup voice" });
+    error.mockRestore();
   });
 
   it("a refused wake call (401, 429) marks the voice down for a minute without loading Kokoro", async () => {

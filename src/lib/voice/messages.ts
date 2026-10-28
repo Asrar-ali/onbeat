@@ -17,4 +17,6 @@ export type VoiceWorkerMessage =
    */
   | { type: "audio"; id: number; samples: Float32Array; sampleRate: number; backup?: boolean; part?: { from: number; to: number; of: number } }
   | { type: "error"; id?: number; message: string }
+  /** The voice server turned a line away because the day's allowance is used up. */
+  | { type: "capped" }
   | { type: "source"; source: VoiceSource };

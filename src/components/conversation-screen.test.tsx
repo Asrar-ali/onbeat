@@ -27,6 +27,7 @@ const h = vi.hoisted(() => {
   const voice = {
     mode: "basic" as const,
     source: "waking" as const,
+    capped: false,
     on(event: string, cb: Listener) {
       listeners[event].add(cb);
       return () => listeners[event].delete(cb);
@@ -45,6 +46,9 @@ const h = vi.hoisted(() => {
     stop: () => {},
   };
   const setCurrentVoice = vi.fn();
+  /** What the screen told the voice about what the user is doing (see keep-warm). */
+  const noteVoiceActivity = vi.fn();
+  const setHearingOn = vi.fn();
   const emit = (event: string, v: unknown) => {
     for (const cb of listeners[event]) cb(v);
   };
@@ -89,7 +93,7 @@ const h = vi.hoisted(() => {
   };
   /** What the screen asked the measurement log to keep. */
   const logged: { type: string; at: number; index?: number | null; mode?: string }[] = [];
-  return { logged, voice, setCurrentVoice, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
+  return { logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
 const flags = vi.hoisted(() => ({ assistant: true }));
@@ -98,7 +102,12 @@ vi.mock("@/lib/assist/enabled", () => ({
     return flags.assistant;
   },
 }));
-vi.mock("@/lib/voice/browser", () => ({ getBrowserVoice: () => h.voice, setCurrentVoice: h.setCurrentVoice }));
+vi.mock("@/lib/voice/browser", () => ({
+  getBrowserVoice: () => h.voice,
+  setCurrentVoice: h.setCurrentVoice,
+  noteVoiceActivity: h.noteVoiceActivity,
+  setHearingOn: h.setHearingOn,
+}));
 vi.mock("@/lib/metrics/log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/metrics/log")>()),
   logEvent: (e: (typeof h.logged)[number]) => void h.logged.push(e),
@@ -233,6 +242,8 @@ beforeEach(() => {
   h.hearing.status = "off";
   h.voice.stop = vi.fn();
   h.setCurrentVoice.mockClear();
+  h.noteVoiceActivity.mockClear();
+  h.setHearingOn.mockClear();
   h.hearing.start = vi.fn(async () => {});
   h.hearing.stop = vi.fn();
   h.hearing.pause = vi.fn();
@@ -559,6 +570,29 @@ describe("ConversationScreen listening", () => {
   });
 });
 
+describe("ConversationScreen keeps the voice server awake only while someone is doing something", () => {
+  it("tells the voice about typing, not about an empty box", async () => {
+    await startWithMaya();
+    h.noteVoiceActivity.mockClear();
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Lar");
+    expect(h.noteVoiceActivity).toHaveBeenCalled();
+    h.noteVoiceActivity.mockClear();
+    await userEvent.clear(screen.getByLabelText("Type a reply"));
+    expect(h.noteVoiceActivity).not.toHaveBeenCalled();
+  });
+
+  it("tells the voice when hearing is on and when it is off", async () => {
+    await startWithMaya();
+    expect(h.setHearingOn).toHaveBeenLastCalledWith(false);
+    h.hearing.status = "listening";
+    act(() => h.hear("status", "listening"));
+    expect(h.setHearingOn).toHaveBeenLastCalledWith(true);
+    h.hearing.status = "off";
+    act(() => h.hear("status", "off"));
+    expect(h.setHearingOn).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe("ConversationScreen voice", () => {
   const MALE = { gender: "male", accent: "american", style: "deep", speed: "normal", v: 2 };
   const lastVoice = () => h.setCurrentVoice.mock.calls.at(-1)?.[0];
@@ -600,6 +634,23 @@ describe("ConversationScreen voice", () => {
     act(() => h.emit("fallback", "Hello there"));
     const line = within(screen.getByRole("region", { name: "Conversation" })).getAllByRole("listitem").at(-1)!;
     expect(line).toHaveTextContent("Said in your device's voice: yours wasn't ready in time.");
+  });
+
+  it("says the voice is used up for today, not that it wasn't ready, when the day's allowance is gone", async () => {
+    await startWithMaya();
+    h.voice.capped = true;
+    try {
+      await userEvent.type(screen.getByLabelText("Type a reply"), "Hello there{Enter}");
+      act(() => h.emit("fallback", "Hello there"));
+      const line = within(screen.getByRole("region", { name: "Conversation" })).getAllByRole("listitem").at(-1)!;
+      expect(line).toHaveTextContent("Said in your device's voice: your voice is used up for today.");
+      expect(line).not.toHaveTextContent("wasn't ready");
+      await userEvent.type(screen.getByLabelText("Type a reply"), "And again{Enter}");
+      act(() => h.emit("backup", "And again"));
+      expect(await screen.findByText("Said in the backup voice: your voice is used up for today.")).toBeVisible();
+    } finally {
+      h.voice.capped = false;
+    }
   });
 
   it("notes under the line when the backup voice said it", async () => {

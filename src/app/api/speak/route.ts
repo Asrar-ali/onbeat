@@ -31,7 +31,8 @@ export async function POST(request: Request): Promise<Response> {
   const base = process.env.MODAL_SPEAK_URL;
   const id = process.env.MODAL_TOKEN_ID;
   const secret = process.env.MODAL_TOKEN_SECRET;
-  if (!base || !id || !secret) return json({ error: "unavailable" }, 503);
+  // Not set up: the app tells this apart from a failing service (error "unconfigured"), so no backup voice is downloaded for it.
+  if (!base || !id || !secret) return json({ error: "unconfigured" }, 503);
   const headers = { "Modal-Key": id, "Modal-Secret": secret, "content-type": "application/json" };
 
   if (warm) {

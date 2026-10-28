@@ -3,16 +3,29 @@ import { backupVoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage, VoiceWorkerRequest } from "./messages";
 import { decodeWav, type Pcm } from "./wav";
 
-/** An HTTP error from /api/speak. 4xx answers are about the request, not an outage. */
+/**
+ * An HTTP error from /api/speak. 4xx answers are about the request, not an outage. `reason` is the
+ * `error` the route answered with ("paused", "unconfigured", "daily_cap", ...), when it said.
+ */
 export class SpeakError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly reason?: string,
+  ) {
     super(`speak failed with ${status}`);
   }
 }
 
-/** True for a 4xx answer: it is about the request (a bad line, no session, rate limited), not an outage. */
+/** A 503 that says the voice is switched off or not set up: a decision, not a failure to recover from. */
+const REFUSING_REASONS = new Set(["paused", "unconfigured"]);
+
+/**
+ * True for a refusal, not an outage: a 4xx answer (a bad line, no session, rate limited), or a 503
+ * that says the voice server is paused or not set up. Neither is worth downloading the backup voice.
+ */
 export function aboutTheRequest(err: unknown): boolean {
-  return err instanceof SpeakError && err.status >= 400 && err.status < 500;
+  if (!(err instanceof SpeakError)) return false;
+  return (err.status >= 400 && err.status < 500) || (err.status === 503 && err.reason !== undefined && REFUSING_REASONS.has(err.reason));
 }
 
 /** The most the voice server takes in one request. A longer line is made in parts and joined. */
@@ -46,7 +59,7 @@ export interface RouterDeps {
   speak: (req: { text: string; voice: string; speed: number }, signal: AbortSignal) => Promise<ArrayBuffer | Pcm>;
   /**
    * True when the voice server answered that it's ready, false when it is down. Rejects with a
-   * SpeakError(4xx) when it refused the call (no session, rate limited): that is not an outage.
+   * SpeakError when it refused the call (4xx: no session, rate limited; 503 paused or unconfigured): that is not an outage.
    */
   warm: () => Promise<boolean>;
   /** False when Kokoro's ~90 MB download is unwelcome (the data saver is on). Asked each time it would start. Default: allowed. */
@@ -64,7 +77,7 @@ type InFlight = { job: Generate; parts: number; ctrl: AbortController; deadline:
 /**
  * Sits where the Kokoro worker used to: lines go to Chatterbox through /api/speak. Kokoro, the
  * backup, is not downloaded until Chatterbox has a real outage once (a 5xx, a network error or a
- * timeout; never a 4xx, which is about the request) and never with the data saver on. From then on
+ * timeout; never a 4xx, which is about the request, nor a 503 that says the voice is paused or not set up) and never with the data saver on. From then on
  * it makes lines in each voice's Kokoro partner while Chatterbox is down.
  * A line that Chatterbox can't make while Kokoro isn't ready is answered with an error at once,
  * so the engine's device voice says it.
@@ -105,7 +118,11 @@ export class VoiceRouter implements WorkerLike {
 
   constructor(private readonly deps: RouterDeps) {
     this.kokoroFailed = !deps.kokoro;
-    if (deps.kokoro) deps.kokoro.onmessage = (e: MessageEvent) => this.fromKokoro(e.data as VoiceWorkerMessage);
+    if (deps.kokoro) {
+      deps.kokoro.onmessage = (e: MessageEvent) => this.fromKokoro(e.data as VoiceWorkerMessage);
+      // The worker's script failed to load, or it died: the same as it saying so.
+      deps.kokoro.onerror = (e: ErrorEvent) => this.fromKokoro({ type: "error", message: e.message || "The backup voice stopped" });
+    }
   }
 
   postMessage(message: unknown): void {
@@ -250,7 +267,14 @@ export class VoiceRouter implements WorkerLike {
     if (this.stopped || !this.outageSeen || this.kokoroRequested || !this.deps.kokoro || this.kokoroFailed) return;
     if (this.deps.canDownload && !this.deps.canDownload()) return;
     this.kokoroRequested = true;
-    this.deps.kokoro.postMessage({ type: "load" });
+    try {
+      this.deps.kokoro.postMessage({ type: "load" });
+    } catch (err) {
+      // The worker couldn't be made or started: the backup is not coming, and the device voice speaks.
+      console.error("VoiceRouter: couldn't start the backup voice", err);
+      this.kokoroFailed = true;
+      this.noVoiceLeft();
+    }
   }
 
   /** Kokoro can't be had (failed, absent, or not allowed to download) and Chatterbox is down: the engine falls back to the device voice. */
@@ -307,6 +331,8 @@ export class VoiceRouter implements WorkerLike {
       }
     } catch (err) {
       const refused = aboutTheRequest(err);
+      // The day's allowance is used up: say so before the line falls back, so the screen can explain it.
+      if (err instanceof SpeakError && err.reason === "daily_cap") this.post({ type: "capped" });
       const down = !refused && ++this.failures >= 2;
       // The first real outage starts the backup downloading; this line is said by the device voice.
       // A refusal (a 4xx) is about the request, so the line falls back without the download.

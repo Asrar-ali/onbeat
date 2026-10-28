@@ -4,7 +4,7 @@ import { DEFAULT_VOICE, speedValue, voiceId, type VoiceChoice } from "./choices"
 import { decodeClip, isCompressed } from "./decode";
 import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
-import { startKeepWarm } from "./keep-warm";
+import { startKeepWarm, type KeepWarm } from "./keep-warm";
 import { SpeakError, VoiceRouter } from "./router";
 import type { Pcm } from "./wav";
 
@@ -134,6 +134,16 @@ export function preferredFormat(): AudioFormat {
   }
 }
 
+/** What the route said went wrong (`{"error":"paused"}`), if it said. */
+async function reasonOf(res: Response): Promise<string | undefined> {
+  try {
+    const body = (await res.json()) as { error?: unknown } | null;
+    return typeof body?.error === "string" ? body.error : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * One line from the voice server, through OnBeat's own route, as samples. It asks for a compressed
  * clip and plays whatever Content-Type comes back (a server from before formats sends WAV). If the
@@ -143,7 +153,7 @@ export async function speakViaServer(req: { text: string; voice: string; speed: 
   for (;;) {
     const format: AudioFormat = (audioFormat ??= preferredFormat());
     const res = await fetchWithSession("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...req, format }), signal });
-    if (!res.ok) throw new SpeakError(res.status);
+    if (!res.ok) throw new SpeakError(res.status, await reasonOf(res));
     const type = res.headers.get("content-type") ?? "";
     // A body that doesn't arrive is a network failure, not a format the browser can't decode.
     const bytes = await res.arrayBuffer();
@@ -160,8 +170,8 @@ export async function speakViaServer(req: { text: string; voice: string; speed: 
 
 /**
  * Starts the voice server; true once it answers that it's ready, false when it is down or doesn't
- * answer within a minute. Rejects with SpeakError(4xx) when the call was refused (no session, rate
- * limited): that is about the request, not an outage.
+ * answer within a minute. Rejects with a SpeakError when the call was refused (4xx: no session, rate
+ * limited; 503 that says the voice is paused or not set up): that is a refusal, not an outage.
  */
 export async function warmServer(): Promise<boolean> {
   let res: Response;
@@ -171,7 +181,11 @@ export async function warmServer(): Promise<boolean> {
   } catch {
     return false;
   }
-  if (res.status >= 400 && res.status < 500) throw new SpeakError(res.status);
+  if (res.status >= 400 && res.status < 500) throw new SpeakError(res.status, await reasonOf(res));
+  if (res.status === 503) {
+    const reason = await reasonOf(res);
+    if (reason === "paused" || reason === "unconfigured") throw new SpeakError(503, reason);
+  }
   return res.ok;
 }
 
@@ -180,10 +194,13 @@ export function lazyWorker(make: () => WorkerLike): WorkerLike {
   let worker: WorkerLike | null = null;
   const lazy: WorkerLike = {
     onmessage: null,
+    onerror: null,
     postMessage(message, transfer) {
       if (!worker) {
         worker = make();
         worker.onmessage = (e) => lazy.onmessage?.(e);
+        // A script that fails to load, or a worker that dies (for memory, say), reaches the router.
+        worker.onerror = (e) => lazy.onerror?.(e);
       }
       worker.postMessage(message, transfer);
     },
@@ -201,6 +218,19 @@ function dataSaverOn(): boolean {
 }
 
 let engine: VoiceEngine | null = null;
+let keepWarm: KeepWarm | null = null;
+let hearingOn = false;
+
+/** Something that makes a spoken line likely soon (typing, a line said): keeps the voice server awake, or wakes it if it had been left to sleep. */
+export function noteVoiceActivity(): void {
+  keepWarm?.touch();
+}
+
+/** Hearing is on or off. While it is on the voice server is kept awake, as the other person's words are what lines answer. */
+export function setHearingOn(on: boolean): void {
+  hearingOn = on;
+  if (on) noteVoiceActivity();
+}
 
 export function getBrowserVoice(): VoiceEngine {
   if (engine) return engine;
@@ -212,15 +242,18 @@ export function getBrowserVoice(): VoiceEngine {
   const worker = new VoiceRouter({ kokoro, speak: speakViaServer, warm: warmServer, canDownload: () => !dataSaverOn() });
   // The server is stopped 300 s after its last line. A ping that works counts as activity for the router too,
   // or its own 5-minute idle check would wake an awake server (and say so on screen) before the next line.
+  // Pings go on only while someone is doing something (a line spoken, typing, hearing on): 10 idle minutes stop them.
   if (typeof document !== "undefined")
-    startKeepWarm({
+    keepWarm = startKeepWarm({
       ping: async () => {
         // A refusal counts as a failed ping, like any other.
         const ok = await warmServer().catch(() => false);
         if (ok) worker.warmed();
         return ok;
       },
+      active: () => hearingOn,
     });
   engine = new VoiceEngine({ worker, audio: webAudioOut(), basic: browserBasicSpeech(), voice: () => current.voice, speed: () => current.speed, parallel: 3 });
+  engine.on("start", noteVoiceActivity);
   return engine;
 }

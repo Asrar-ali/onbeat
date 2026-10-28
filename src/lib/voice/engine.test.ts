@@ -59,6 +59,23 @@ const deps = (worker: WorkerLike | null, audio: AudioOut, basic: BasicSpeech) =>
   naturalWaitMs: 50,
 });
 
+describe("VoiceEngine used-up day", () => {
+  it("knows when the day's allowance is used up, until a line is made in the chosen voice again", () => {
+    const w = new FakeWorker();
+    const { audio } = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine(deps(w, audio, basic));
+    expect(v.capped).toBe(false);
+    w.emit({ type: "capped" });
+    expect(v.capped).toBe(true);
+    // A backup voice's clip is not the chosen voice coming back.
+    w.emit({ type: "audio", id: 99, samples: new Float32Array(1), sampleRate: 24000, backup: true });
+    expect(v.capped).toBe(true);
+    w.emit({ type: "audio", id: 99, samples: new Float32Array(1), sampleRate: 24000 });
+    expect(v.capped).toBe(false);
+  });
+});
+
 describe("VoiceEngine", () => {
   it("uses the basic voice while loading", async () => {
     const w = new FakeWorker();

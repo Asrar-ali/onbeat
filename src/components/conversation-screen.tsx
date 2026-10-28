@@ -47,7 +47,7 @@ import {
 } from "@/lib/settings";
 import { SuggestClient } from "@/lib/suggest/client";
 import type { Note } from "@/lib/types";
-import { getBrowserVoice, setCurrentVoice } from "@/lib/voice/browser";
+import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } from "@/lib/voice/browser";
 import { describeVoice, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
@@ -101,6 +101,8 @@ const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
 const VOICE_BACKUP = "Said in the backup voice: yours wasn't ready in time.";
 const VOICE_FALLBACK = "Said in your device's voice: yours wasn't ready in time.";
+const VOICE_BACKUP_USED_UP = "Said in the backup voice: your voice is used up for today.";
+const VOICE_FALLBACK_USED_UP = "Said in your device's voice: your voice is used up for today.";
 
 function Screen() {
   const announce = useAnnounce();
@@ -168,6 +170,10 @@ function Screen() {
   const subscribeHearing = useCallback((cb: () => void) => (hearing ? hearing.on("status", cb) : () => {}), [hearing]);
   const hearingStatus = useSyncExternalStore<HearingStatus>(subscribeHearing, () => hearing?.status ?? "off", () => "off");
   const [hearingProgress, setHearingProgress] = useState(0);
+  // The voice server is kept awake while hearing is on (and for a while after typing or a line said).
+  useEffect(() => {
+    setHearingOn(hearingStatus === "listening");
+  }, [hearingStatus]);
   /** The floor-bar line or reaction being said now, if that is what it is (see the effect that pauses hearing). */
   const overTheirTalk = useRef<string | null>(null);
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getServerSettings);
@@ -188,8 +194,9 @@ function Screen() {
       voice.on("audioStart", () => logEvent({ type: "audio_start", at: Date.now() })),
       voice.on("end", (text) => dispatch({ type: "speakEnd", text })),
       voice.on("waiting", setVoiceWaiting),
-      voice.on("fallback", (text) => dispatch({ type: "lineNote", text, note: VOICE_FALLBACK })),
-      voice.on("backup", (text) => dispatch({ type: "lineNote", text, note: VOICE_BACKUP })),
+      // When the day's allowance is gone, "wasn't ready in time" would be wrong: say that it is used up.
+      voice.on("fallback", (text) => dispatch({ type: "lineNote", text, note: voice.capped ? VOICE_FALLBACK_USED_UP : VOICE_FALLBACK })),
+      voice.on("backup", (text) => dispatch({ type: "lineNote", text, note: voice.capped ? VOICE_BACKUP_USED_UP : VOICE_BACKUP })),
     ];
     voice.load();
     return () => offs.forEach((off) => off());
@@ -373,6 +380,9 @@ function Screen() {
     [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
+  useEffect(() => {
+    if (state.typed) noteVoiceActivity();
+  }, [state.typed]);
   const sayFloorLine = (text: string) => speak(text, { isReaction: true, floor: true });
 
   // Typing while the other person is still talking holds the floor, once for each turn they take.

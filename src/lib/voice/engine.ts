@@ -74,6 +74,8 @@ export interface VoiceEngineDeps {
 export class VoiceEngine {
   mode: VoiceMode = "loading";
   source: VoiceSource = "waking";
+  /** The voice server turned a line away because the day's allowance is used up; true until a line is made in the chosen voice again. */
+  capped = false;
   private lastReplies: string[] = [];
   private listeners: { [K in keyof Events]: Set<(v: Events[K]) => void> } = {
     start: new Set(),
@@ -355,7 +357,11 @@ export class VoiceEngine {
       case "progress":
         this.emit("progress", msg.value);
         return;
+      case "capped":
+        this.capped = true;
+        return;
       case "audio": {
+        if (!msg.backup) this.capped = false;
         const last = !msg.part || msg.part.to >= msg.part.of;
         const p = this.pending.get(msg.id);
         if (p) {

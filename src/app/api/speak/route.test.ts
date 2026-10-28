@@ -93,7 +93,10 @@ describe("/api/speak", () => {
     vi.stubEnv("MODAL_TOKEN_SECRET", "");
     vi.resetModules();
     ({ POST } = await import("./route"));
-    expect((await POST(req({ text: "Hi", voice: "m_gb_gentle", speed: 1 }))).status).toBe(503);
+    const unset = await POST(req({ text: "Hi", voice: "m_gb_gentle", speed: 1 }));
+    expect(unset.status).toBe(503);
+    // Told apart from a failing service, which the app treats as an outage: nothing is broken here.
+    expect(await unset.json()).toEqual({ error: "unconfigured" });
   });
 
   it("gives the wake call 55 s for a cold start and each line 25 s", async () => {
