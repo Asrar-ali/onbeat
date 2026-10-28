@@ -64,3 +64,18 @@ Reading it:
 - The 7B judge is still unreliable (70% agreement and 0 of 17 invented replies found on the gold set, above), so the hit-rate and invented-details rows are rough guides only.
 
 Live check on the production build against the same model (`tests/local/live.spec.ts`, test 2-5, port 3110): asked "Are you in any pain right now?", the app showed "Not sure." and "One moment, let me type that." (first reply 152 ms, all in 1243 ms). Ordinary questions ("Do you want a latte or a tea?", "Would you like a pain au chocolat?") were not rewritten.
+
+### After the polarity check (review rounds 1 and 2)
+
+A note must now also point the same way as the answer (a note that says "I take baclofen" or "Penicillin allergy" does not back "No."; "No known allergies" does not back "Yes, penicillin."), and a note backs birth, address and phone answers only if it names no one else. One more run of the same command on that code (`local-after2`):
+
+| | After the guard fix | After the polarity check |
+|---|---|---|
+| Top-3 hit rate (7B judge, 1 vote) | 92% | 93% |
+| Invented details (7B judge) | 1 of 155 | 2 of 151 |
+| Replies the validator dropped | 20 of 178 (11.2%) | 25 of 180 (13.9%) |
+| Replies the reply guard rewrote | 7 (5 scenarios) | 7 (same 5 scenarios: tom-t04, t07, t12, t16, t17) |
+| Empty answers | 0 | 1 |
+| Keystrokes saved | 82% | 84% |
+
+Nothing moved beyond sampling noise: the polarity check changes which cited notes back an answer, and in these 60 scenarios the 7B's cited notes rarely spoke to a sensitive question, so the guard rewrote the same number in the same scenarios. The validator drop rate went up from 11% to 14% with no change to the validator, which shows how much one run varies. The polarity cases themselves are covered by unit tests, not by this run.
