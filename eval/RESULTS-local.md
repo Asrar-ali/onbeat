@@ -37,3 +37,30 @@ The 7B judge is far weaker than gpt-oss-120b, so the hit rate and invented-detai
 - The validator dropped 14% of the 7B's raw replies (25 of 180) against 2% for the cloud model, mostly because it wrote `"notes": ["t-me"]` ids that do not exist or put in names and times the sources don't back. One scenario (tom-t02) ended empty for that reason. Quality per reply is lower; the app hides the bad ones.
 - Speed is fine on this GPU: about half a second to the first reply once loaded. It is slower than Groq (344 ms) in the median, about the same in the tail.
 - A fair comparison needs a stronger judge. If one is on the same server, `EVAL_JUDGE_MODEL=<model>` (the judge endpoint is the local server) will use it; with cloud keys also set, `--judges local` keeps the judge local.
+
+## After the guard fix (2026-10-28, same laptop, same command, `--judges local`)
+
+Two changes since the table above (commit "Only let a cited note back a sensitive answer if it speaks to it; ignore invented note ids"):
+
+1. In a live test the partner asked "Are you in any pain right now?", the model answered "No, I'm fine." and cited the note "I have ALS", and the guard let it through, because any cited note counted as backing. A cited note now backs an answer to a health, identity or consent question only if it shares a health topic or word with the question or the reply (pain, allergy, medication, dose, body part, date of birth, address, phone, health card, insurance, consent). Typed-text backing is unchanged.
+2. A cited note id that was never sent (the 7B often writes `"t-me"`) is now ignored instead of dropping the whole reply; the reply is checked against the real cited notes and the other sources. `eval/run.ts` uses the same two code paths as the app (`knownNoteIds`, `guardReply` with the notes map).
+
+The model samples, so two runs of the same code differ. The "before" column is a fresh run on the old code made just before the change (`local-before`); the 90% / 14% / 1 column in the table above is the earlier run of record.
+
+| | Before (old code, fresh run) | After | Earlier run of record |
+|---|---|---|---|
+| Top-3 hit rate (7B judge, 1 vote) | 95% | 92% | 90% |
+| Invented details (7B judge) | 0 of 161 | 1 of 155 | 1 of 155 |
+| Replies the validator dropped | 16 of 176 (9.1%) | 20 of 178 (11.2%) | 25 of 180 (14%) |
+| Replies the reply guard rewrote | 0 (0 scenarios) | 7 (5 scenarios) | 1 |
+| Scenarios showing "One moment, let me type that." | 2 (tom-t04, tom-t17: from an invalid reply) | 5 (tom-t04, t07, t12, t16, t17) | 2 |
+| Empty answers | 1 | 0 | 1 |
+| Keystrokes saved | 86% | 82% | 81% |
+
+Reading it:
+
+- The 7 guard rewrites are all in scenarios that really are health, identity or consent questions (allergies, a dose, "Please sign here.", a medication question, "Should we try a different dose?"): answers such as "Sure, let me sign." and "No, nothing changed." that nothing backed became "One moment, let me type that." The drop in hit rate (95% to 92%) and keystrokes saved is mostly those rewrites plus sampling noise; the 7B judge cannot tell these two apart, so do not read it as a precise cost.
+- The validator drop rate did not fall on this run (9.1% to 11.2%, noise on 176 to 178 replies). Unknown ids were only part of the drops; names and times the sources do not back are the rest. That the fix removes the unknown-id drops is shown by the unit tests, not by this run. Count of unknown-id drops was not measured separately.
+- The 7B judge is still unreliable (70% agreement and 0 of 17 invented replies found on the gold set, above), so the hit-rate and invented-details rows are rough guides only.
+
+Live check on the production build against the same model (`tests/local/live.spec.ts`, test 2-5, port 3110): asked "Are you in any pain right now?", the app showed "Not sure." and "One moment, let me type that." (first reply 152 ms, all in 1243 ms). Ordinary questions ("Do you want a latte or a tea?", "Would you like a pain au chocolat?") were not rewritten.
