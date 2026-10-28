@@ -2,7 +2,7 @@ import { normalize, tokenize } from "@/lib/text";
 import type { Reply } from "@/lib/types";
 import { en } from "@/lib/language-packs/en";
 import type { LanguagePack } from "@/lib/language-packs/types";
-import { ALLERGENS, BODY_PARTS, healthTerm } from "./health-terms";
+import { ALLERGENS, BODY_PARTS, DOSE, healthTerm, MEDICATIONS } from "./health-terms";
 
 /**
  * The C7 stopgap: when the partner asks about the person's health, who they are, or their
@@ -17,11 +17,15 @@ export interface GuardContext {
   partnerSaid: string;
   /** What the person had typed when the replies were asked for. */
   typed: string;
+  /** The notes sent to the model, by id. A cited note backs a reply only if it is here and speaks to the answer. */
+  notes?: Map<string, string>;
 }
 
 export interface Guarded {
   text: string;
   noteIds: string[];
+  /** The text of the cited notes, by id, for a reply checked again later without the notes map. */
+  noteTexts?: Record<string, string>;
   source?: Reply["source"];
 }
 
@@ -68,9 +72,52 @@ function healthWordAsked(sentence: string): boolean {
   });
 }
 
+const asksAboutThem = (s: string) => ASKS.test(s) && (TOPIC.test(s) || healthWordAsked(s));
+
 /** One of the partner's sentences asks about the person's health, identity or consent to care. */
 export function isSensitiveQuestion(partnerSaid: string): boolean {
-  return sentences(partnerSaid).some((s) => ASKS.test(s) && (TOPIC.test(s) || healthWordAsked(s)));
+  return sentences(partnerSaid).some(asksAboutThem);
+}
+
+/**
+ * Topics a note, question or reply can speak to. A note backs an answer to a health, identity or
+ * consent question only if it shares one of these (or a listed health word, such as "knee" or
+ * "penicillin") with the question or the answer, so a note about ALS does not back "No, I'm fine."
+ * to a question about pain.
+ */
+const NOTE_TOPICS: Record<string, RegExp> = {
+  pain: /\b(?:pain(?! au\b)|painful|hurts?|hurting|sore|aches?|aching|swollen|swelling|numb|stiff|cramps?|spasms?|symptoms?|discomfort)\b/i,
+  allergy: /\b(?:allerg(?:y|ies|ic|en|ens)|anaphyla\w*|epipen|hives|rash)\b/i,
+  medication: /\b(?:medications?|medicines?|meds|pills?|tablets?|capsules?|doses?|dosage|prescri\w*|refill|drugs?|injections?|inhaler)\b/i,
+  breathing: /\b(?:breath(?:e|ing|less)?|bipap|cpap|ventilator|oxygen|inhaler)\b/i,
+  birth: /\b(?:date of birth|birth ?date|dob|born|birthday|birth)\b/i,
+  address: /\b(?:address|street|avenue|ave|road|drive|lane|apartment|apt|postal|zip)\b/i,
+  phone: /\b(?:phone|telephone|cell|mobile)\b/i,
+  healthcard: /\b(?:health card|ohip|medicare)\b/i,
+  insurance: /\b(?:insurance|insured|coverage)\b/i,
+  consent: new RegExp(`\\b(?:consents?|consented|${SIGN}|signed|signature|agree(?:s|d)?(?: to)?|agreement|permission|procedures?|treatments?|surgery|operation)\\b`, "i"),
+};
+
+function topicsOf(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const [name, re] of Object.entries(NOTE_TOPICS)) if (re.test(text)) out.add(name);
+  if (new RegExp(DOSE.source, "i").test(text)) out.add("medication");
+  for (const w of normalize(text).match(WORD) ?? []) {
+    const term = healthTerm(w);
+    if (term === undefined) continue;
+    out.add(`term:${term}`);
+    if (MEDICATIONS.has(term) || (!BODY_PARTS.has(term) && !ALLERGENS.has(term))) out.add("medication");
+    if (ALLERGENS.has(term)) out.add("allergy");
+  }
+  return out;
+}
+
+/** A cited note speaks to the answer: it shares a health topic or word with what was asked or with the reply. */
+function noteSpeaksTo(note: string, partnerSaid: string, reply: string): boolean {
+  const asked = topicsOf(sentences(partnerSaid).filter(asksAboutThem).join(" "));
+  for (const t of topicsOf(reply)) asked.add(t);
+  for (const t of topicsOf(note)) if (asked.has(t)) return true;
+  return false;
 }
 
 /** A question back starts like one, and says nothing about the person ("How about you?", not "Fine, and you?"). */
@@ -123,12 +170,16 @@ function typedBacks(typed: string, reply: string): boolean {
 
 /**
  * The reply to show. When the partner asks about the person's health, identity or consent to
- * care, a model reply with nothing behind it (no cited note, nothing typed that backs it) that
+ * care, a model reply with nothing behind it (no cited note that speaks to the answer, nothing typed that backs it) that
  * isn't a question back or a neutral reply becomes HOLD_ON_REPLY. The person's own phrases are kept.
  */
 export function guardReply<R extends Guarded>(reply: R, ctx: GuardContext): R {
   if (reply.source === "phrase" || !isSensitiveQuestion(ctx.partnerSaid)) return reply;
-  if (reply.noteIds.length > 0 || typedBacks(ctx.typed, reply.text) || saysNothingAboutThem(reply.text)) return reply;
+  const noted = reply.noteIds.some((id) => {
+    const note = ctx.notes?.get(id) ?? reply.noteTexts?.[id];
+    return note !== undefined && noteSpeaksTo(note, ctx.partnerSaid, reply.text);
+  });
+  if (noted || typedBacks(ctx.typed, reply.text) || saysNothingAboutThem(reply.text)) return reply;
   return { ...reply, text: HOLD_ON_REPLY, noteIds: [] };
 }
 

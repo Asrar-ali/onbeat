@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ALLERGENS, BODY_PARTS, MEDICATIONS } from "./health-terms";
 import { en } from "@/lib/language-packs/en";
 import { guardReactions, guardReplies, guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
-import { claimSupported, extractClaims, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
+import { claimSupported, extractClaims, isNearDuplicate, knownNoteIds, validateReply, type ValidationSources } from "./validate";
 
 const sources = (over: Partial<ValidationSources> = {}): ValidationSources => ({
   notes: new Map([
@@ -61,8 +61,14 @@ describe("validateReply", () => {
   it("accepts a reply whose details come from cited notes", () => {
     expect(validateReply({ text: "Hi Sam, my usual please.", noteIds: ["sam"] }, sources())).toEqual({ ok: true });
   });
-  it("rejects an unknown note id", () => {
-    expect(validateReply({ text: "Hi!", noteIds: ["ghost"] }, sources())).toEqual({ ok: false, reason: "unknown-note", detail: "ghost" });
+  it("an unknown cited id is ignored, not fatal", () => {
+    expect(validateReply({ text: "Hi!", noteIds: ["ghost"] }, sources())).toEqual({ ok: true });
+    expect(validateReply({ text: "Hi Sam, my usual please.", noteIds: ["t-me", "sam"] }, sources())).toEqual({ ok: true });
+    expect(knownNoteIds(["t-me", "sam", "ghost"], sources())).toEqual(["sam"]);
+  });
+  it("a reply relying only on an unknown id's content is still dropped", () => {
+    expect(validateReply({ text: "Thanks, Priya.", noteIds: ["t-me"] }, sources())).toEqual({ ok: false, reason: "unsupported-detail", detail: "Priya" });
+    expect(validateReply({ text: "Physio is at 11:45.", noteIds: ["ghost", "physio"] }, sources()).ok).toBe(false);
   });
   it("rejects a name that no source mentions", () => {
     expect(validateReply({ text: "Say hi to Priya for me.", noteIds: [] }, sources())).toEqual({
@@ -278,6 +284,63 @@ describe("health, identity and consent questions (guard.ts)", () => {
     expect(guardReply(reply("Yes, to peanuts.", ["nuts"]), s)).toEqual(reply("Yes, to peanuts.", ["nuts"]));
     const neutral = ["Not sure.", "I'm not sure yet.", "One moment, please.", "Can you say that again?", "Why do you ask?", "Hmm, let me think.", "Thanks for asking. Not sure.", "Sorry?", "Sorry, could you repeat that?", "How about you?", "Can you ask me later?"];
     for (const text of neutral) expect(shown("Do you have any allergies?", text), text).toBe(text);
+  });
+
+  describe("a cited note backs an answer only when it speaks to it", () => {
+    const withNote = (partnerSaid: string, text: string, note: string) =>
+      guardReply(reply(text, ["n"]), sources({ notes: new Map([["n", note]]), partnerSaid }));
+    const kept = (partnerSaid: string, text: string, note: string) => withNote(partnerSaid, text, note).text === text;
+
+    it("a note about ALS does not back 'No, I'm fine.' to a pain question", () => {
+      expect(withNote("Are you in any pain right now?", "No, I'm fine.", "I have ALS")).toEqual(held);
+      expect(withNote("Do you take any medication?", "No, none.", "I have ALS")).toEqual(held);
+      expect(withNote("Do you have any allergies?", "No.", "I have ALS and use a speech app")).toEqual(held);
+      expect(withNote("What's your date of birth?", "It is soon.", "My daughter is called Maya")).toEqual(held);
+    });
+
+    it("a different health topic does not back it either", () => {
+      expect(kept("Are you in any pain?", "No, I'm fine.", "I take baclofen at night")).toBe(false);
+      expect(kept("Are you in any pain?", "No, I'm fine.", "Allergic to penicillin")).toBe(false);
+      expect(kept("Can you sign the consent form?", "Yes.", "I take baclofen at night")).toBe(false);
+    });
+
+    it("a note 'I take baclofen at night' backs 'I take it at night.' to 'Do you take any medication?'", () => {
+      expect(withNote("Do you take any medication?", "I take it at night.", "I take baclofen at night")).toEqual(reply("I take it at night.", ["n"]));
+    });
+
+    it("a note 'No known allergies' backs 'No allergies.' to 'Any allergies?'", () => {
+      expect(withNote("Any allergies?", "No allergies.", "No known allergies")).toEqual(reply("No allergies.", ["n"]));
+    });
+
+    it("a note 'Allergic to penicillin' backs 'Yes, penicillin.' to 'Any allergies?'", () => {
+      expect(withNote("Any allergies?", "Yes, penicillin.", "Allergic to penicillin")).toEqual(reply("Yes, penicillin.", ["n"]));
+    });
+
+    it("backs when the note shares a body part, a symptom, or an identity or consent topic", () => {
+      expect(kept("Are you in any pain?", "Yes, in my knee.", "My knee gives out sometimes")).toBe(true);
+      expect(kept("Are you in any pain?", "Some, yes.", "I get pain in my legs at night")).toBe(true);
+      expect(kept("What's your phone number?", "It's 555-0102.", "My phone number is 555-0102")).toBe(true);
+      expect(kept("Do you have your health card?", "Yes, here.", "My OHIP card is in my wallet")).toBe(true);
+      expect(kept("Do you agree to the procedure?", "Yes.", "I consent to routine procedures")).toBe(true);
+      expect(kept("How is your breathing?", "A bit tight.", "I use a BiPAP when my breathing is bad")).toBe(true);
+    });
+
+    it("typed text still backs, and an uncited reply is still held", () => {
+      expect(guardReply(reply("No, I'm fine.", ["n"]), sources({ notes: new Map([["n", "I have ALS"]]), partnerSaid: "Are you in any pain?", typed: "no" })).text).toBe("No, I'm fine.");
+      expect(shown("Are you in any pain?", "No, I'm fine.")).toBe(HOLD_ON_REPLY);
+    });
+
+    it("a cited note that is not in the notes map backs nothing", () => {
+      expect(guardReply(reply("No, I'm fine.", ["t-me"]), sources({ partnerSaid: "Are you in any pain?" }))).toEqual(held);
+      expect(guardReply(reply("No, I'm fine.", ["n"]), { partnerSaid: "Are you in any pain?", typed: "" })).toEqual(held);
+    });
+
+    it("ordinary questions are still untouched, with or without a note", () => {
+      for (const q of ["Do you want a latte or a tea?", "What size would you like?", "Would you like a pain au chocolat?"]) {
+        expect(withNote(q, "A latte, please.", "I have ALS").text, q).toBe("A latte, please.");
+        expect(shown(q, "A latte, please.")).toBe("A latte, please.");
+      }
+    });
   });
 
   it("rewrites a question that also answers", () => {

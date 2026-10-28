@@ -8,7 +8,7 @@ import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequest
 import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
 import { fetchWithSession } from "@/lib/session-client";
 import { guardReactions, guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
-import { isNearDuplicate, validateReply, type ValidationSources } from "./validate";
+import { isNearDuplicate, knownNoteIds, validateReply, type ValidationSources } from "./validate";
 
 export interface SuggestInput extends RequestInput {
   /** How much the request matters when the budget is low. Defaults to "final". */
@@ -181,7 +181,10 @@ export class SuggestClient {
         if (replies.length >= 3) return;
         const valid = validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok;
         if (!valid && !sensitive) return;
-        const reply: Reply = valid ? { text: parsed.text, noteIds: parsed.noteIds, source: "model" } : { text: HOLD_ON_REPLY, noteIds: [], source: "model" };
+        // Ids the model made up are dropped from what the reply cites.
+        const noteIds = valid ? knownNoteIds(parsed.noteIds, sources) : [];
+        const noteTexts = Object.fromEntries(noteIds.map((id) => [id, sources.notes.get(id) ?? ""]));
+        const reply: Reply = valid ? { text: parsed.text, noteIds, ...(noteIds.length ? { noteTexts } : {}), source: "model" } : { text: HOLD_ON_REPLY, noteIds: [], source: "model" };
         if (accepted.some((r) => isNearDuplicate(r.text, reply.text))) return;
         accepted.push(reply);
         // Unbacked answers to such a question become "One moment, let me type that.", shown once.

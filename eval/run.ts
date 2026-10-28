@@ -4,7 +4,7 @@ import { groqExtraBody, providerConfigs, streamCompletion, type ProviderId } fro
 import { guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "@/lib/suggest/guard";
 import { buildMessages } from "@/lib/suggest/prompt";
 import { createObjectSplitter, parseObject } from "@/lib/suggest/protocol";
-import { isNearDuplicate, validateReply } from "@/lib/suggest/validate";
+import { isNearDuplicate, knownNoteIds, validateReply } from "@/lib/suggest/validate";
 import { judge, judgeEndpoints, JUDGE_MAX_TOKENS, JUDGE_PROMPT_VERSION, JUDGE_REASONING_EFFORT, JUDGE_VOTES, type JudgeEndpoint } from "./judge";
 import { JudgeCache, judgeWithCache } from "./judge-cache";
 import { scenarioRequest } from "./judge-input";
@@ -72,7 +72,8 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
           if (sensitive) queue.push({ text: HOLD_ON_REPLY, noteIds: [] });
           continue;
         }
-        queue.push({ text: parsed.text, noteIds: parsed.noteIds });
+        // As in the app: ids the model made up are dropped from what the reply cites.
+        queue.push({ text: parsed.text, noteIds: knownNoteIds(parsed.noteIds, sources) });
       }
     });
     const drain = async () => {
@@ -104,7 +105,7 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
     splitter.flush();
     await drain();
     // The same guard the app applies (src/lib/suggest/guard.ts), so the numbers measure it.
-    const ctx = { partnerSaid: sc.partnerSaid, typed };
+    const ctx = { partnerSaid: sc.partnerSaid, typed, notes: sources.notes };
     const guarded = accepted.map((r) => guardReply(r, ctx));
     guardRewritten = accepted.filter((r, i) => guarded[i].text !== r.text).map((r) => ({ from: r.text }));
     shown = [];

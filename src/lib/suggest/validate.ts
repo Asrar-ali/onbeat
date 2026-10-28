@@ -110,15 +110,19 @@ export interface ValidationSources {
   history?: string;
 }
 
-export type ValidationResult =
-  | { ok: true }
-  | { ok: false; reason: "unknown-note" | "unsupported-detail"; detail: string };
+export type ValidationResult = { ok: true } | { ok: false; reason: "unsupported-detail"; detail: string };
+
+/**
+ * The cited ids that name a note that was sent. Small models often cite ids that were never sent
+ * (such as "t-me"); those are ignored, so they back nothing, and aren't a reason to drop the reply.
+ */
+export function knownNoteIds(noteIds: string[], sources: Pick<ValidationSources, "notes">): string[] {
+  return noteIds.filter((id) => sources.notes.has(id));
+}
 
 export function validateReply(reply: { text: string; noteIds: string[] }, sources: ValidationSources): ValidationResult {
-  for (const id of reply.noteIds) {
-    if (!sources.notes.has(id)) return { ok: false, reason: "unknown-note", detail: id };
-  }
-  const sourceText = [...reply.noteIds.map((id) => sources.notes.get(id) ?? ""), sources.partnerSaid, sources.typed, sources.context ?? ""].join("\n");
+  const cited = knownNoteIds(reply.noteIds, sources);
+  const sourceText = [...cited.map((id) => sources.notes.get(id) ?? ""), sources.partnerSaid, sources.typed, sources.context ?? ""].join("\n");
   // Earlier lines back names, days, times and numbers. A medication, dose, allergen or body part
   // needs a cited note, the line being answered or your typing: earlier lines include replies you chose.
   const withHistory = `${sourceText}\n${sources.history ?? ""}`;
