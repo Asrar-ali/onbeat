@@ -39,6 +39,13 @@ export interface Hearing {
   stop(): void;
   pause(): void;
   resume(afterMs?: number): void;
+  /**
+   * Stop feeding sound for a short line spoken over the other person (a floor-bar line or a reaction),
+   * keeping what was half-heard so the turn finishes after the line. Unlike `pause`, nothing is reset.
+   */
+  mute(): void;
+  /** Feed sound again after `afterMs`. */
+  unmute(afterMs?: number): void;
 }
 
 export interface HearingDeps {
@@ -71,6 +78,8 @@ export class HearingEngine implements Hearing {
   private ready = false;
   private loading = false;
   private paused = false;
+  /** Sound isn't fed, but the worker keeps what it has heard (see `mute`). */
+  private muted = false;
   private resumeTimer: ReturnType<typeof setTimeout> | undefined;
   private startToken = 0;
   private lastLevelAt = -Infinity;
@@ -139,6 +148,7 @@ export class HearingEngine implements Hearing {
     this.dropPending();
     clearTimeout(this.resumeTimer);
     this.paused = false;
+    this.muted = false;
     this.mic?.stop();
     this.mic = null;
     this.worker?.postMessage({ type: "reset" });
@@ -150,6 +160,7 @@ export class HearingEngine implements Hearing {
   /** Stop hearing for now (the app is speaking), dropping anything half-heard. */
   pause(): void {
     clearTimeout(this.resumeTimer);
+    this.muted = false;
     if (this.paused) return;
     this.paused = true;
     this.worker?.postMessage({ type: "reset" });
@@ -161,6 +172,23 @@ export class HearingEngine implements Hearing {
     clearTimeout(this.resumeTimer);
     this.resumeTimer = setTimeout(() => {
       this.paused = false;
+      this.muted = false;
+    }, afterMs);
+  }
+
+  mute(): void {
+    clearTimeout(this.resumeTimer);
+    this.muted = true;
+  }
+
+  unmute(afterMs = 0): void {
+    clearTimeout(this.resumeTimer);
+    if (afterMs <= 0) {
+      this.muted = false;
+      return;
+    }
+    this.resumeTimer = setTimeout(() => {
+      this.muted = false;
     }, afterMs);
   }
 
@@ -187,6 +215,7 @@ export class HearingEngine implements Hearing {
     this.dropPending();
     clearTimeout(this.resumeTimer);
     this.paused = false;
+    this.muted = false;
     this.mic?.stop();
     this.mic = null;
     this.clearPartial();
@@ -202,9 +231,10 @@ export class HearingEngine implements Hearing {
     const now = this.deps.now?.() ?? Date.now();
     if (now - this.lastLevelAt >= (this.deps.levelEveryMs ?? 100)) {
       this.lastLevelAt = now;
-      this.emit("level", this.paused ? 0 : level);
+      this.emit("level", this.paused || this.muted ? 0 : level);
     }
-    if (!this.active || !this.worker) return;
+    // Muted: the worker keeps its place and the half-heard words, and the turn ends once sound is fed again.
+    if (!this.active || this.muted || !this.worker) return;
     this.worker.postMessage({ type: "audio", samples }, [samples.buffer as ArrayBuffer]);
   }
 

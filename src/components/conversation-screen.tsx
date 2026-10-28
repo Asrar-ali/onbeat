@@ -168,6 +168,8 @@ function Screen() {
   const subscribeHearing = useCallback((cb: () => void) => (hearing ? hearing.on("status", cb) : () => {}), [hearing]);
   const hearingStatus = useSyncExternalStore<HearingStatus>(subscribeHearing, () => hearing?.status ?? "off", () => "off");
   const [hearingProgress, setHearingProgress] = useState(0);
+  /** The floor-bar line or reaction being said now, if that is what it is (see the effect that pauses hearing). */
+  const overTheirTalk = useRef<string | null>(null);
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getServerSettings);
   const [gaps, setGaps] = useState<number[]>(() => (typeof window === "undefined" ? [] : loadGaps()));
   // The response gap is a timing like the rest of the measurement log: kept only while that is on.
@@ -194,18 +196,25 @@ function Screen() {
   }, [voice]);
 
   // The microphone would hear the app's own voice: pause while it speaks and a moment after.
+  // A floor-bar line or a reaction is said over the other person, who is usually still talking: those
+  // only mute the microphone, so what they have said so far is kept and their turn completes after.
   // Listening carries on under the setup and voice views, where samples play.
   useEffect(() => {
     if (!voice || !hearing) return;
-    const pause = () => hearing.pause();
+    const quiet = (text: string) => overTheirTalk.current === text;
+    const pause = (text: string) => (quiet(text) ? hearing.mute() : hearing.pause());
     const resume = () => hearing.resume(400);
     // While a line waits for the chosen voice nothing is playing, so the other person is still heard.
-    const waiting = (on: boolean) => (on ? hearing.resume(0) : hearing.pause());
+    const waiting = (on: boolean) => {
+      const soft = overTheirTalk.current !== null;
+      if (on) return soft ? hearing.unmute(0) : hearing.resume(0);
+      return soft ? hearing.mute() : hearing.pause();
+    };
     const offs = [
       voice.on("start", pause),
       voice.on("waiting", waiting),
       voice.on("end", resume),
-      voice.on("sampleStart", pause),
+      voice.on("sampleStart", () => hearing.pause()),
       voice.on("sampleEnd", resume),
     ];
     return () => offs.forEach((off) => off());
@@ -309,7 +318,7 @@ function Screen() {
     if (hearingStatus === "listening" || hearingStatus === "loading") {
       hearing.stop();
       gapTimer.reset();
-    shown.reset();
+      shown.reset();
     } else if (!settings.privacyChoicesAsked) {
       // Nothing is heard until the choices are saved; Save and listen then starts it.
       setPrivacyOpen(true);
@@ -347,6 +356,7 @@ function Screen() {
         const how = opts?.quick ? { index: null, mode: "typed" as const } : shown.classify(t);
         logEvent({ type: "reply_chosen", at: Date.now(), ...how });
       }
+      overTheirTalk.current = opts?.isReaction ? t : null;
       void voice.speak(t);
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
@@ -366,9 +376,12 @@ function Screen() {
   const sayFloorLine = (text: string) => speak(text, { isReaction: true, floor: true });
 
   // Typing while the other person is still talking holds the floor, once for each turn they take.
+  // Their turn is over when it becomes a line, not when the live caption goes empty.
+  const heldPartnerTurn = state.turns.findLast((t) => t.speaker === "partner");
   useAutoHold({
     enabled: settings.autoHold,
     partnerTalking: state.partnerPartial !== "",
+    turnKey: heldPartnerTurn ? `${heldPartnerTurn.id}:${heldPartnerTurn.endedAt ?? ""}` : "",
     typed: state.typed,
     speaking: state.speaking !== null,
     onHold: () => {

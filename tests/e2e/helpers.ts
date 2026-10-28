@@ -124,6 +124,8 @@ export async function installFakeHearing(page: Page, startsAs: "listening" | "de
       },
       pause() {},
       resume() {},
+      mute() {},
+      unmute() {},
     };
     const w = window as unknown as { __onbeatHearing: unknown; __hear: typeof emit };
     w.__onbeatHearing = fake;

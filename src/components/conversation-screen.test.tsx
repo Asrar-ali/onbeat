@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
 import { forgetSettings } from "@/lib/settings";
@@ -69,6 +70,8 @@ const h = vi.hoisted(() => {
     stop: () => {},
     pause: () => {},
     resume: () => {},
+    mute: () => {},
+    unmute: () => {},
   };
   const hear = (event: string, v: unknown) => {
     for (const cb of hearingListeners[event]) cb(v);
@@ -234,6 +237,8 @@ beforeEach(() => {
   h.hearing.stop = vi.fn();
   h.hearing.pause = vi.fn();
   h.hearing.resume = vi.fn();
+  h.hearing.mute = vi.fn();
+  h.hearing.unmute = vi.fn();
   h.learnBodies.length = 0;
   h.logged.length = 0;
   h.setLearnAnswer(() => []);
@@ -1010,6 +1015,111 @@ describe("ConversationScreen floor bar", () => {
     act(() => h.hear("partial", "What size would"));
     await userEvent.type(screen.getByLabelText("Type a reply"), "Lar");
     expect(bar().getAllByRole("button")).toHaveLength(5);
+  });
+
+  /** The real hearing engine, with a fake worker and microphone, stands in for the page's hearing. */
+  async function withRealHearing() {
+    const worker = {
+      sent: [] as { type: string }[],
+      onmessage: null as ((e: MessageEvent) => void) | null,
+      onerror: null,
+      postMessage(m: { type: string }) {
+        this.sent.push(m);
+      },
+      terminate() {},
+      reply(m: unknown) {
+        act(() => this.onmessage?.({ data: m } as MessageEvent));
+      },
+    };
+    let feedMic: (samples: Float32Array, level: number) => void = () => {};
+    const engine = new HearingEngine({
+      createWorker: () => worker,
+      openMic: async (onChunk) => {
+        feedMic = onChunk;
+        return { stop: () => {} };
+      },
+      model: "moonshine",
+    });
+    const saved = { on: h.hearing.on, pause: h.hearing.pause, resume: h.hearing.resume, mute: h.hearing.mute, unmute: h.hearing.unmute };
+    Object.assign(h.hearing, {
+      on: engine.on.bind(engine),
+      pause: engine.pause.bind(engine),
+      resume: engine.resume.bind(engine),
+      mute: engine.mute.bind(engine),
+      unmute: engine.unmute.bind(engine),
+    });
+    return {
+      worker,
+      engine,
+      feed: () => feedMic(new Float32Array(4), 0.5),
+      audioSent: () => worker.sent.filter((m) => m.type === "audio").length,
+      listen: async () => {
+        await act(async () => {
+          await engine.start();
+        });
+        worker.reply({ type: "ready" });
+      },
+      restore: () => Object.assign(h.hearing, saved),
+    };
+  }
+
+  it("a floor-bar tap while they talk keeps what they said so far, and the turn still completes after the line", async () => {
+    const real = await withRealHearing();
+    try {
+      await startWithMaya();
+      await real.listen();
+      real.worker.reply({ type: "speechStart" });
+      real.worker.reply({ type: "partial", text: "What size would", ms: 50 });
+      expect(screen.getByText("What size would…")).toBeInTheDocument();
+
+      await userEvent.click(bar().getByRole("button", { name: "Mm-hmm." }));
+      // The caption stays, and the worker is neither reset nor fed the app's own voice.
+      expect(screen.getByText("What size would…")).toBeInTheDocument();
+      expect(real.worker.sent.some((m) => m.type === "reset")).toBe(false);
+      real.feed();
+      expect(real.audioSent()).toBe(0);
+
+      act(() => h.emit("end", "Mm-hmm."));
+      real.worker.reply({ type: "turnEnd", text: "What size would you like?", endedAt: Date.now(), ms: 50 });
+      expect(screen.getByText("What size would you like?")).toBeInTheDocument();
+      expect(screen.queryByText("(still talking)")).not.toBeInTheDocument();
+    } finally {
+      real.restore();
+    }
+  });
+
+  it("a reaction while they talk keeps their caption too, but a reply of the user's own still pauses and clears it", async () => {
+    const real = await withRealHearing();
+    try {
+      await startWithMaya();
+      await real.listen();
+      real.worker.reply({ type: "partial", text: "What size would", ms: 50 });
+      act(() => h.requests.at(-1)?.onUpdate({ replies: [reply("Large, please.")], reactions: [{ id: "r1", text: "Thanks!" }], done: true }));
+      await userEvent.click(screen.getByRole("button", { name: "Thanks!" }));
+      expect(screen.getByText("What size would…")).toBeInTheDocument();
+      act(() => h.emit("end", "Thanks!"));
+
+      await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+      expect(screen.queryByText("What size would…")).not.toBeInTheDocument();
+    } finally {
+      real.restore();
+    }
+  });
+
+  it("waiting for the voice for a floor line doesn't clear the caption either", async () => {
+    const real = await withRealHearing();
+    try {
+      await startWithMaya();
+      await real.listen();
+      real.worker.reply({ type: "partial", text: "What size would", ms: 50 });
+      await userEvent.click(bar().getByRole("button", { name: "Wait, I have more." }));
+      act(() => h.emit("waiting", true));
+      act(() => h.emit("waiting", false));
+      expect(screen.getByText("What size would…")).toBeInTheDocument();
+      expect(real.worker.sent.some((m) => m.type === "reset")).toBe(false);
+    } finally {
+      real.restore();
+    }
   });
 
   it("auto-hold speaks once per partner turn only when enabled", async () => {

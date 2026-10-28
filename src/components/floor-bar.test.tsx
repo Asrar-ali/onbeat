@@ -56,7 +56,7 @@ describe("useAutoHold", () => {
   /** The hook's inputs as they change over a conversation. */
   const setup = (first: Partial<Args> = {}) => {
     const onHold = vi.fn();
-    let args: Args = { enabled: true, partnerTalking: false, typed: "", speaking: false, onHold, ...first };
+    let args: Args = { enabled: true, partnerTalking: false, turnKey: "t0", typed: "", speaking: false, onHold, ...first };
     const hook = renderHook((props: Args) => useAutoHold(props), { initialProps: args });
     return {
       onHold,
@@ -84,12 +84,28 @@ describe("useAutoHold", () => {
   it("holds again in the next turn", () => {
     const { onHold, change } = setup({ partnerTalking: true });
     change({ typed: "h" });
-    change({ partnerTalking: false });
+    // Their turn ends (it becomes a line), then they talk again.
+    change({ partnerTalking: false, turnKey: "t1" });
     change({ typed: "hi" });
     expect(onHold).toHaveBeenCalledTimes(1);
     change({ partnerTalking: true });
     change({ typed: "hi t" });
     expect(onHold).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not hold again when their caption blinks empty in the middle of the same turn", () => {
+    const { onHold, change } = setup({ partnerTalking: true });
+    change({ typed: "h" });
+    expect(onHold).toHaveBeenCalledTimes(1);
+    // The caption is cleared (for example hearing paused for a line) and comes back, with no turn ended.
+    change({ partnerTalking: false });
+    change({ partnerTalking: true });
+    change({ typed: "hi" });
+    change({ partnerTalking: false });
+    change({ typed: "hi t" });
+    change({ partnerTalking: true });
+    change({ typed: "hi th" });
+    expect(onHold).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing while it is off", () => {

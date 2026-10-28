@@ -395,3 +395,75 @@ describe("HearingEngine with cloud captions", () => {
     expect(events).toEqual(["turn:Hello."]);
   });
 });
+
+describe("HearingEngine muted for a short spoken line", () => {
+  async function listening() {
+    const s = setup();
+    const events: string[] = [];
+    s.engine.on("partial", (p) => events.push(`partial:${p}`));
+    s.engine.on("turnEnd", (t) => events.push(`turn:${t.text}`));
+    await s.engine.start();
+    s.worker.reply({ type: "ready" });
+    return { ...s, events };
+  }
+
+  it("stops feeding the microphone but keeps the half-heard words and the worker's place", async () => {
+    const { engine, worker, events, feed } = await listening();
+    worker.reply({ type: "partial", text: "What size would", ms: 50 });
+    feed();
+    expect(worker.count("audio")).toBe(1);
+    engine.mute();
+    feed();
+    feed();
+    expect(worker.count("audio")).toBe(1);
+    expect(worker.count("reset")).toBe(0);
+    expect(events).toEqual(["partial:What size would"]);
+  });
+
+  it("lets the turn finish after the line: the partial becomes a turn", async () => {
+    const { engine, worker, events, feed } = await listening();
+    worker.reply({ type: "partial", text: "What size would", ms: 50 });
+    engine.mute();
+    engine.unmute();
+    worker.reply({ type: "partial", text: "What size would you like", ms: 50 });
+    feed();
+    expect(worker.count("audio")).toBe(1);
+    worker.reply({ type: "turnEnd", text: "What size would you like?", endedAt: 1, ms: 50 });
+    expect(events).toEqual(["partial:What size would", "partial:What size would you like", "turn:What size would you like?"]);
+  });
+
+  it("hears again after the delay given to unmute", async () => {
+    vi.useFakeTimers();
+    const { engine, worker, feed } = await listening();
+    engine.mute();
+    engine.unmute(400);
+    feed();
+    expect(worker.count("audio")).toBe(0);
+    vi.advanceTimersByTime(400);
+    feed();
+    expect(worker.count("audio")).toBe(1);
+  });
+
+  it("is still deaf while paused for a line that is being said, even when unmuted", async () => {
+    vi.useFakeTimers();
+    const { engine, worker, feed } = await listening();
+    engine.mute();
+    engine.pause();
+    engine.unmute();
+    feed();
+    expect(worker.count("audio")).toBe(0);
+    engine.resume();
+    vi.advanceTimersByTime(1);
+    feed();
+    expect(worker.count("audio")).toBe(1);
+  });
+
+  it("a hard pause after a mute still resets and clears the partial", async () => {
+    const { engine, worker, events } = await listening();
+    worker.reply({ type: "partial", text: "What size", ms: 50 });
+    engine.mute();
+    engine.pause();
+    expect(worker.count("reset")).toBe(1);
+    expect(events).toEqual(["partial:What size", "partial:"]);
+  });
+});

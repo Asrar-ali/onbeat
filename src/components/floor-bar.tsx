@@ -40,10 +40,13 @@ export function FloorBar({ tone, onSay }: { tone: FloorTone; onSay: (text: strin
 /**
  * Says the hold line once for each turn the other person takes, when the user starts typing while
  * they are still talking. Not while a line of the user's own is being spoken: that would cut it off.
+ * A turn is over when it becomes a line (`turnKey` changes), not when their live caption goes empty:
+ * the caption can blink empty mid-turn, and the hold must not be said again then.
  */
 export function useAutoHold({
   enabled,
   partnerTalking,
+  turnKey,
   typed,
   speaking,
   onHold,
@@ -51,6 +54,8 @@ export function useAutoHold({
   enabled: boolean;
   /** The other person is part-way through a turn. */
   partnerTalking: boolean;
+  /** Names the last turn of theirs that finished; it changes when another does (or one carries on). */
+  turnKey: string;
   typed: string;
   speaking: boolean;
   onHold: () => void;
@@ -62,8 +67,8 @@ export function useAutoHold({
     onHoldRef.current = onHold;
   });
   useEffect(() => {
-    if (!partnerTalking) heldThisTurn.current = false;
-  }, [partnerTalking]);
+    heldThisTurn.current = false;
+  }, [turnKey]);
   useEffect(() => {
     const before = lastTyped.current;
     lastTyped.current = typed;
