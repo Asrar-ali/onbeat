@@ -104,19 +104,44 @@ const TOPICS: Record<string, RegExp> = {
  * "My birthday is March 2nd", "Born March 2nd, 1960", "I'm 64, born on March 2nd". Anything else on these
  * topics ("Maya phone 555-0102", "My GP phone: 555-0102", "Phone: physio 555-0102", "Clinic address: ...")
  * backs nothing: a list of other people and places can never be complete, a list of own shapes can.
+ * And the value the reply gives (the number, date or street) must be the one in such a clause, so
+ * "Maya's cell is 555-0199" in the same note does not back "555-0199".
  */
+type Identity = "phone" | "address" | "birth";
+
 const PHONE_VALUE = /\+?[\d(][\d\s().-]{5,}\d/;
-const HOUSE_ADDRESS = /\d+[a-z]?[\s-]+\p{L}[\p{L}\d .'’-]*(?:,\s*\p{L}[\p{L} .'’-]*)*/u;
-const DATE_VALUE =
-  /(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s*\d{4})?|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:,?\s*\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})/;
-const own = (head: RegExp, value: RegExp) => new RegExp(`^${head.source}${value.source}$`, "iu");
-const OWN_PHONE = [own(/(?:my )?(?:phone|cell|mobile|telephone|number)(?: number)?(?: is|:)\s*/, PHONE_VALUE)];
-const OWN_ADDRESS = [own(/(?:my )?(?:home|address|home address)(?: is|:)\s*/, HOUSE_ADDRESS), own(/i live (?:at|on) /, HOUSE_ADDRESS)];
-const OWN_BIRTH = [
-  own(/(?:my )?(?:birthday|birth ?date|date of birth|dob)(?: is|:)\s*/, DATE_VALUE),
-  own(/(?:i was )?born (?:on )?/, DATE_VALUE),
-  own(/i'?m \d+, born (?:on )?/, DATE_VALUE),
-];
+const HOUSE_ADDRESS = /\d+[a-z]?[\s-]+\p{L}[\p{L}\d .'’-]*/u;
+const STREET_TYPE = /(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|way|crescent|cres|boulevard|blvd|place|pl|terrace|trail|circle)\b/;
+const STREET_ONLY = new RegExp(/\p{L}[\p{L} .'’-]*\s+/u.source + STREET_TYPE.source, "u");
+const MONTH = /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?/;
+const DATE_VALUE = new RegExp(
+  "(?:" + MONTH.source + /\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s*\d{4})?/.source + "|" + /\d{1,2}(?:st|nd|rd|th)?\s+/.source + MONTH.source + /(?:,?\s*\d{4})?/.source +
+    "|" + /\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/.source + ")",
+  "i",
+);
+/** A trailing clause about the person themselves is fine: "My cell is 555-0102, I have two kids". */
+const FIRST_PERSON_TAIL = /(?:,\s*(?:i|i'm|i've|my)\b.*)?/;
+/** After a street, only a plain city, province or state and a postal code. */
+const CITY_TAIL = /(?:,\s*\p{L}+(?:[ -]\p{L}+){0,2}(?:,?\s+\p{L}{2,})?(?:,?\s+(?:[a-z]\d[a-z]\s?\d[a-z]\d|\d{5}(?:-\d{4})?))?)?/u;
+/** After a birth date, "in Toronto" or ", Toronto". */
+const BIRTH_PLACE = /(?:(?:,\s*|\s+in\s+)\p{L}+(?:[ -]\p{L}+){0,2})?/u;
+/** Words that make a tail someone else's place, or a person. */
+const OTHER_PLACE = /\b(?:place|house|home|clinic|office|work|school|hospital|pharmacy|dr|mr|mrs|ms|doctor|nurse|mom|mum|dad|sister|brother|daughter|son|wife|husband|friend|contact|emergency)\b|['’]s\b/i;
+
+const own = (head: RegExp, value: RegExp, tail: RegExp) => new RegExp("^" + head.source + "(?<v>" + value.source + ")" + tail.source + "$", "iu");
+const LABEL = /(?:\s+is\s+|:\s*|\s+)/;
+const SHAPES: Record<Identity, RegExp[]> = {
+  phone: [own(new RegExp(/(?:my )?(?:phone|cell|mobile|telephone|number)(?: number)?/.source + LABEL.source), PHONE_VALUE, FIRST_PERSON_TAIL)],
+  address: [
+    own(new RegExp(/(?:my )?(?:home|address|home address)/.source + LABEL.source), HOUSE_ADDRESS, new RegExp(CITY_TAIL.source + FIRST_PERSON_TAIL.source)),
+    own(/i live (?:at|on) /, new RegExp("(?:" + HOUSE_ADDRESS.source + "|" + STREET_ONLY.source + ")"), new RegExp(CITY_TAIL.source + FIRST_PERSON_TAIL.source)),
+  ],
+  birth: [
+    own(new RegExp(/(?:my )?(?:birthday|birth ?date|date of birth|dob)/.source + LABEL.source), DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+    own(/(?:i was )?born (?:on )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+    own(/i'?m \d+, born (?:on )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+  ],
+};
 
 /** The sentences and lines of a note, without their closing punctuation. */
 const clausesOf = (note: string) =>
@@ -124,15 +149,96 @@ const clausesOf = (note: string) =>
     .split(/[.!?]+(?:\s+|$)|[\n;]+/)
     .map((c) => c.trim())
     .filter(Boolean);
-const writtenAs = (note: string, shapes: RegExp[]) => clausesOf(note).some((c) => shapes.some((re) => re.test(c)));
+
+/** What each clause written as the person's own gives: the value after the label. */
+function ownValues(note: string, topic: Identity): string[] {
+  const out: string[] = [];
+  for (const clause of clausesOf(note)) {
+    for (const re of SHAPES[topic]) {
+      const value = re.exec(clause)?.groups?.v;
+      if (value === undefined) continue;
+      // The city after a street can't be someone's place ("14 Elm Street, Maya house").
+      const tail = clause.slice(clause.indexOf(value) + value.length).split(/,\s*(?:i|i'm|i've|my)\b/i)[0];
+      if (topic === "address" && OTHER_PLACE.test(tail)) continue;
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+const PHONE_ANY = new RegExp(PHONE_VALUE.source, "g");
+const DATE_ANY = new RegExp(DATE_VALUE.source, "gi");
+const ADDRESS_ANY = new RegExp(/(?:(\d+[a-z]?)[\s-]+(?:\p{L}+[\s-]+){0,2})?(\p{L}+)\s+/u.source + STREET_TYPE.source, "giu");
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** The numbers, dates or streets in a text, written so that two ways of writing one compare equal. */
+function valuesIn(topic: Identity, text: string): string[] {
+  const out: string[] = [];
+  if (topic === "phone") {
+    for (const m of text.matchAll(PHONE_ANY)) {
+      const digits = m[0].replace(/\D/g, "");
+      if (digits.length >= 7) out.push(digits);
+    }
+  } else if (topic === "birth") {
+    for (const m of text.matchAll(DATE_ANY)) {
+      const t = m[0].toLowerCase();
+      const nums = (t.match(/\d+/g) ?? []).map(Number);
+      const month = MONTHS.findIndex((x) => /[a-z]+/.exec(t)?.[0].startsWith(x));
+      let pair: number[];
+      let year: number | undefined;
+      if (month >= 0) {
+        pair = [month + 1, nums.find((n) => n >= 1 && n <= 31) ?? NaN];
+        year = nums.find((n) => n >= 1000);
+      } else if (nums[0] >= 1000) {
+        pair = [nums[1], nums[2]];
+        year = nums[0];
+      } else {
+        pair = [nums[0], nums[1]];
+        year = nums[2] === undefined ? undefined : nums[2] < 100 ? (nums[2] > 30 ? 1900 : 2000) + nums[2] : nums[2];
+      }
+      if (pair.some((n) => !Number.isFinite(n))) continue;
+      out.push(`${pair.sort((a, b) => a - b).join("-")}|${year ?? ""}`);
+    }
+  } else {
+    for (const m of text.matchAll(ADDRESS_ANY)) out.push(`${m[1] ?? ""}|${m[2].toLowerCase()}`);
+    // "14 Elm" with no street type.
+    if (out.length === 0) {
+      const m = /^(\d+[a-z]?)[\s-]+(\p{L}+)/u.exec(text);
+      if (m) out.push(`${m[1]}|${m[2].toLowerCase()}`);
+    }
+  }
+  return out;
+}
+
+function sameValue(topic: Identity, a: string, b: string): boolean {
+  if (topic === "phone") return a === b || (Math.min(a.length, b.length) >= 7 && (a.endsWith(b) || b.endsWith(a)));
+  const [a1, a2 = ""] = a.split("|");
+  const [b1, b2 = ""] = b.split("|");
+  // A date is "month-day|year", a street "number|name"; a missing year or number matches any.
+  if (topic === "birth") return a1 === b1 && (!a2 || !b2 || a2 === b2);
+  return a2 === b2 && (!a1 || !b1 || a1 === b1);
+}
+
+/**
+ * A number, date or street in the reply must be one the note gives as the person's own.
+ */
+function valuesBound(note: string, reply: string): boolean {
+  for (const topic of ["phone", "birth", "address"] as const) {
+    const own = ownValues(note, topic).flatMap((v) => valuesIn(topic, v));
+    if (own.length === 0) continue;
+    const given = valuesIn(topic, reply);
+    if (!given.every((g) => own.some((o) => sameValue(topic, g, o)))) return false;
+  }
+  return true;
+}
 
 const CONSENT_NOTE = /\b(?:consents?|consented|signing|signed|signature|agrees? to|permission)\b|(?<!\b(?:a|the|that|this|no|any|good|bad|stop|street|road|exit|warning|your|star) )\bsign(?! (?:up|in|out|language|of)\b)/i;
 
 /** Topics a note speaks to; the person's own identity topics only when a clause is written as their own. */
 const NOTE_TOPIC: Record<string, (text: string) => boolean> = {
-  birth: (t) => writtenAs(t, OWN_BIRTH),
-  address: (t) => writtenAs(t, OWN_ADDRESS),
-  phone: (t) => writtenAs(t, OWN_PHONE),
+  birth: (t) => ownValues(t, "birth").length > 0,
+  address: (t) => ownValues(t, "address").length > 0,
+  phone: (t) => ownValues(t, "phone").length > 0,
   consent: (t) => CONSENT_NOTE.test(t),
 };
 
@@ -221,6 +327,7 @@ function noteSpeaksTo(note: string, partnerSaid: string, reply: string): boolean
   const asked = topicsOf(sentences(partnerSaid).filter(asksAboutThem).join(" "));
   for (const t of topicsOf(reply)) asked.add(t);
   if (![...topicsOf(note, true)].some((t) => asked.has(t))) return false;
+  if (!valuesBound(note, reply)) return false;
   const [said, meant] = [notePolarity(note), replyPolarity(reply)];
   return said === undefined || meant === undefined || said === meant;
 }

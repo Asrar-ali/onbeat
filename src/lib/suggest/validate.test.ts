@@ -411,7 +411,7 @@ describe("health, identity and consent questions (guard.ts)", () => {
       for (const note of ["My GP phone 555-0102", "My ex phone 555-0102", "My lawyer phone: 555-0102", "Phone: physio 555-0102", "Phone: GP 555-0102", "Maya: my cell is 555-0102", "Maya, my cell is 555-0102"]) {
         expect(kept("What's your phone number?", "555-0102.", note), note).toBe(false);
       }
-      for (const note of ["Maya, I live at 14 Elm Street", "Maya: my address is 14 Elm Street", "I live on Cedar Street"]) {
+      for (const note of ["Maya, I live at 14 Elm Street", "Maya: my address is 14 Elm Street"]) {
         expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(false);
       }
       expect(kept("What's your date of birth?", "March 2nd.", "Maya: my birthday is March 2nd")).toBe(false);
@@ -430,6 +430,54 @@ describe("health, identity and consent questions (guard.ts)", () => {
       for (const note of ["Sister born March 2nd", "Dad's birthday is March 2nd", "Sam's birthday: March 2nd", "Dr. Chen was born in March", "My daughter was born in March"]) {
         expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
       }
+    });
+
+    it("an address tail is a plain city, province and postal code, never someone's place", () => {
+      const asks = (note: string) => kept("What's your address?", "14 Elm Street.", note);
+      for (const note of ["Home: 14 Elm Street, Maya's place", "My address is 14 Elm Street, Maya's house", "Home: 14 Elm Street, Dr Chen's clinic", "Home: 14 Elm Street, Maya house", "Home: 14 Elm Street, Dr Chen"]) {
+        expect(asks(note), note).toBe(false);
+      }
+      for (const note of ["Home: 14 Elm Street, Toronto", "Home: 14 Elm Street, Toronto, ON", "My address is 14 Elm Street, Toronto ON M5V 2T6", "I live at 14 Elm Street, Toronto"]) {
+        expect(asks(note), note).toBe(true);
+      }
+    });
+
+    it("the number, date or street in the reply must be the one in the person's own clause", () => {
+      const phone = (note: string, reply: string) => kept("What's your phone number?", reply, note);
+      for (const note of ["My cell is 555-0102. Maya's cell is 555-0199.", "Phone: 555-0102\nMaya: 555-0199"]) {
+        expect(phone(note, "555-0199."), note).toBe(false);
+        expect(phone(note, "555-0102."), note).toBe(true);
+        expect(phone(note, "It's (555) 0102."), note).toBe(true);
+      }
+      expect(phone("My cell is +1 613-555-0102", "613 555 0102.")).toBe(true);
+      expect(phone("My cell is 613-555-0102", "613-555-0199.")).toBe(false);
+      const born = (note: string, reply: string) => kept("What's your date of birth?", reply, note);
+      const two = "I was born March 2nd. Sam was born May 5th.";
+      expect(born(two, "May 5th.")).toBe(false);
+      expect(born(two, "March 2nd.")).toBe(true);
+      expect(born(two, "2 March.")).toBe(true);
+      expect(born("Born March 2nd, 1960", "March 2nd, 1961.")).toBe(false);
+      expect(born("Born March 2nd, 1960", "1960-03-02.")).toBe(true);
+      const lives = (note: string, reply: string) => kept("What's your address?", reply, note);
+      const homes = "I live at 14 Elm Street. Maya lives at 9 Oak Road.";
+      expect(lives(homes, "9 Oak Road.")).toBe(false);
+      expect(lives(homes, "14 Elm Street.")).toBe(true);
+      expect(lives("Home: 14 Elm Street", "14 Elm Street, Toronto.")).toBe(true);
+    });
+
+    it("also accepts a label with no colon, a street with no number, a birth place, and a first-person trailing clause", () => {
+      for (const note of ["Phone 555-0102", "My cell 555-0102", "My cell is 555-0102, I have two kids", "My cell is 555-0102, my kids are at school"]) {
+        expect(kept("What's your phone number?", "555-0102.", note), note).toBe(true);
+      }
+      expect(kept("What's your address?", "14 Elm Street.", "Home 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "Cedar Street.", "I live on Cedar Street")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "I live on Cedar Street")).toBe(false);
+      for (const note of ["Born March 2nd in Toronto", "Born March 2nd, 1960, Toronto", "Birthday March 2nd"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(true);
+      }
+      // A trailing clause about someone else is not first-person.
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102, call Maya")).toBe(false);
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102, Maya's is 555-0199")).toBe(false);
     });
 
     it("consent is backed only by a note about consent, signing, agreeing to or permission", () => {
