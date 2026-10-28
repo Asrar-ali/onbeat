@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
+import { CLOUD_CAPTIONS_HINT, LEARNING_HINT, REPLIES_HINT } from "./privacy-copy";
 import { Sheet } from "./sheet";
 import { primaryButton } from "./ui";
 
@@ -43,7 +43,7 @@ function Choices({ cloudCaptions, learning, onConfirm }: PrivacyChoices & Pick<P
         onConfirm({ cloudCaptions: captions, learning: notes });
       }}
     >
-      <p className="text-body">Captions are made on this device. These two choices send words to other services. Nothing changes until you save.</p>
+      <p className="text-body">Captions are made on this device. These two choices send words or sound to other services. Nothing changes until you save.</p>
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
@@ -74,7 +74,8 @@ function Choices({ cloudCaptions, learning, onConfirm }: PrivacyChoices & Pick<P
           {LEARNING_HINT}
         </p>
       </div>
-      <p className="text-label text-muted">Replies and your voice also go through OnBeat&apos;s server. The full list is in Settings, under What leaves this device.</p>
+      <p className="text-label text-muted">{REPLIES_HINT}</p>
+      <p className="text-label text-muted">Your voice also goes through OnBeat&apos;s server. The full list is in Settings, under What leaves this device.</p>
       <button type="submit" className={primaryButton}>
         Save and listen
       </button>

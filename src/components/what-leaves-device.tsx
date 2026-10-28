@@ -1,3 +1,5 @@
+import { REPLIES_HINT } from "./privacy-copy";
+
 /**
  * Every way words or sound leave the device, in plain sentences. From the README's "How it will work"
  * and the Suggested notes and Clearer captions paragraphs; if one of those changes, this does too.
@@ -8,10 +10,7 @@ const ITEMS: [feature: string, sentence: string][] = [
     "Clearer captions",
     "Off until you turn it on, and off while a conversation is off the record. When the other person finishes speaking, the audio of that line goes through OnBeat's server to Deepgram, on Cloudflare. It isn't stored or logged.",
   ],
-  [
-    "Replies",
-    "While the other person talks, what they said, what you have typed and the few of your notes that match are sent through OnBeat's server to its AI service, which drafts three replies.",
-  ],
+  ["Replies", REPLIES_HINT],
   ["Your voice", "Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged."],
   [
     "Suggested notes",

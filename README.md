@@ -15,9 +15,9 @@ Phones already offer captions and type-to-speak. OnBeat tries to shorten the gap
 ## How it will work
 
 - The other person's speech is transcribed in the browser.
-- While they're still talking, the app searches the user's saved notes (people, places, routines, things they've said before) and asks a language model for three short replies.
+- While they're still talking, and while the user types, the app searches the user's saved notes (people, places, routines, things they've said before) and asks a language model for three short replies. Each of these requests sends what the other person just said, the last 4 turns of the conversation (both speakers), what the user has typed, the few notes that match, and a few of the user's saved phrases as style examples.
 - The user picks one or types their own. Nothing is spoken until they tap.
-- A reply is discarded if it mentions a name, number or time that isn't in the user's notes or the conversation.
+- A reply is discarded if it mentions a name, number, time, dose, medication, allergen or body part that isn't in the user's notes or the conversation. When the other person asks about health, identity or consent to care, an answer with nothing behind it is shown as "One moment, let me type that." instead, and the one-tap "yes", "no" and "agree" reactions are left out.
 - Notes are stored in the browser. Only the few notes relevant to the current reply, or to the lines being learned from, are sent to the model. The assistant sends more when it's used: notes up to 12,000 characters, and the quick phrases.
 - Each line the app speaks is sent through OnBeat's server to the voice service on Modal, which makes the audio. It isn't stored or logged.
 - Each finished line from the other person is sent through OnBeat's server to Deepgram Nova-3 on Cloudflare for a more accurate caption ("Clearer captions", off until the user turns it on). It isn't stored or logged.
@@ -78,7 +78,7 @@ New sessions are limited to 30 per address per hour (counted in Upstash when it 
 
 The server never writes what people say to its logs. A test (`src/lib/server/no-logging.test.ts`) fails if server code logs anything but fixed text.
 
-Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`.
+Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`, `npm run perf` (builds for production and measures first reply, tap to audio, bytes before the first interaction and an offline reload; needs `SESSION_SECRET` set to any string of 16 or more characters).
 
 Eval: `npm run eval` (needs the API keys; about 20 minutes).
 
