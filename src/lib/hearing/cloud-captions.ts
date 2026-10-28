@@ -1,3 +1,4 @@
+import { fetchWithSession } from "@/lib/session-client";
 import { SAMPLE_RATE } from "./audio";
 import { encodeWav } from "./wav";
 
@@ -18,7 +19,6 @@ export interface CloudCaptionOptions {
  * service fails, is rate-limited or doesn't answer in time.
  */
 export function createCloudCaptions(opts: CloudCaptionOptions): (audio: Float32Array) => Promise<string | null> {
-  const fetchImpl = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const now = opts.now ?? Date.now;
   const timeoutMs = opts.timeoutMs ?? 2500;
   const cooldownMs = opts.cooldownMs ?? 60_000;
@@ -27,12 +27,11 @@ export function createCloudCaptions(opts: CloudCaptionOptions): (audio: Float32A
   return async (audio) => {
     if (!opts.enabled() || now() < resumeAt) return null;
     try {
-      const res = await fetchImpl("/api/transcribe", {
-        method: "POST",
-        headers: { "content-type": "audio/wav" },
-        body: encodeWav(audio, SAMPLE_RATE) as BodyInit,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const res = await fetchWithSession(
+        "/api/transcribe",
+        { method: "POST", headers: { "content-type": "audio/wav" }, body: encodeWav(audio, SAMPLE_RATE) as BodyInit, signal: AbortSignal.timeout(timeoutMs) },
+        opts.fetchImpl,
+      );
       if (!res.ok) throw new Error(`transcribe ${res.status}`);
       const { text } = (await res.json()) as { text?: unknown };
       return typeof text === "string" ? text.trim() : null;

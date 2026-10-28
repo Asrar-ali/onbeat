@@ -1,3 +1,4 @@
+import { fetchWithSession } from "@/lib/session-client";
 import { ProposalSchema, type LearnRequest, type Proposal } from "./protocol";
 
 export type LearnResult = { ok: true; proposals: Proposal[] } | { ok: false; retry: boolean };
@@ -6,10 +7,10 @@ export type LearnResult = { ok: true; proposals: Proposal[] } | { ok: false; ret
 const REFUSED = new Set([400, 403, 413]);
 
 /** Sends one batch. A busy or unreachable service is worth another try; a refused batch is not. */
-export async function postLearnBatch(body: LearnRequest, fetchImpl: typeof fetch = fetch): Promise<LearnResult> {
+export async function postLearnBatch(body: LearnRequest, fetchImpl?: typeof fetch): Promise<LearnResult> {
   let res: Response;
   try {
-    res = await fetchImpl("/api/learn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    res = await fetchWithSession("/api/learn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, fetchImpl);
   } catch {
     return { ok: false, retry: true };
   }

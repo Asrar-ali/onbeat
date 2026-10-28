@@ -20,4 +20,13 @@ describe("postAssist", () => {
     });
     expect(await postAssist(body, down as unknown as typeof fetch)).toEqual({ ok: false, reason: "unavailable" });
   });
+
+  it("re-mints an expired session once and asks again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 200 })));
+    let n = 0;
+    const f = vi.fn(async () => (n++ === 0 ? new Response('{"error":"session"}', { status: 401 }) : new Response(JSON.stringify({ say: "Hello.", proposals: [] }), { status: 200 })));
+    expect(await postAssist(body, f as unknown as typeof fetch)).toEqual({ ok: true, say: "Hello.", proposals: [] });
+    expect(f).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
 });

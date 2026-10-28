@@ -38,6 +38,21 @@ describe("warmServer", () => {
       await expect(warmServer()).rejects.toMatchObject({ status });
     }
   });
+
+  it("re-mints a lost session once and wakes the server, so a warm 401 is not an outage", async () => {
+    const urls: string[] = [];
+    let warmed = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        if (url === "/") return new Response("<html>", { status: 200 });
+        return warmed++ === 0 ? new Response('{"error":"session"}', { status: 401 }) : new Response(null, { status: 204 });
+      }),
+    );
+    expect(await warmServer()).toBe(true);
+    expect(urls).toEqual(["/api/speak?warm=1", "/", "/api/speak?warm=1"]);
+  });
 });
 
 /** A 16-bit mono WAV of `n` samples. */
@@ -88,6 +103,18 @@ describe("speakViaServer", () => {
     const speakViaServer = await fresh("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
     await expect(speakViaServer(req, new AbortController().signal)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("re-mints a lost session once and asks for the line again", async () => {
+    const speakViaServer = await fresh("probably");
+    let n = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/") return new Response("<html>", { status: 200 });
+      return n++ === 0 ? new Response('{"error":"session"}', { status: 401 }) : new Response(wav(3), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(((await speakViaServer(req, new AbortController().signal)) as { samples: Float32Array }).samples).toHaveLength(3);
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual(["/api/speak", "/", "/api/speak"]);
   });
 
   it("asks for the next format down when the browser can't decode what came back, and keeps asking for that", async () => {

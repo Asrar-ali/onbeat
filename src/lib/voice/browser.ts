@@ -2,6 +2,7 @@ import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
 import { DEFAULT_VOICE, speedValue, voiceId, type VoiceChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
+import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
 import { startKeepWarm } from "./keep-warm";
 import { SpeakError, VoiceRouter } from "./router";
@@ -141,7 +142,7 @@ export function preferredFormat(): AudioFormat {
 export async function speakViaServer(req: { text: string; voice: string; speed: number }, signal: AbortSignal): Promise<Pcm> {
   for (;;) {
     const format: AudioFormat = (audioFormat ??= preferredFormat());
-    const res = await fetch("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...req, format }), signal });
+    const res = await fetchWithSession("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...req, format }), signal });
     if (!res.ok) throw new SpeakError(res.status);
     const type = res.headers.get("content-type") ?? "";
     // A body that doesn't arrive is a network failure, not a format the browser can't decode.
@@ -166,7 +167,7 @@ export async function warmServer(): Promise<boolean> {
   let res: Response;
   try {
     // The route gives a cold start 55 s; a stalled connection must not leave the voice waking.
-    res = await fetch("/api/speak?warm=1", { method: "POST", signal: AbortSignal.timeout(60_000) });
+    res = await fetchWithSession("/api/speak?warm=1", { method: "POST", signal: AbortSignal.timeout(60_000) });
   } catch {
     return false;
   }

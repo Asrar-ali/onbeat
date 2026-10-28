@@ -1,12 +1,18 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
+import { resetSessionClient } from "@/lib/session-client";
 
 // @testing-library/react's own auto-cleanup only registers when a global
 // `afterEach` exists (e.g. with `test.globals: true`). This project imports
 // `afterEach` per-file instead, so register cleanup explicitly here.
 afterEach(() => {
   cleanup();
+});
+
+// The session helper remembers a recent re-mint; every test starts as a fresh page.
+beforeEach(() => {
+  resetSessionClient();
 });
 
 // jsdom has no showModal/close. Enough of them for components built on <dialog>:

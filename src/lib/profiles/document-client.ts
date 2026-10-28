@@ -1,3 +1,4 @@
+import { fetchWithSession } from "@/lib/session-client";
 import type { DraftNote } from "./notes";
 
 export const DOCUMENT_ACCEPT = ".txt,.md,.docx,.pdf";
@@ -14,14 +15,14 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** Sends a document to /api/notes-from-document and turns every failure into a sentence the user can act on. */
-export async function notesFromDocument(file: File, fetchImpl: typeof fetch = fetch): Promise<DocumentResult> {
+export async function notesFromDocument(file: File, fetchImpl?: typeof fetch): Promise<DocumentResult> {
   if (!/\.(txt|md|docx|pdf)$/i.test(file.name)) return { ok: false, message: MESSAGES.unsupported };
   if (file.size > MAX_BYTES) return { ok: false, message: MESSAGES.too_large };
   const form = new FormData();
   form.append("file", file);
   let res: Response;
   try {
-    res = await fetchImpl("/api/notes-from-document", { method: "POST", body: form });
+    res = await fetchWithSession("/api/notes-from-document", { method: "POST", body: form }, fetchImpl);
   } catch {
     return { ok: false, message: "OnBeat couldn't reach the AI service. Check your connection and try again." };
   }

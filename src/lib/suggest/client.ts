@@ -6,6 +6,7 @@ import type { Reply } from "@/lib/types";
 import { RequestBudget, type RequestPriority } from "./budget";
 import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequestBody } from "./protocol";
 import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
+import { fetchWithSession } from "@/lib/session-client";
 import { guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
 import { isNearDuplicate, validateReply, type ValidationSources } from "./validate";
 
@@ -143,12 +144,11 @@ export class SuggestClient {
   ): Promise<StreamOutcome | null> {
     let res: Response;
     try {
-      res = await (this.deps.fetchImpl ?? fetch)(this.deps.endpoint ?? "/api/suggest", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+      res = await fetchWithSession(
+        this.deps.endpoint ?? "/api/suggest",
+        { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: controller.signal },
+        this.deps.fetchImpl,
+      );
     } catch (err) {
       if (!isCurrent()) return null;
       throw new SuggestUnavailableError(err instanceof Error ? err.message : "network error");

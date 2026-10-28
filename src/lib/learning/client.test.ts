@@ -30,4 +30,15 @@ describe("postLearnBatch", () => {
     expect(await postLearnBatch(body, respond(413, { error: "too_large" }))).toEqual({ ok: false, retry: false });
     expect(await postLearnBatch(body, respond(403, { error: "forbidden" }))).toEqual({ ok: false, retry: false });
   });
+
+  it("re-mints an expired session once and sends the batch again", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { calls.push(url); return new Response("<html>", { status: 200 }); }));
+    let n = 0;
+    const fetchImpl = vi.fn(async () => (n++ === 0 ? new Response('{"error":"session"}', { status: 401 }) : new Response('{"proposals":[]}', { status: 200 }))) as unknown as typeof fetch;
+    expect(await postLearnBatch(body, fetchImpl)).toEqual({ ok: true, proposals: [] });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual(["/"]);
+    vi.unstubAllGlobals();
+  });
 });

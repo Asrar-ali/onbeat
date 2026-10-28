@@ -163,6 +163,17 @@ describe("SuggestClient", () => {
     }
   });
 
+  it("re-mints an expired session once and asks again, instead of reporting an outage", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 200 })));
+    let n = 0;
+    const fetchImpl = vi.fn(async () => (n++ === 0 ? new Response('{"error":"session"}', { status: 401 }) : streamResponse(['{"reply": "Large, please."}'])));
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: fetchImpl as unknown as typeof fetch });
+    const final = await client.request(input, () => {});
+    expect(final?.replies.map((r) => r.text)).toEqual(["Large, please."]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
   it("a newer request cancels the older one", async () => {
     let releaseFirst: (() => void) | undefined;
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {

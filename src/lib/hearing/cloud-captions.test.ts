@@ -50,4 +50,14 @@ describe("createCloudCaptions", () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ nope: 1 }), { status: 200 }));
     expect(await createCloudCaptions({ enabled: () => true, fetchImpl })(audio)).toBeNull();
   });
+
+  it("re-mints an expired session once and sends the turn again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 200 })));
+    let n = 0;
+    const fetchImpl = vi.fn(async () => (n++ === 0 ? new Response('{"error":"session"}', { status: 401 }) : new Response(JSON.stringify({ text: "Hi." }), { status: 200 })));
+    const refine = createCloudCaptions({ enabled: () => true, fetchImpl });
+    expect(await refine(audio)).toBe("Hi.");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
 });

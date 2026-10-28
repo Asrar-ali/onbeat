@@ -31,4 +31,13 @@ describe("notesFromDocument", () => {
   it("says when nothing useful was found", async () => {
     expect(await notesFromDocument(file, reply(200, { notes: [], truncated: false }))).toMatchObject({ ok: false, message: expect.stringContaining("No notes") });
   });
+
+  it("re-mints an expired session once and sends the document again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 200 })));
+    let n = 0;
+    const f = vi.fn(async () => (n++ === 0 ? new Response('{"error":"session"}', { status: 401 }) : new Response(JSON.stringify({ notes: [{ kind: "about-me", text: "Hi" }] }), { status: 200 })));
+    expect(await notesFromDocument(file, f as unknown as typeof fetch)).toMatchObject({ ok: true });
+    expect(f).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
 });
