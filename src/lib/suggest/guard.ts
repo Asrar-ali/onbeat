@@ -99,47 +99,40 @@ const TOPICS: Record<string, RegExp> = {
 };
 
 /**
- * Birth, address and phone are the person's own only when the note says so: it is first-person (my, I,
- * I'm) or starts with a bare label ("Phone:", "Home:", "DOB:", "Born"), and it names no one else. A
- * relation or other party (kid, baby, contact, clinic, work...), a possessive, or a name (a capital
- * letter that is not a sentence start, month, weekday or address) means it is someone else's:
- * "Maya phone 555-0102" and "Clinic address: 14 Elm Street" do not back the person's answer.
+ * Birth, address and phone are the person's own only when a clause of the note is written exactly as
+ * their own: "My cell is 555-0102", "Phone: 555-0102", "I live at 14 Elm Street", "Home: 14 Elm Street",
+ * "My birthday is March 2nd", "Born March 2nd, 1960", "I'm 64, born on March 2nd". Anything else on these
+ * topics ("Maya phone 555-0102", "My GP phone: 555-0102", "Phone: physio 555-0102", "Clinic address: ...")
+ * backs nothing: a list of other people and places can never be complete, a list of own shapes can.
  */
-const FIRST_PERSON_NOTE = /\b(?:my|i|i'm|i am|mine)\b/i;
-const BARE_LABEL = /^\s*(?:phone|cell|mobile|telephone|home|address|home address|dob|date of birth|birth ?date|born|birthday)\b/i;
-const OTHER_PARTY = /\b(?:mom|mum|mother|dad|father|daughter|son|wife|husband|partner|sister|brother|friend|caregiver|nurse|doctor|dr|grand\w+|aunt|uncle|cousin|neighbou?r|kids?|child|children|baby|niece|nephew|girlfriend|boyfriend|contact|emergency|clinic|pharmacy|hospital|office|work|school|his|her|their)\b/i;
-const POSSESSIVE = /\b(?!(?:it|that|here|there|what|let|who|where|how|when)['’]s\b)\p{L}+['’]s\b/iu;
-const CAP_OK = new Set(
-  "i i'm i'll i've i'd january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday".split(" "),
-);
-const STREET_TYPE = "street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|way|crescent|cres|boulevard|blvd|place|pl|terrace|trail|circle";
-/** "14 Elm Street", "Cedar Street" and "12 Main": the capitals in an address are not a name. */
-const ADDRESS_RUN = new RegExp(`(?:\\d+[a-z]?\\s+(?:\\p{Lu}\\p{L}*\\.?\\s*)+|(?:\\p{Lu}\\p{L}*\\s+)+(?:${STREET_TYPE})\\b\\.?)(?:,\\s*\\p{Lu}\\p{L}*(?:\\s+\\p{Lu}\\p{L}*)*)*`, "giu");
+const PHONE_VALUE = /\+?[\d(][\d\s().-]{5,}\d/;
+const HOUSE_ADDRESS = /\d+[a-z]?[\s-]+\p{L}[\p{L}\d .'’-]*(?:,\s*\p{L}[\p{L} .'’-]*)*/u;
+const DATE_VALUE =
+  /(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s*\d{4})?|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:,?\s*\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})/;
+const own = (head: RegExp, value: RegExp) => new RegExp(`^${head.source}${value.source}$`, "iu");
+const OWN_PHONE = [own(/(?:my )?(?:phone|cell|mobile|telephone|number)(?: number)?(?: is|:)\s*/, PHONE_VALUE)];
+const OWN_ADDRESS = [own(/(?:my )?(?:home|address|home address)(?: is|:)\s*/, HOUSE_ADDRESS), own(/i live (?:at|on) /, HOUSE_ADDRESS)];
+const OWN_BIRTH = [
+  own(/(?:my )?(?:birthday|birth ?date|date of birth|dob)(?: is|:)\s*/, DATE_VALUE),
+  own(/(?:i was )?born (?:on )?/, DATE_VALUE),
+  own(/i'?m \d+, born (?:on )?/, DATE_VALUE),
+];
 
-function namesAName(text: string): boolean {
-  const rest = text.replace(ADDRESS_RUN, " ");
-  for (const m of rest.matchAll(/\p{Lu}[\p{L}'’]*/gu)) {
-    const word = m[0];
-    const at = m.index ?? 0;
-    if (word.length > 1 && word === word.toUpperCase()) continue;
-    if (CAP_OK.has(word.toLowerCase()) || /(?:^|[.!?]\s+)$/.test(rest.slice(0, at))) continue;
-    return true;
-  }
-  return false;
-}
+/** The sentences and lines of a note, without their closing punctuation. */
+const clausesOf = (note: string) =>
+  note
+    .split(/[.!?]+(?:\s+|$)|[\n;]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+const writtenAs = (note: string, shapes: RegExp[]) => clausesOf(note).some((c) => shapes.some((re) => re.test(c)));
 
-/** A birth, address or phone note that is the person's own. */
-function ownIdentityNote(text: string): boolean {
-  if (!FIRST_PERSON_NOTE.test(text) && !BARE_LABEL.test(text)) return false;
-  return !OTHER_PARTY.test(text) && !POSSESSIVE.test(text) && !namesAName(text);
-}
 const CONSENT_NOTE = /\b(?:consents?|consented|signing|signed|signature|agrees? to|permission)\b|(?<!\b(?:a|the|that|this|no|any|good|bad|stop|street|road|exit|warning|your|star) )\bsign(?! (?:up|in|out|language|of)\b)/i;
 
-/** Topics a note speaks to; the person's own identity topics only when the note is theirs. */
+/** Topics a note speaks to; the person's own identity topics only when a clause is written as their own. */
 const NOTE_TOPIC: Record<string, (text: string) => boolean> = {
-  birth: (t) => TOPICS.birth.test(t) && ownIdentityNote(t),
-  address: (t) => TOPICS.address.test(t) && ownIdentityNote(t),
-  phone: (t) => (TOPICS.phone.test(t) || /\bmy number\b/i.test(t)) && ownIdentityNote(t),
+  birth: (t) => writtenAs(t, OWN_BIRTH),
+  address: (t) => writtenAs(t, OWN_ADDRESS),
+  phone: (t) => writtenAs(t, OWN_PHONE),
   consent: (t) => CONSENT_NOTE.test(t),
 };
 

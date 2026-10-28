@@ -407,11 +407,23 @@ describe("health, identity and consent questions (guard.ts)", () => {
         expect(kept("What's your phone number?", "555-0102.", note) || kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
       }
 
+      // Other shapes of the same topics are not the person's own, however they are worded.
+      for (const note of ["My GP phone 555-0102", "My ex phone 555-0102", "My lawyer phone: 555-0102", "Phone: physio 555-0102", "Phone: GP 555-0102", "Maya: my cell is 555-0102", "Maya, my cell is 555-0102"]) {
+        expect(kept("What's your phone number?", "555-0102.", note), note).toBe(false);
+      }
+      for (const note of ["Maya, I live at 14 Elm Street", "Maya: my address is 14 Elm Street", "I live on Cedar Street"]) {
+        expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(false);
+      }
+      expect(kept("What's your date of birth?", "March 2nd.", "Maya: my birthday is March 2nd")).toBe(false);
+      // A clause of the note is enough: the rest of it is a separate sentence.
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102. I work nights.")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "I work nights. Phone: 555-0102")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102 but call my GP first")).toBe(false);
       for (const note of ["Phone: 555-0102", "My cell is 555-0102", "Cell: 555-0102"]) expect(kept("What's your phone number?", "555-0102.", note), note).toBe(true);
       for (const note of ["Born March 2nd, 1960", "I'm 64, born on March 2nd", "My birthday is March 2nd", "DOB: 1960-03-02", "Birthday: March 2nd", "Date of birth: Mar 2, 1960"]) {
         expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(true);
       }
-      for (const note of ["Home: 14 Elm Street", "I live at 14 Elm Street", "I live on Cedar Street", "Address: 14 Elm Street, Toronto"]) {
+      for (const note of ["Home: 14 Elm Street", "I live at 14 Elm Street", "Address: 14 Elm Street, Toronto", "My address is 14 Elm Street"]) {
         expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(true);
       }
       // The held relation forms from before stay held.
