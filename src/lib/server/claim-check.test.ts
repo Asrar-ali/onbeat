@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { checkReply, claimCheckMaxTokens, claimCheckMessages, DEFAULT_CLAIM_CHECK_MODEL, type ClaimCheckInput } from "./claim-check";
+import { checkReply, claimCheckEndpoint, claimCheckMaxTokens, claimCheckMessages, DEFAULT_CLAIM_CHECK_MODEL, type ClaimCheckInput } from "./claim-check";
 import { createCooldown } from "./providers";
 
 const input: ClaimCheckInput = {
@@ -107,5 +107,37 @@ describe("checkReply", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the claim check on a local model", () => {
+  const LOCAL = { LOCAL_LLM_URL: "http://127.0.0.1:11434/v1", LOCAL_LLM_MODEL: "qwen2.5:7b" } as unknown as NodeJS.ProcessEnv;
+
+  it("uses the local server when LOCAL_LLM_URL is set, and CLAIM_CHECK_MODEL names its model", () => {
+    expect(claimCheckEndpoint(LOCAL)).toMatchObject({ local: true, url: "http://127.0.0.1:11434/v1/chat/completions", model: "qwen2.5:7b" });
+    expect(claimCheckEndpoint({ ...LOCAL, CLAIM_CHECK_MODEL: "phi3:latest" } as unknown as NodeJS.ProcessEnv).model).toBe("phi3:latest");
+    const cloud = claimCheckEndpoint({ GROQ_API_KEY: "g" } as unknown as NodeJS.ProcessEnv);
+    expect(cloud).toMatchObject({ apiKey: "g", model: DEFAULT_CLAIM_CHECK_MODEL });
+    expect(cloud.local).toBeFalsy();
+    expect(cloud.url).toContain("api.groq.com");
+  });
+
+  it("sends the plain OpenAI shape, with no Groq-only fields, and has its own cooldown key", async () => {
+    const fetchImpl = vi.fn(async () => answer("invented"));
+    const cooldown = createCooldown();
+    cooldown.block("groq", 60_000);
+    const ep = claimCheckEndpoint(LOCAL);
+    expect(await checkReply(input, { ...ep, fetchImpl, cooldown })).toBe("invented");
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    const body = JSON.parse(init.body as string);
+    expect(body).not.toHaveProperty("reasoning_effort");
+    expect(body.model).toBe("qwen2.5:7b");
+    expect(body.max_tokens).toBeGreaterThanOrEqual(3);
+  });
+
+  it("gives a slow local model longer than the cloud's 600 ms", () => {
+    expect(claimCheckEndpoint(LOCAL).timeoutMs).toBe(8000);
+    expect(claimCheckEndpoint({ ...LOCAL, LOCAL_LLM_FIRST_TOKEN_MS: "3000" } as unknown as NodeJS.ProcessEnv).timeoutMs).toBe(3000);
   });
 });

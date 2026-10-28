@@ -1,7 +1,7 @@
 import type { ChatMessage } from "@/lib/suggest/prompt";
 import { contentDelta, readSSEData } from "./sse";
 
-export type ProviderId = "groq" | "cloudflare";
+export type ProviderId = "groq" | "cloudflare" | "local";
 
 export interface ProviderConfig {
   id: ProviderId;
@@ -10,7 +10,12 @@ export interface ProviderConfig {
   apiKey: string | undefined;
   /** Provider-specific request fields. */
   extraBody: Record<string, unknown>;
+  /** This provider's own first-token budget in ms (LOCAL_LLM_FIRST_TOKEN_MS), which wins over StreamOptions.firstTokenTimeoutMs. */
+  firstTokenMs?: number;
 }
+
+/** A local model is slower to its first token than Groq (it may also be loading), so it gets longer by default. */
+export const LOCAL_FIRST_TOKEN_MS = 8000;
 
 /**
  * Request fields that turn reasoning off, or as low as the model allows, so the
@@ -22,7 +27,20 @@ export function groqExtraBody(model: string): Record<string, unknown> {
 
 export function providerConfigs(env: NodeJS.ProcessEnv = process.env): Record<ProviderId, ProviderConfig> {
   const groqModel = env.GROQ_MODEL ?? "qwen/qwen3.8-27b";
+  const localUrl = env.LOCAL_LLM_URL?.trim().replace(/\/+$/, "");
+  const localBudget = Number(env.LOCAL_LLM_FIRST_TOKEN_MS);
   return {
+    // An OpenAI-compatible server on this machine or network (Ollama, llama.cpp, LM Studio, vLLM).
+    // Plain OpenAI request shape: no Groq-only fields such as reasoning_effort.
+    local: {
+      id: "local",
+      url: `${localUrl ?? ""}/chat/completions`,
+      model: env.LOCAL_LLM_MODEL ?? "qwen2.5:7b",
+      // Local servers take any key; the placeholder only marks the provider as configured.
+      apiKey: localUrl ? (env.LOCAL_LLM_API_KEY || "local") : undefined,
+      extraBody: {},
+      firstTokenMs: Number.isFinite(localBudget) && localBudget > 0 ? localBudget : undefined,
+    },
     groq: {
       id: "groq",
       url: "https://api.groq.com/openai/v1/chat/completions",
@@ -47,6 +65,17 @@ export function providerConfigs(env: NodeJS.ProcessEnv = process.env): Record<Pr
       extraBody: {},
     },
   };
+}
+
+/**
+ * The order to try providers in. The local one goes first when it is configured (it needs no
+ * network and costs nothing); the cloud ones follow as the backup. `prefer` puts the other
+ * cloud provider first, for a retry after the first one's answer was unusable.
+ */
+export function providerOrder(configs: Record<ProviderId, ProviderConfig>, prefer?: "groq" | "cloudflare"): ProviderId[] {
+  const cloud: ProviderId[] = prefer === "cloudflare" ? ["cloudflare", "groq"] : ["groq", "cloudflare"];
+  if (!configs.local.apiKey) return cloud;
+  return prefer === "cloudflare" ? [...cloud, "local"] : ["local", ...cloud];
 }
 
 export class AllProvidersFailedError extends Error {
@@ -164,7 +193,6 @@ export async function streamCompletion(
   opts: StreamOptions,
 ): Promise<{ provider: ProviderId; deltas: AsyncGenerator<string> }> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const timeoutMs = opts.firstTokenTimeoutMs ?? 1500;
   const failures: string[] = [];
 
   for (const id of opts.order) {
@@ -182,6 +210,9 @@ export async function streamCompletion(
       failures.push(`${id}: model unavailable`);
       continue;
     }
+    // The local model gets at least LOCAL_FIRST_TOKEN_MS, even when the caller asks for the cloud's 1.5 s.
+    const asked = opts.firstTokenTimeoutMs ?? 1500;
+    const timeoutMs = cfg.firstTokenMs ?? (id === "local" ? Math.max(asked, LOCAL_FIRST_TOKEN_MS) : asked);
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     opts.signal?.addEventListener("abort", onAbort, { once: true });

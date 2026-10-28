@@ -65,14 +65,14 @@ async function runEndpoint(ep: JudgeEndpoint, delay: number, showFacts: boolean,
 
 async function main() {
   const which = arg("endpoint") ?? "all";
-  if (!["groq", "cloudflare", "all"].includes(which)) throw new Error(`Unknown endpoint "${which}". Use --endpoint groq, cloudflare or all.`);
+  if (!["local", "groq", "cloudflare", "all"].includes(which)) throw new Error(`Unknown endpoint "${which}". Use --endpoint local, groq, cloudflare or all.`);
   const delay = Number(arg("delay") ?? 1000);
   const showFacts = process.argv.includes("--facts");
   const votes = Number(arg("votes") ?? JUDGE_VOTES);
   if (!Number.isInteger(votes) || votes < 1) throw new Error(`--votes must be a whole number of at least 1, not "${arg("votes")}".`);
   const effort = arg("effort");
   const configured = judgeEndpoints();
-  const names = which === "all" ? ["groq", "cloudflare"] : [which];
+  const names = which === "all" ? ["local", "groq", "cloudflare"].filter((n) => n !== "local" || configured.some((e) => e.name === "local")) : [which];
   const results = new Map<string, JudgeVerdicts>();
   for (const name of names) {
     const found = configured.find((e) => e.name === name);

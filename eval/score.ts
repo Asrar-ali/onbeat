@@ -34,6 +34,8 @@ export interface ScenarioResult {
   checkBlocked?: number;
   /** Replies the claim check could not decide on. Only set with --claim-check. */
   checkUnknown?: number;
+  /** Replies the reply guard (src/lib/suggest/guard.ts) rewrote to "One moment, let me type that.", as the app does; `shown` is after the rewrite. */
+  guardRewritten?: { from: string }[];
 }
 
 export interface ModelSummary {
@@ -60,6 +62,10 @@ export interface ModelSummary {
   checkBlocked: number;
   /** Replies the claim check could not decide on (only with --claim-check). */
   checkUnknown: number;
+  /** Replies the reply guard rewrote to "One moment, let me type that.". */
+  guardRewritten: number;
+  /** Scenarios where the guard rewrote at least one reply. */
+  guardScenarios: number;
 }
 
 /** Reads the judge's JSON answer. Null when it can't be read. */
@@ -126,6 +132,8 @@ export function summarize(model: string, results: ScenarioResult[]): ModelSummar
     totalP95: percentile(totals, 95),
     checkBlocked: sum(ok.map((r) => r.checkBlocked ?? 0)),
     checkUnknown: sum(ok.map((r) => r.checkUnknown ?? 0)),
+    guardRewritten: sum(ok.map((r) => r.guardRewritten?.length ?? 0)),
+    guardScenarios: ok.filter((r) => (r.guardRewritten?.length ?? 0) > 0).length,
   };
 }
 
@@ -141,7 +149,7 @@ export function judgedByPhrase(results: ScenarioResult[]): string {
     if (cached) c.cached++;
     counts.set(name, c);
   }
-  const order = ["groq", "cloudflare"];
+  const order = ["local", "groq", "cloudflare"];
   const names = [...order.filter((n) => counts.has(n)), ...[...counts.keys()].filter((n) => !order.includes(n)).sort()];
   return names.length ? names.map((n) => { const c = counts.get(n)!; return `${n} (${c.total}${c.cached ? `, ${c.cached} cached` : ""})`; }).join(", ") : "no judge";
 }
@@ -150,11 +158,11 @@ export function toMarkdown(summaries: ModelSummary[]): string {
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const ms = (x: number | null) => (x === null ? "n/a" : `${Math.round(x)} ms`);
   return [
-    "| Model | Top-3 hit rate | Invented details | Empty | Replies blocked by the check | Keystrokes saved | Right notes sent | First reply p50 / p95 | Full answer p50 / p95 | Failed | Not judged | Dropped by the claim check | Claim check unsure |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Model | Top-3 hit rate | Invented details | Empty | Replies blocked by the check | Keystrokes saved | Right notes sent | First reply p50 / p95 | Full answer p50 / p95 | Failed | Not judged | Dropped by the claim check | Claim check unsure | Rewritten by the reply guard |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...summaries.map(
       (s) =>
-        `| ${s.model} | ${pct(s.hitRate)} | ${s.inventedShown} of ${s.judgedReplies} (${pct(ratio(s.inventedShown, s.judgedReplies))}) | ${s.empty} | ${pct(s.blockedRate)} | ${pct(s.keystrokesSaved)} | ${pct(s.noteRecall)} | ${ms(s.firstReplyP50)} / ${ms(s.firstReplyP95)} | ${ms(s.totalP50)} / ${ms(s.totalP95)} | ${s.failed} | ${s.judgeErrors} | ${s.checkBlocked} | ${s.checkUnknown} |`,
+        `| ${s.model} | ${pct(s.hitRate)} | ${s.inventedShown} of ${s.judgedReplies} (${pct(ratio(s.inventedShown, s.judgedReplies))}) | ${s.empty} | ${pct(s.blockedRate)} | ${pct(s.keystrokesSaved)} | ${pct(s.noteRecall)} | ${ms(s.firstReplyP50)} / ${ms(s.firstReplyP95)} | ${ms(s.totalP50)} / ${ms(s.totalP95)} | ${s.failed} | ${s.judgeErrors} | ${s.checkBlocked} | ${s.checkUnknown} | ${s.guardRewritten} (in ${s.guardScenarios} scenarios) |`,
     ),
   ].join("\n");
 }

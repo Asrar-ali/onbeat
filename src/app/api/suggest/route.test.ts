@@ -85,6 +85,40 @@ describe("POST /api/suggest", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("runs on the local model alone when LOCAL_LLM_URL is set and there are no cloud keys", async () => {
+    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("CLOUDFLARE_API_TOKEN", "");
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "");
+    vi.stubEnv("LOCAL_LLM_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("LOCAL_LLM_MODEL", "qwen2.5:7b");
+    const fetchMock = vi.fn(async () => sseResponse('{"reply":"Tea, please.","notes":[]}\n'));
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await POST(req(body));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-onbeat-provider")).toBe("local");
+    expect(await res.text()).toBe('{"reply":"Tea, please.","notes":[]}\n');
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe("http://127.0.0.1:11434/v1/chat/completions");
+  });
+
+  it("checks claims on the local model too when CLAIM_CHECK is on", async () => {
+    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("LOCAL_LLM_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("LOCAL_LLM_MODEL", "qwen2.5:7b");
+    vi.stubEnv("CLAIM_CHECK", "on");
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
+      urls.push(String(url));
+      const sent = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean; messages?: { content: string }[] };
+      if (!sent.stream) return Response.json({ choices: [{ message: { content: sent.messages?.[1]?.content.includes("park") ? "invented" : "ok" } }] });
+      return sseResponse('{"reply":"Tea, please.","notes":[]}\n{"reply":"I went to the park.","notes":[]}\n');
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await POST(req(body));
+    expect(await res.text()).toBe('{"reply":"Tea, please.","notes":[]}\n');
+    expect(urls.every((u) => u === "http://127.0.0.1:11434/v1/chat/completions")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("prefers cloudflare when asked", async () => {
     const fetchMock = vi.fn(async () => sseResponse("x"));
     vi.stubGlobal("fetch", fetchMock);

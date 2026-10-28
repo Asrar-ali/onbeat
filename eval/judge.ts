@@ -40,9 +40,23 @@ export interface JudgeEndpoint {
   extraBody: Record<string, unknown>;
 }
 
-/** The same judge model on Groq, then on Cloudflare Workers AI, each only when its keys are set. */
+/**
+ * With LOCAL_LLM_URL set, the local server first (model: EVAL_JUDGE_MODEL, else LOCAL_LLM_MODEL), then the same
+ * judge model on Groq and on Cloudflare Workers AI, each only when its keys are set. With a local judge and
+ * cloud keys together, name the one you want with `--judges local` (or groq, cloudflare).
+ */
 export function judgeEndpoints(env: NodeJS.ProcessEnv = process.env): JudgeEndpoint[] {
   const list: JudgeEndpoint[] = [];
+  const localUrl = env.LOCAL_LLM_URL?.trim().replace(/\/+$/, "");
+  if (localUrl) {
+    list.push({
+      name: "local",
+      url: `${localUrl}/chat/completions`,
+      apiKey: env.LOCAL_LLM_API_KEY || "local",
+      model: env.EVAL_JUDGE_MODEL ?? env.LOCAL_LLM_MODEL ?? "qwen2.5:7b",
+      extraBody: {},
+    });
+  }
   const groqModel = env.EVAL_JUDGE_MODEL ?? "openai/gpt-oss-120b";
   if (env.GROQ_API_KEY) list.push({ name: "groq", url: GROQ_URL, apiKey: env.GROQ_API_KEY, model: groqModel, extraBody: judgeExtraBody(groqModel, groqExtraBody(groqModel)) });
   if (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN) {
