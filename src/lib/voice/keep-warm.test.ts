@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startKeepWarm } from "./keep-warm";
+import { startKeepWarm as start, type KeepWarmOptions } from "./keep-warm";
+
+/** Most tests are about the timing alone, so the idle limit is out of the way unless a test asks for it. */
+const startKeepWarm = (opts: KeepWarmOptions) => start({ idleMs: Infinity, ...opts });
+const startWithIdleLimit = start;
 
 /** A document that is visible or hidden on the test's say-so. */
 function fakeDoc(state: DocumentVisibilityState = "visible") {
@@ -142,12 +146,86 @@ describe("startKeepWarm", () => {
   it("stops for good when told to", async () => {
     const doc = fakeDoc();
     const ping = vi.fn(async () => true);
-    const stop = startKeepWarm({ ping, doc });
+    const { stop } = startKeepWarm({ ping, doc });
     stop();
     await vi.advanceTimersByTimeAsync(1000 * SECOND);
     doc.hide();
     doc.show();
     await vi.advanceTimersByTimeAsync(1000 * SECOND);
     expect(ping).not.toHaveBeenCalled();
+  });
+
+  it("stops pinging after 10 minutes without activity", async () => {
+    const doc = fakeDoc();
+    const ping = vi.fn(async () => true);
+    startWithIdleLimit({ ping, doc });
+    await vi.advanceTimersByTimeAsync(600 * SECOND);
+    // 240 s and 480 s were within 10 minutes of the app opening; 720 s is not.
+    expect(ping).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps going while there is activity, up to 10 minutes after the last of it", async () => {
+    const doc = fakeDoc();
+    const ping = vi.fn(async () => true);
+    const keep = startWithIdleLimit({ ping, doc });
+    await vi.advanceTimersByTimeAsync(500 * SECOND);
+    keep.touch();
+    await vi.advanceTimersByTimeAsync(600 * SECOND);
+    // Pings at 240, 480, 720 and 960 s (460 s after the touch); 1200 s is 700 s after it.
+    expect(ping).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(4);
+  });
+
+  it("resumes on activity: one ping at once, then every 240 s again", async () => {
+    const doc = fakeDoc();
+    const ping = vi.fn(async () => true);
+    const keep = startWithIdleLimit({ ping, doc });
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(2);
+    keep.touch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ping).toHaveBeenCalledTimes(3);
+    // Further activity while it is running does not ping again.
+    keep.touch();
+    await vi.advanceTimersByTimeAsync(239 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(4);
+    // And it goes quiet again 10 minutes after that activity.
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(5);
+  });
+
+  it("does not ping on activity while the page is hidden, but does when it comes back", async () => {
+    const doc = fakeDoc();
+    const ping = vi.fn(async () => true);
+    const keep = startWithIdleLimit({ ping, doc });
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    doc.hide();
+    keep.touch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ping).toHaveBeenCalledTimes(2);
+    doc.show();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ping).toHaveBeenCalledTimes(3);
+  });
+
+  it("counts hearing being on as activity for as long as it lasts", async () => {
+    const doc = fakeDoc();
+    const ping = vi.fn(async () => true);
+    let hearing = true;
+    startWithIdleLimit({ ping, doc, active: () => hearing });
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(15);
+    hearing = false;
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    // The last tick at which hearing was on counts as activity, so it runs for up to 10 minutes more.
+    expect(ping.mock.calls.length).toBeLessThanOrEqual(18);
+    const after = ping.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(3600 * SECOND);
+    expect(ping).toHaveBeenCalledTimes(after);
   });
 });
