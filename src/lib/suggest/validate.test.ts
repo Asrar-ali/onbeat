@@ -396,6 +396,30 @@ describe("health, identity and consent questions (guard.ts)", () => {
       expect(kept("What's your phone number?", "555-0102.", "Husband's phone: 555-0102")).toBe(false);
     });
 
+    it("birth, address and phone notes back the person's answer only if they are first-person or a bare own-label", () => {
+      const phone = ["Maya phone 555-0102", "Clinic phone: 555-0102", "Emergency contact phone: 555-0102", "Sam O'Brien phone 555-0102"];
+      for (const note of phone) expect(kept("What's your phone number?", "555-0102.", note), note).toBe(false);
+      for (const note of ["Maya lives at 14 Elm Street", "Clinic address: 14 Elm Street"]) expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(false);
+      const born = ["Maya was born March 2nd", "Maya birthday March 2nd", "Birthday of Maya: March 2nd", "My kid was born March 2nd", "Baby born March 2nd", "Maya born March 2nd"];
+      for (const note of born) expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      // Other parties and places, even after a first-person start or a label.
+      for (const note of ["My niece's phone: 555-0102", "My girlfriend Ana phone is 555-0102", "Phone: Maya 555-0102", "Work phone: 555-0102", "Phone: pharmacy 555-0102", "My child was born March 2nd"]) {
+        expect(kept("What's your phone number?", "555-0102.", note) || kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      }
+
+      for (const note of ["Phone: 555-0102", "My cell is 555-0102", "Cell: 555-0102"]) expect(kept("What's your phone number?", "555-0102.", note), note).toBe(true);
+      for (const note of ["Born March 2nd, 1960", "I'm 64, born on March 2nd", "My birthday is March 2nd", "DOB: 1960-03-02", "Birthday: March 2nd", "Date of birth: Mar 2, 1960"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(true);
+      }
+      for (const note of ["Home: 14 Elm Street", "I live at 14 Elm Street", "I live on Cedar Street", "Address: 14 Elm Street, Toronto"]) {
+        expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(true);
+      }
+      // The held relation forms from before stay held.
+      for (const note of ["Sister born March 2nd", "Dad's birthday is March 2nd", "Sam's birthday: March 2nd", "Dr. Chen was born in March", "My daughter was born in March"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      }
+    });
+
     it("consent is backed only by a note about consent, signing, agreeing to or permission", () => {
       expect(withNote("Can you sign the consent form?", "Yes.", "I had knee surgery in 2019")).toEqual(held);
       expect(withNote("Do you agree to the procedure?", "Yes.", "I had an operation on my hip")).toEqual(held);
