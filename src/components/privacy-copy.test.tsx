@@ -12,6 +12,10 @@ describe("what a reply request sends, in words", () => {
     expect(REPLIES_HINT).toMatch(/saved phrases/);
     expect(REPLIES_HINT).toMatch(/style examples/);
     expect(REPLIES_HINT).toMatch(/while the other person talks and while you type/);
+    // The situation line sent with each request.
+    expect(REPLIES_HINT).toMatch(/day and time of day/);
+    expect(REPLIES_HINT).toMatch(/place/);
+    expect(REPLIES_HINT).toMatch(/name of the person you are talking with/);
   });
 
   it("is the same text in Settings and in the sheet before the first Listen", () => {
