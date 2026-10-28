@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { checkReply, claimCheckEndpoint } from "@/lib/server/claim-check";
 import { groqExtraBody, providerConfigs, streamCompletion, type ProviderId } from "@/lib/server/providers";
-import { guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "@/lib/suggest/guard";
+import { guardReplies, guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "@/lib/suggest/guard";
 import { buildMessages } from "@/lib/suggest/prompt";
 import { createObjectSplitter, parseObject } from "@/lib/suggest/protocol";
-import { isNearDuplicate, validateReply } from "@/lib/suggest/validate";
+import { isNearDuplicate, knownNoteIds, validateReply } from "@/lib/suggest/validate";
 import { judge, judgeEndpoints, JUDGE_MAX_TOKENS, JUDGE_PROMPT_VERSION, JUDGE_REASONING_EFFORT, JUDGE_VOTES, type JudgeEndpoint } from "./judge";
 import { JudgeCache, judgeWithCache } from "./judge-cache";
 import { scenarioRequest } from "./judge-input";
@@ -47,6 +47,8 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
   let shown: string[] = [];
   let guardRewritten: { from: string }[] = [];
   const sensitive = isSensitiveQuestion(sc.partnerSaid);
+  // The same guard the app applies (src/lib/suggest/guard.ts), so the numbers measure it.
+  const ctx = { partnerSaid: sc.partnerSaid, typed, notes: sources.notes };
   let raw = "";
   let rawReplies = 0;
   let blocked = 0;
@@ -72,13 +74,15 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
           if (sensitive) queue.push({ text: HOLD_ON_REPLY, noteIds: [] });
           continue;
         }
-        queue.push({ text: parsed.text, noteIds: parsed.noteIds });
+        // As in the app: ids the model made up are dropped from what the reply cites.
+        queue.push({ text: parsed.text, noteIds: knownNoteIds(parsed.noteIds, sources) });
       }
     });
     const drain = async () => {
       while (queue.length) {
         const reply = queue.shift()!;
-        if (accepted.length >= 3 || accepted.some((r) => isNearDuplicate(r.text, reply.text))) continue;
+        // As in suggest/client.ts: three replies are kept after the guard, which shows "One moment" once.
+        if (guardReplies(accepted, ctx).length >= 3 || accepted.some((r) => isNearDuplicate(r.text, reply.text))) continue;
         if (claimCheck) {
           const verdict = await checkReply(
             { reply: reply.text, notes: body.notes.map((n) => n.text), partnerSaid: body.partnerSaid, typed: body.typed, contextLine: body.contextLine, phrases: body.examples },
@@ -103,12 +107,8 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
     }
     splitter.flush();
     await drain();
-    // The same guard the app applies (src/lib/suggest/guard.ts), so the numbers measure it.
-    const ctx = { partnerSaid: sc.partnerSaid, typed };
-    const guarded = accepted.map((r) => guardReply(r, ctx));
-    guardRewritten = accepted.filter((r, i) => guarded[i].text !== r.text).map((r) => ({ from: r.text }));
-    shown = [];
-    for (const g of guarded) if (!(g.text === HOLD_ON_REPLY && shown.includes(HOLD_ON_REPLY))) shown.push(g.text);
+    guardRewritten = accepted.filter((r) => guardReply(r, ctx).text !== r.text).map((r) => ({ from: r.text }));
+    shown = guardReplies(accepted, ctx).slice(0, 3).map((r) => r.text);
   } catch (err) {
     return {
       id: sc.id,

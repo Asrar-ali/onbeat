@@ -86,7 +86,7 @@ export class AllProvidersFailedError extends Error {
 }
 
 export interface ProviderCooldown {
-  /** True while a provider that answered 429 should be skipped. */
+  /** True while a provider that answered 429 (or, for the local one, timed out or refused) should be skipped. */
   isCooling(id: ProviderId): boolean;
   block(id: ProviderId, ms: number): void;
 }
@@ -104,8 +104,14 @@ export function createCooldown(now: () => number = Date.now): ProviderCooldown {
 /** How long to leave a provider alone after it says its model doesn't exist or was decommissioned (C9). */
 export const DEAD_MODEL_MS = 10 * 60_000;
 
-/** Error bodies that say the model is gone, as Groq ("model_decommissioned", "does not exist") and Cloudflare ("No such model") word it. */
-const MODEL_GONE = /decommission|model_not_found|does not exist|no such model|model not found|unknown model/i;
+/**
+ * Error bodies that say the model is gone, as Groq ("model_decommissioned", "does not exist"),
+ * Cloudflare ("No such model") and Ollama (`model "x" not found, try pulling it first`) word it.
+ */
+const MODEL_GONE = /decommission|model_not_found|does not exist|no such model|model not found|unknown model|model\s+\\?["'][^"'\\]*\\?["']\s+not found/i;
+
+/** How long to leave the local provider alone after it timed out or refused the connection, so a hung server costs one wait, not one per request. */
+export const LOCAL_DOWN_MS = 30_000;
 
 /** True when a refused request says the model doesn't exist or was retired. Reads the error body; never logs it. */
 async function modelIsGone(res: Response): Promise<boolean> {
@@ -203,7 +209,7 @@ export async function streamCompletion(
       continue;
     }
     if (opts.cooldown?.isCooling(id)) {
-      failures.push(`${id}: cooling down after 429`);
+      failures.push(`${id}: cooling down`);
       continue;
     }
     if (opts.deadModels?.isCooling(id)) {
@@ -245,6 +251,7 @@ export async function streamCompletion(
       if (first === null) {
         opts.signal?.removeEventListener("abort", onAbort);
         failures.push(`${id}: no first token in ${timeoutMs} ms`);
+        if (id === "local") opts.cooldown?.block(id, LOCAL_DOWN_MS);
         // Abort first so the pending read fails; never await return() on a stalled stream.
         controller.abort();
         stream.return(undefined).catch(() => {});
@@ -260,6 +267,8 @@ export async function streamCompletion(
       // has already left.
       if (opts.signal?.aborted) throw new AllProvidersFailedError("client aborted");
       failures.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);
+      // The local server timed out or refused the connection: leave it alone for a while.
+      if (id === "local") opts.cooldown?.block(id, LOCAL_DOWN_MS);
     } finally {
       clearTimeout(timer);
     }

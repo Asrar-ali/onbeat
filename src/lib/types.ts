@@ -43,5 +43,7 @@ export interface Turn {
 export interface Reply {
   text: string;
   noteIds: string[];
+  /** The text of the cited notes that were sent to the model, by id, so the reply can be checked again against a longer question. */
+  noteTexts?: Record<string, string>;
   source: "model" | "phrase";
 }

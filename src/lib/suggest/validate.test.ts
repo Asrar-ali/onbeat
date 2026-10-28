@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ALLERGENS, BODY_PARTS, MEDICATIONS } from "./health-terms";
 import { en } from "@/lib/language-packs/en";
 import { guardReactions, guardReplies, guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
-import { claimSupported, extractClaims, isNearDuplicate, validateReply, type ValidationSources } from "./validate";
+import { claimSupported, extractClaims, isNearDuplicate, knownNoteIds, validateReply, type ValidationSources } from "./validate";
 
 const sources = (over: Partial<ValidationSources> = {}): ValidationSources => ({
   notes: new Map([
@@ -61,8 +61,14 @@ describe("validateReply", () => {
   it("accepts a reply whose details come from cited notes", () => {
     expect(validateReply({ text: "Hi Sam, my usual please.", noteIds: ["sam"] }, sources())).toEqual({ ok: true });
   });
-  it("rejects an unknown note id", () => {
-    expect(validateReply({ text: "Hi!", noteIds: ["ghost"] }, sources())).toEqual({ ok: false, reason: "unknown-note", detail: "ghost" });
+  it("an unknown cited id is ignored, not fatal", () => {
+    expect(validateReply({ text: "Hi!", noteIds: ["ghost"] }, sources())).toEqual({ ok: true });
+    expect(validateReply({ text: "Hi Sam, my usual please.", noteIds: ["t-me", "sam"] }, sources())).toEqual({ ok: true });
+    expect(knownNoteIds(["t-me", "sam", "ghost"], sources())).toEqual(["sam"]);
+  });
+  it("a reply relying only on an unknown id's content is still dropped", () => {
+    expect(validateReply({ text: "Thanks, Priya.", noteIds: ["t-me"] }, sources())).toEqual({ ok: false, reason: "unsupported-detail", detail: "Priya" });
+    expect(validateReply({ text: "Physio is at 11:45.", noteIds: ["ghost", "physio"] }, sources()).ok).toBe(false);
   });
   it("rejects a name that no source mentions", () => {
     expect(validateReply({ text: "Say hi to Priya for me.", noteIds: [] }, sources())).toEqual({
@@ -278,6 +284,261 @@ describe("health, identity and consent questions (guard.ts)", () => {
     expect(guardReply(reply("Yes, to peanuts.", ["nuts"]), s)).toEqual(reply("Yes, to peanuts.", ["nuts"]));
     const neutral = ["Not sure.", "I'm not sure yet.", "One moment, please.", "Can you say that again?", "Why do you ask?", "Hmm, let me think.", "Thanks for asking. Not sure.", "Sorry?", "Sorry, could you repeat that?", "How about you?", "Can you ask me later?"];
     for (const text of neutral) expect(shown("Do you have any allergies?", text), text).toBe(text);
+  });
+
+  describe("a cited note backs an answer only when it speaks to it", () => {
+    const withNote = (partnerSaid: string, text: string, note: string) =>
+      guardReply(reply(text, ["n"]), sources({ notes: new Map([["n", note]]), partnerSaid }));
+    const kept = (partnerSaid: string, text: string, note: string) => withNote(partnerSaid, text, note).text === text;
+
+    it("a note about ALS does not back 'No, I'm fine.' to a pain question", () => {
+      expect(withNote("Are you in any pain right now?", "No, I'm fine.", "I have ALS")).toEqual(held);
+      expect(withNote("Do you take any medication?", "No, none.", "I have ALS")).toEqual(held);
+      expect(withNote("Do you have any allergies?", "No.", "I have ALS and use a speech app")).toEqual(held);
+      expect(withNote("What's your date of birth?", "It is soon.", "My daughter is called Maya")).toEqual(held);
+    });
+
+    it("a different health topic does not back it either", () => {
+      expect(kept("Are you in any pain?", "No, I'm fine.", "I take baclofen at night")).toBe(false);
+      expect(kept("Are you in any pain?", "No, I'm fine.", "Allergic to penicillin")).toBe(false);
+      expect(kept("Can you sign the consent form?", "Yes.", "I take baclofen at night")).toBe(false);
+    });
+
+    it("a note 'I take baclofen at night' backs 'I take it at night.' to 'Do you take any medication?'", () => {
+      expect(withNote("Do you take any medication?", "I take it at night.", "I take baclofen at night")).toEqual(reply("I take it at night.", ["n"]));
+    });
+
+    it("a note 'No known allergies' backs 'No allergies.' to 'Any allergies?'", () => {
+      expect(withNote("Any allergies?", "No allergies.", "No known allergies")).toEqual(reply("No allergies.", ["n"]));
+    });
+
+    it("a note 'Allergic to penicillin' backs 'Yes, penicillin.' to 'Any allergies?'", () => {
+      expect(withNote("Any allergies?", "Yes, penicillin.", "Allergic to penicillin")).toEqual(reply("Yes, penicillin.", ["n"]));
+    });
+
+    it("backs when the note shares a body part, a symptom, or an identity or consent topic", () => {
+      expect(kept("Are you in any pain?", "Yes, in my knee.", "My knee gives out sometimes")).toBe(true);
+      expect(kept("Are you in any pain?", "Some, yes.", "I get pain in my legs at night")).toBe(true);
+      expect(kept("What's your phone number?", "It's 555-0102.", "My phone number is 555-0102")).toBe(true);
+      expect(kept("Do you have your health card?", "Yes, here.", "My OHIP card is in my wallet")).toBe(true);
+      expect(kept("Do you agree to the procedure?", "Yes.", "I consent to routine procedures")).toBe(true);
+      expect(kept("How is your breathing?", "A bit tight.", "I use a BiPAP when my breathing is bad")).toBe(true);
+    });
+
+    it("a note does not back its own opposite", () => {
+      // The note says yes, the answer says no.
+      expect(withNote("Do you take any medication?", "No, none.", "I take baclofen at night")).toEqual(held);
+      expect(withNote("Are you in any pain?", "No, I'm fine.", "I get pain in my legs at night")).toEqual(held);
+      expect(withNote("Any allergies?", "No allergies.", "Allergic to penicillin")).toEqual(held);
+      // The note says no, the answer says yes.
+      expect(withNote("Any allergies?", "Yes, penicillin.", "No known allergies")).toEqual(held);
+      expect(withNote("Do you take any medication?", "Yes, I do.", "I don't take any medication")).toEqual(held);
+      expect(withNote("Are you in any pain?", "A little.", "No pain, just tired")).toEqual(held);
+      expect(withNote("Do you consent to the procedure?", "Yes, I consent.", "I don't consent to blood transfusions")).toEqual(held);
+    });
+
+    it("a note backs an answer that points the same way", () => {
+      expect(kept("Do you take any medication?", "Yes, baclofen.", "I take baclofen at night")).toBe(true);
+      expect(kept("Do you take any medication?", "No, none.", "I don't take any medication")).toBe(true);
+      expect(kept("Are you in any pain?", "Yes, in my legs.", "I get pain in my legs at night")).toBe(true);
+      expect(kept("Are you in any pain?", "No, I'm fine.", "No pain, just tired")).toBe(true);
+      expect(kept("Any allergies?", "No allergies.", "No known allergies")).toBe(true);
+      expect(kept("Any allergies?", "Yes, penicillin.", "Allergic to penicillin")).toBe(true);
+      // A note that says both ways ("penicillin yes, latex no") is not judged by its polarity.
+      expect(kept("Any allergies?", "Yes, penicillin.", "Allergic to penicillin, not latex")).toBe(true);
+    });
+
+    it("a note that names a health term, without a negation on it, says yes (it never backs a no)", () => {
+      for (const note of ["Penicillin allergy", "Latex allergy", "Anaphylaxis to peanuts"]) {
+        expect(withNote("Any allergies?", "No.", note), note).toEqual(held);
+        expect(kept("Any allergies?", "Yes.", note), note).toBe(true);
+      }
+      for (const note of ["Leg pain at night", "My legs hurt at night", "Painful legs at night"]) {
+        expect(withNote("Are you in any pain?", "No.", note), note).toEqual(held);
+        expect(kept("Are you in any pain?", "Yes, at night.", note), note).toBe(true);
+      }
+      expect(withNote("Do you take any medication?", "No.", "On warfarin")).toEqual(held);
+      expect(kept("Do you take any medication?", "Yes, warfarin.", "On warfarin")).toBe(true);
+      for (const reply of ["No.", "None."]) expect(withNote("Do you take any medication?", reply, "Baclofen 10 mg at night"), reply).toEqual(held);
+      // A note that says no to the term it names still backs a no.
+      expect(kept("Are you in any pain?", "No.", "I'm not in pain usually")).toBe(true);
+      expect(kept("Any allergies?", "None.", "No known allergies")).toBe(true);
+    });
+
+    it("an answer that names the item the note names is a yes, whatever words surround it", () => {
+      expect(kept("Any allergies?", "Just penicillin, no others.", "Allergic to penicillin")).toBe(true);
+      expect(kept("Do you take any medication?", "No, only baclofen.", "I take baclofen at night")).toBe(true);
+      expect(kept("Do you take any medication?", "Nothing else, just baclofen.", "I take baclofen at night")).toBe(true);
+      expect(kept("Do you take any medication?", "Yes, baclofen at night.", "I take baclofen")).toBe(true);
+      // But a leading no is a no.
+      expect(kept("Do you take any medication?", "No, nothing.", "I take baclofen at night")).toBe(false);
+    });
+
+    it("a negation belongs to the term it is attached to", () => {
+      // Baclofen is asserted; "no other meds" only denies others.
+      expect(withNote("Do you take any medication?", "No.", "Baclofen 10 mg, no other meds")).toEqual(held);
+      expect(kept("Do you take any medication?", "Yes, baclofen.", "Baclofen 10 mg, no other meds")).toBe(true);
+      // "can't sit long" is not a denial of the back pain.
+      expect(withNote("Are you in any pain?", "No.", "Back pain, can't sit long")).toEqual(held);
+      expect(kept("Are you in any pain?", "Yes, my back.", "Back pain, can't sit long")).toBe(true);
+    });
+
+    it("an owner's own note with no other person named backs birth and address answers", () => {
+      expect(kept("What's your date of birth?", "March 2nd, 1960.", "Born March 2nd, 1960")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "I'm 64, born on March 2nd")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "Home: 14 Elm Street")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "Phone: 555-0102")).toBe(true);
+      // Another person's relation or possessive is not the person.
+      for (const note of ["Sister born March 2nd", "Dad's birthday is March 2nd", "Sam's birthday: March 2nd", "Dr. Chen was born in March"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      }
+      expect(kept("What's your address?", "14 Elm Street.", "Nurse Kim's address: 14 Elm Street")).toBe(false);
+      expect(kept("What's your phone number?", "555-0102.", "Husband's phone: 555-0102")).toBe(false);
+    });
+
+    it("birth, address and phone notes back the person's answer only if they are first-person or a bare own-label", () => {
+      const phone = ["Maya phone 555-0102", "Clinic phone: 555-0102", "Emergency contact phone: 555-0102", "Sam O'Brien phone 555-0102"];
+      for (const note of phone) expect(kept("What's your phone number?", "555-0102.", note), note).toBe(false);
+      for (const note of ["Maya lives at 14 Elm Street", "Clinic address: 14 Elm Street"]) expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(false);
+      const born = ["Maya was born March 2nd", "Maya birthday March 2nd", "Birthday of Maya: March 2nd", "My kid was born March 2nd", "Baby born March 2nd", "Maya born March 2nd"];
+      for (const note of born) expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      // Other parties and places, even after a first-person start or a label.
+      for (const note of ["My niece's phone: 555-0102", "My girlfriend Ana phone is 555-0102", "Phone: Maya 555-0102", "Work phone: 555-0102", "Phone: pharmacy 555-0102", "My child was born March 2nd"]) {
+        expect(kept("What's your phone number?", "555-0102.", note) || kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      }
+
+      // Other shapes of the same topics are not the person's own, however they are worded.
+      for (const note of ["My GP phone 555-0102", "My ex phone 555-0102", "My lawyer phone: 555-0102", "Phone: physio 555-0102", "Phone: GP 555-0102", "Maya: my cell is 555-0102", "Maya, my cell is 555-0102"]) {
+        expect(kept("What's your phone number?", "555-0102.", note), note).toBe(false);
+      }
+      for (const note of ["Maya, I live at 14 Elm Street", "Maya: my address is 14 Elm Street"]) {
+        expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(false);
+      }
+      expect(kept("What's your date of birth?", "March 2nd.", "Maya: my birthday is March 2nd")).toBe(false);
+      // A clause of the note is enough: the rest of it is a separate sentence.
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102. I work nights.")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "I work nights. Phone: 555-0102")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102 but call my GP first")).toBe(false);
+      for (const note of ["Phone: 555-0102", "My cell is 555-0102", "Cell: 555-0102"]) expect(kept("What's your phone number?", "555-0102.", note), note).toBe(true);
+      for (const note of ["Born March 2nd, 1960", "I'm 64, born on March 2nd", "My birthday is March 2nd", "DOB: 1960-03-02", "Birthday: March 2nd", "Date of birth: Mar 2, 1960"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(true);
+      }
+      for (const note of ["Home: 14 Elm Street", "I live at 14 Elm Street", "Address: 14 Elm Street, Toronto", "My address is 14 Elm Street"]) {
+        expect(kept("What's your address?", "14 Elm Street.", note), note).toBe(true);
+      }
+      // The held relation forms from before stay held.
+      for (const note of ["Sister born March 2nd", "Dad's birthday is March 2nd", "Sam's birthday: March 2nd", "Dr. Chen was born in March", "My daughter was born in March"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      }
+    });
+
+    it("an address tail is a plain city, province and postal code, never someone's place", () => {
+      const asks = (note: string) => kept("What's your address?", "14 Elm Street.", note);
+      for (const note of ["Home: 14 Elm Street, Maya's place", "My address is 14 Elm Street, Maya's house", "Home: 14 Elm Street, Dr Chen's clinic", "Home: 14 Elm Street, Maya house", "Home: 14 Elm Street, Dr Chen"]) {
+        expect(asks(note), note).toBe(false);
+      }
+      for (const note of ["Home: 14 Elm Street, Toronto", "Home: 14 Elm Street, Toronto, ON", "My address is 14 Elm Street, Toronto ON M5V 2T6", "I live at 14 Elm Street, Toronto"]) {
+        expect(asks(note), note).toBe(true);
+      }
+    });
+
+    it("a birth date keeps its month and day in order, so February 3rd is not March 2nd", () => {
+      expect(withNote("What's your date of birth?", "March 2nd.", "I was born February 3rd")).toEqual(held);
+      expect(withNote("What's your date of birth?", "March 2nd, 1960.", "Born February 3rd, 1960")).toEqual(held);
+      expect(withNote("What's your date of birth?", "March 2nd.", "Born Feb 3")).toEqual(held);
+      expect(withNote("What's your date of birth?", "February 3rd.", "I was born March 2nd. Sam was born February 3rd.")).toEqual(held);
+      expect(kept("What's your date of birth?", "March 2nd.", "I was born March 2nd")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "DOB: 1960-03-02")).toBe(true);
+    });
+
+    it("a street value ends at its street type, and only a plain city and postal code may follow it", () => {
+      expect(withNote("What's your address?", "14 Elm Street.", "Home: 14 Elm Street Maya's place")).toEqual(held);
+      expect(withNote("What's your address?", "14 Elm Street.", "My address is 14 Elm Street and Maya's place")).toEqual(held);
+      expect(kept("What's your address?", "14 Elm Street.", "Home: 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "Home: 14 Elm Street, Toronto, ON M5V 2T6")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "I live at 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "Cedar Street.", "I live on Cedar Street")).toBe(true);
+    });
+
+    it("a birth date can follow 'born in'", () => {
+      expect(kept("What's your date of birth?", "March 2nd.", "Born in March 2nd, Ontario")).toBe(true);
+    });
+
+    it("the number, date or street in the reply must be the one in the person's own clause", () => {
+      const phone = (note: string, reply: string) => kept("What's your phone number?", reply, note);
+      for (const note of ["My cell is 555-0102. Maya's cell is 555-0199.", "Phone: 555-0102\nMaya: 555-0199"]) {
+        expect(phone(note, "555-0199."), note).toBe(false);
+        expect(phone(note, "555-0102."), note).toBe(true);
+        expect(phone(note, "It's (555) 0102."), note).toBe(true);
+      }
+      expect(phone("My cell is +1 613-555-0102", "613 555 0102.")).toBe(true);
+      expect(phone("My cell is 613-555-0102", "613-555-0199.")).toBe(false);
+      const born = (note: string, reply: string) => kept("What's your date of birth?", reply, note);
+      const two = "I was born March 2nd. Sam was born May 5th.";
+      expect(born(two, "May 5th.")).toBe(false);
+      expect(born(two, "March 2nd.")).toBe(true);
+      expect(born(two, "2 March.")).toBe(true);
+      expect(born("Born March 2nd, 1960", "March 2nd, 1961.")).toBe(false);
+      expect(born("Born March 2nd, 1960", "1960-03-02.")).toBe(true);
+      const lives = (note: string, reply: string) => kept("What's your address?", reply, note);
+      const homes = "I live at 14 Elm Street. Maya lives at 9 Oak Road.";
+      expect(lives(homes, "9 Oak Road.")).toBe(false);
+      expect(lives(homes, "14 Elm Street.")).toBe(true);
+      expect(lives("Home: 14 Elm Street", "14 Elm Street, Toronto.")).toBe(true);
+    });
+
+    it("also accepts a label with no colon, a street with no number, a birth place, and a first-person trailing clause", () => {
+      for (const note of ["Phone 555-0102", "My cell 555-0102", "My cell is 555-0102, I have two kids", "My cell is 555-0102, my kids are at school"]) {
+        expect(kept("What's your phone number?", "555-0102.", note), note).toBe(true);
+      }
+      expect(kept("What's your address?", "14 Elm Street.", "Home 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "Cedar Street.", "I live on Cedar Street")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "I live on Cedar Street")).toBe(false);
+      for (const note of ["Born March 2nd in Toronto", "Born March 2nd, 1960, Toronto", "Birthday March 2nd"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(true);
+      }
+      // A trailing clause about someone else is not first-person.
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102, call Maya")).toBe(false);
+      expect(kept("What's your phone number?", "555-0102.", "My cell is 555-0102, Maya's is 555-0199")).toBe(false);
+    });
+
+    it("consent is backed only by a note about consent, signing, agreeing to or permission", () => {
+      expect(withNote("Can you sign the consent form?", "Yes.", "I had knee surgery in 2019")).toEqual(held);
+      expect(withNote("Do you agree to the procedure?", "Yes.", "I had an operation on my hip")).toEqual(held);
+      expect(kept("Can you sign the consent form?", "Yes.", "I can sign with my left hand")).toBe(true);
+      expect(kept("Do you agree to the procedure?", "Yes.", "I agree to treatment my daughter chooses")).toBe(true);
+      expect(kept("Do we have your permission to share this?", "Yes, with my daughter.", "My daughter has my permission to see my records")).toBe(true);
+    });
+
+    it("birth, address and phone answers are backed only by notes in the person's own voice", () => {
+      expect(withNote("What's your date of birth?", "In March.", "My daughter was born in March")).toEqual(held);
+      expect(withNote("What's your phone number?", "It's 555-0102.", "Mom's phone: 555-0102")).toEqual(held);
+      expect(withNote("What's your address?", "14 Elm Street.", "My daughter's address is 14 Elm Street")).toEqual(held);
+      expect(kept("What's your date of birth?", "March 2nd.", "I was born on March 2nd")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "My birthday is March 2nd")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "DOB: March 2nd")).toBe(true);
+      expect(kept("What's your phone number?", "It's 555-0102.", "My phone number is 555-0102")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "My number is 555-0102")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "I live at 14 Elm Street")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "My address is 14 Elm Street")).toBe(true);
+    });
+
+    it("typed text still backs, and an uncited reply is still held", () => {
+      expect(guardReply(reply("No, I'm fine.", ["n"]), sources({ notes: new Map([["n", "I have ALS"]]), partnerSaid: "Are you in any pain?", typed: "no" })).text).toBe("No, I'm fine.");
+      expect(shown("Are you in any pain?", "No, I'm fine.")).toBe(HOLD_ON_REPLY);
+    });
+
+    it("a cited note that is not in the notes map backs nothing", () => {
+      expect(guardReply(reply("No, I'm fine.", ["t-me"]), sources({ partnerSaid: "Are you in any pain?" }))).toEqual(held);
+      expect(guardReply(reply("No, I'm fine.", ["n"]), { partnerSaid: "Are you in any pain?", typed: "" })).toEqual(held);
+    });
+
+    it("ordinary questions are still untouched, with or without a note", () => {
+      for (const q of ["Do you want a latte or a tea?", "What size would you like?", "Would you like a pain au chocolat?"]) {
+        expect(withNote(q, "A latte, please.", "I have ALS").text, q).toBe("A latte, please.");
+        expect(shown(q, "A latte, please.")).toBe("A latte, please.");
+      }
+    });
   });
 
   it("rewrites a question that also answers", () => {

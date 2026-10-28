@@ -141,6 +141,7 @@ describe("streamCompletion", () => {
     const answers: [number, string, boolean][] = [
       [404, '{"error":{"message":"The model `x` does not exist or you do not have access to it.","code":"model_not_found"}}', true],
       [400, '{"errors":[{"message":"AiError: No such model @cf/meta/llama-9 or task","code":5007}],"success":false}', true],
+      [404, '{"error":{"message":"model \\"qwen2.5:7bb\\" not found, try pulling it first","type":"api_error","param":null,"code":null}}', true],
       [400, '{"error":{"message":"Please reduce the length of the messages."}}', false],
       [503, '{"error":{"message":"The model is overloaded."}}', false],
     ];
@@ -236,6 +237,40 @@ describe("the local provider", () => {
     });
     const r = await streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(r.provider).toBe("groq");
+  });
+
+  it("skips the local provider for 30 s after a connection error or a first-token timeout", async () => {
+    for (const failure of ["refused", "hung"] as const) {
+      let t = 0;
+      const cooldown = createCooldown(() => t);
+      const cfgs = providerConfigs(env({ ...LOCAL, GROQ_API_KEY: "g", LOCAL_LLM_FIRST_TOKEN_MS: "30" }));
+      const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        if (!url.includes("11434")) return sse(["cloud"]);
+        if (failure === "refused") throw new TypeError("fetch failed");
+        return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      });
+      const ask = () => streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch, cooldown });
+      const localCalls = () => fetchImpl.mock.calls.filter(([u]) => String(u).includes("11434")).length;
+
+      expect((await ask()).provider, failure).toBe("groq");
+      expect(localCalls()).toBe(1);
+      t = 29_999;
+      expect((await ask()).provider).toBe("groq");
+      expect(localCalls(), `${failure}: still cooling`).toBe(1);
+      t = 30_001;
+      await ask();
+      expect(localCalls(), `${failure}: tried again`).toBe(2);
+    }
+  });
+
+  it("does not cool down a cloud provider for a timeout or a connection error", async () => {
+    const cooldown = createCooldown();
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.includes("groq")) throw new TypeError("fetch failed");
+      return sse(["ok"]);
+    });
+    await streamCompletion(messages, { order: ["groq", "cloudflare"], configs, fetchImpl: fetchImpl as unknown as typeof fetch, cooldown });
+    expect(cooldown.isCooling("groq")).toBe(false);
   });
 
   it("omits Groq-only fields for the local provider", async () => {

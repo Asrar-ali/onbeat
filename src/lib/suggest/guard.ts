@@ -2,7 +2,7 @@ import { normalize, tokenize } from "@/lib/text";
 import type { Reply } from "@/lib/types";
 import { en } from "@/lib/language-packs/en";
 import type { LanguagePack } from "@/lib/language-packs/types";
-import { ALLERGENS, BODY_PARTS, healthTerm } from "./health-terms";
+import { ALLERGENS, BODY_PARTS, DOSE, healthTerm, MEDICATIONS } from "./health-terms";
 
 /**
  * The C7 stopgap: when the partner asks about the person's health, who they are, or their
@@ -17,11 +17,15 @@ export interface GuardContext {
   partnerSaid: string;
   /** What the person had typed when the replies were asked for. */
   typed: string;
+  /** The notes sent to the model, by id. A cited note backs a reply only if it is here and speaks to the answer. */
+  notes?: Map<string, string>;
 }
 
 export interface Guarded {
   text: string;
   noteIds: string[];
+  /** The text of the cited notes, by id, for a reply checked again later without the notes map. */
+  noteTexts?: Record<string, string>;
   source?: Reply["source"];
 }
 
@@ -68,9 +72,267 @@ function healthWordAsked(sentence: string): boolean {
   });
 }
 
+const asksAboutThem = (s: string) => ASKS.test(s) && (TOPIC.test(s) || healthWordAsked(s));
+
 /** One of the partner's sentences asks about the person's health, identity or consent to care. */
 export function isSensitiveQuestion(partnerSaid: string): boolean {
-  return sentences(partnerSaid).some((s) => ASKS.test(s) && (TOPIC.test(s) || healthWordAsked(s)));
+  return sentences(partnerSaid).some(asksAboutThem);
+}
+
+/**
+ * Topics a question or a reply can speak to. A note backs an answer to a health, identity or
+ * consent question only if it shares one of these (or a listed health word, such as "knee" or
+ * "penicillin") with the question or the answer, so a note about ALS does not back "No, I'm fine."
+ * to a question about pain. This is topical, not proof: see noteSpeaksTo for what a note must also do.
+ */
+const TOPICS: Record<string, RegExp> = {
+  pain: /\b(?:pain(?! au\b)|painful|hurts?|hurting|sore|aches?|aching|swollen|swelling|numb|stiff|cramps?|spasms?|symptoms?|discomfort)\b/i,
+  allergy: /\b(?:allerg(?:y|ies|ic|en|ens)|anaphyla\w*|epipen|hives|rash)\b/i,
+  medication: /\b(?:medications?|medicines?|meds|pills?|tablets?|capsules?|doses?|dosage|prescri\w*|refill|drugs?|injections?|inhaler)\b/i,
+  breathing: /\b(?:breath(?:e|ing|less)?|bipap|cpap|ventilator|oxygen|inhaler)\b/i,
+  birth: /\b(?:date of birth|birth ?date|dob|born|birthday|birth)\b/i,
+  address: /\b(?:address|street|avenue|ave|road|drive|lane|apartment|apt|postal|zip)\b/i,
+  phone: /\b(?:phone|telephone|cell|mobile)\b/i,
+  healthcard: /\b(?:health card|ohip|medicare)\b/i,
+  insurance: /\b(?:insurance|insured|coverage)\b/i,
+  consent: new RegExp(`\\b(?:consents?|consented|${SIGN}|signed|signature|agree(?:s|d)?(?: to)?|agreement|permission|procedures?|treatments?|surgery|operation)\\b`, "i"),
+};
+
+/**
+ * Birth, address and phone are the person's own only when a clause of the note is written exactly as
+ * their own: "My cell is 555-0102", "Phone: 555-0102", "I live at 14 Elm Street", "Home: 14 Elm Street",
+ * "My birthday is March 2nd", "Born March 2nd, 1960", "I'm 64, born on March 2nd". Anything else on these
+ * topics ("Maya phone 555-0102", "My GP phone: 555-0102", "Phone: physio 555-0102", "Clinic address: ...")
+ * backs nothing: a list of other people and places can never be complete, a list of own shapes can.
+ * And the value the reply gives (the number, date or street) must be the one in such a clause, so
+ * "Maya's cell is 555-0199" in the same note does not back "555-0199".
+ */
+type Identity = "phone" | "address" | "birth";
+
+const PHONE_VALUE = /\+?[\d(][\d\s().-]{5,}\d/;
+const STREET_WORDS = "street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|way|crescent|cres|boulevard|blvd|place|pl|terrace|trail|circle";
+const STREET_TYPE = new RegExp(`(?:${STREET_WORDS})\\b`);
+/** A word of a street's name is never a street type, so the street ends at the first one ("Elm Street Maya's place" stops at "Street"). */
+const STREET_NAME_WORD = `(?!(?:${STREET_WORDS})\\b)\\p{L}[\\p{L}\\d.'’-]*[\\s-]+`;
+const HOUSE_ADDRESS = new RegExp(`\\d+[a-z]?[\\s-]+(?:${STREET_NAME_WORD})*${STREET_TYPE.source}`, "u");
+const STREET_ONLY = new RegExp(`(?:${STREET_NAME_WORD})+${STREET_TYPE.source}`, "u");
+const MONTH = /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?/;
+const DATE_VALUE = new RegExp(
+  "(?:" + MONTH.source + /\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s*\d{4})?/.source + "|" + /\d{1,2}(?:st|nd|rd|th)?\s+/.source + MONTH.source + /(?:,?\s*\d{4})?/.source +
+    "|" + /\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/.source + ")",
+  "i",
+);
+/** A trailing clause about the person themselves is fine: "My cell is 555-0102, I have two kids". */
+const FIRST_PERSON_TAIL = /(?:,\s*(?:i|i'm|i've|my)\b.*)?/;
+/** After a street, only a plain city, province or state and a postal code. */
+const CITY_TAIL = /(?:,\s*\p{L}+(?:[ -]\p{L}+){0,2}(?:,?\s+\p{L}{2,})?(?:,?\s+(?:[a-z]\d[a-z]\s?\d[a-z]\d|\d{5}(?:-\d{4})?))?)?/u;
+/** After a birth date, "in Toronto" or ", Toronto". */
+const BIRTH_PLACE = /(?:(?:,\s*|\s+in\s+)\p{L}+(?:[ -]\p{L}+){0,2})?/u;
+/** Words that make a tail someone else's place, or a person. */
+const OTHER_PLACE = /\b(?:place|house|home|clinic|office|work|school|hospital|pharmacy|dr|mr|mrs|ms|doctor|nurse|mom|mum|dad|sister|brother|daughter|son|wife|husband|friend|contact|emergency)\b|['’]s\b/i;
+
+const own = (head: RegExp, value: RegExp, tail: RegExp) => new RegExp("^" + head.source + "(?<v>" + value.source + ")" + tail.source + "$", "iu");
+const LABEL = /(?:\s+is\s+|:\s*|\s+)/;
+const SHAPES: Record<Identity, RegExp[]> = {
+  phone: [own(new RegExp(/(?:my )?(?:phone|cell|mobile|telephone|number)(?: number)?/.source + LABEL.source), PHONE_VALUE, FIRST_PERSON_TAIL)],
+  address: [
+    own(new RegExp(/(?:my )?(?:home|address|home address)/.source + LABEL.source), HOUSE_ADDRESS, new RegExp(CITY_TAIL.source + FIRST_PERSON_TAIL.source)),
+    own(/i live (?:at|on) /, new RegExp("(?:" + HOUSE_ADDRESS.source + "|" + STREET_ONLY.source + ")"), new RegExp(CITY_TAIL.source + FIRST_PERSON_TAIL.source)),
+  ],
+  birth: [
+    own(new RegExp(/(?:my )?(?:birthday|birth ?date|date of birth|dob)/.source + LABEL.source), DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+    own(/(?:i was )?born (?:on |in )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+    own(/i'?m \d+, born (?:on |in )?/, DATE_VALUE, new RegExp(BIRTH_PLACE.source + FIRST_PERSON_TAIL.source)),
+  ],
+};
+
+/** The sentences and lines of a note, without their closing punctuation. */
+const clausesOf = (note: string) =>
+  note
+    .split(/[.!?]+(?:\s+|$)|[\n;]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+/** What each clause written as the person's own gives: the value after the label. */
+function ownValues(note: string, topic: Identity): string[] {
+  const out: string[] = [];
+  for (const clause of clausesOf(note)) {
+    for (const re of SHAPES[topic]) {
+      const value = re.exec(clause)?.groups?.v;
+      if (value === undefined) continue;
+      // The city after a street can't be someone's place ("14 Elm Street, Maya house").
+      const tail = clause.slice(clause.indexOf(value) + value.length).split(/,\s*(?:i|i'm|i've|my)\b/i)[0];
+      if (topic === "address" && OTHER_PLACE.test(tail)) continue;
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+const PHONE_ANY = new RegExp(PHONE_VALUE.source, "g");
+const DATE_ANY = new RegExp(DATE_VALUE.source, "gi");
+const ADDRESS_ANY = new RegExp(/(?:(\d+[a-z]?)[\s-]+(?:\p{L}+[\s-]+){0,2})?(\p{L}+)\s+/u.source + STREET_TYPE.source, "giu");
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** The numbers, dates or streets in a text, written so that two ways of writing one compare equal. */
+function valuesIn(topic: Identity, text: string): string[] {
+  const out: string[] = [];
+  if (topic === "phone") {
+    for (const m of text.matchAll(PHONE_ANY)) {
+      const digits = m[0].replace(/\D/g, "");
+      if (digits.length >= 7) out.push(digits);
+    }
+  } else if (topic === "birth") {
+    for (const m of text.matchAll(DATE_ANY)) {
+      const t = m[0].toLowerCase();
+      const nums = (t.match(/\d+/g) ?? []).map(Number);
+      const month = MONTHS.findIndex((x) => /[a-z]+/.exec(t)?.[0].startsWith(x));
+      let pair: number[];
+      let year: number | undefined;
+      if (month >= 0) {
+        pair = [month + 1, nums.find((n) => n >= 1 && n <= 31) ?? NaN];
+        year = nums.find((n) => n >= 1000);
+      } else if (nums[0] >= 1000) {
+        pair = [nums[1], nums[2]];
+        year = nums[0];
+      } else {
+        pair = [nums[0], nums[1]];
+        year = nums[2] === undefined ? undefined : nums[2] < 100 ? (nums[2] > 30 ? 1900 : 2000) + nums[2] : nums[2];
+      }
+      if (pair.some((n) => !Number.isFinite(n))) continue;
+      out.push(`${pair.join("-")}|${year ?? ""}`);
+    }
+  } else {
+    for (const m of text.matchAll(ADDRESS_ANY)) out.push(`${m[1] ?? ""}|${m[2].toLowerCase()}`);
+    // "14 Elm" with no street type.
+    if (out.length === 0) {
+      const m = /^(\d+[a-z]?)[\s-]+(\p{L}+)/u.exec(text);
+      if (m) out.push(`${m[1]}|${m[2].toLowerCase()}`);
+    }
+  }
+  return out;
+}
+
+function sameValue(topic: Identity, a: string, b: string): boolean {
+  if (topic === "phone") return a === b || (Math.min(a.length, b.length) >= 7 && (a.endsWith(b) || b.endsWith(a)));
+  const [a1, a2 = ""] = a.split("|");
+  const [b1, b2 = ""] = b.split("|");
+  // A date is "month-day|year", a street "number|name"; a missing year or number matches any.
+  if (topic === "birth") return a1 === b1 && (!a2 || !b2 || a2 === b2);
+  return a2 === b2 && (!a1 || !b1 || a1 === b1);
+}
+
+/**
+ * A number, date or street in the reply must be one the note gives as the person's own.
+ */
+function valuesBound(note: string, reply: string): boolean {
+  for (const topic of ["phone", "birth", "address"] as const) {
+    const own = ownValues(note, topic).flatMap((v) => valuesIn(topic, v));
+    if (own.length === 0) continue;
+    const given = valuesIn(topic, reply);
+    if (!given.every((g) => own.some((o) => sameValue(topic, g, o)))) return false;
+  }
+  return true;
+}
+
+const CONSENT_NOTE = /\b(?:consents?|consented|signing|signed|signature|agrees? to|permission)\b|(?<!\b(?:a|the|that|this|no|any|good|bad|stop|street|road|exit|warning|your|star) )\bsign(?! (?:up|in|out|language|of)\b)/i;
+
+/** Topics a note speaks to; the person's own identity topics only when a clause is written as their own. */
+const NOTE_TOPIC: Record<string, (text: string) => boolean> = {
+  birth: (t) => ownValues(t, "birth").length > 0,
+  address: (t) => ownValues(t, "address").length > 0,
+  phone: (t) => ownValues(t, "phone").length > 0,
+  consent: (t) => CONSENT_NOTE.test(t),
+};
+
+const DOSE_ANY = new RegExp(DOSE.source, "i");
+
+function topicsOf(text: string, asNote = false): Set<string> {
+  const out = new Set<string>();
+  for (const [name, re] of Object.entries(TOPICS)) {
+    if (asNote && NOTE_TOPIC[name] ? NOTE_TOPIC[name](text) : re.test(text)) out.add(name);
+  }
+  if (DOSE_ANY.test(text)) out.add("medication");
+  for (const w of normalize(text).match(WORD) ?? []) {
+    const term = healthTerm(w);
+    if (term === undefined) continue;
+    out.add(`term:${term}`);
+    if (MEDICATIONS.has(term) || (!BODY_PARTS.has(term) && !ALLERGENS.has(term))) out.add("medication");
+    if (ALLERGENS.has(term)) out.add("allergy");
+  }
+  return out;
+}
+
+/** Words that say it is not so. */
+const NEGATION = /\b(?:no|not|none|never|without|nothing|neither|nor|don'?t|do not|doesn'?t|does not|didn'?t|haven'?t|have not|hasn'?t|has not|can'?t|cannot|won'?t|isn'?t|aren'?t|wasn'?t)\b/i;
+/** A note or reply is cut into clauses at punctuation and at "but", "and", "except". */
+const CLAUSE_BREAK = /[,;:.!?()\n]+|\s(?:but|except|and|though|although|however|other than)\s/i;
+/** Verbs and words that state having, taking or agreeing: "I take", "allergic", "I consent". */
+const STATES = /\b(?:allergic|take|takes|taking|have|has|get|gets|suffer\w*|prescribed|consents?|consented|agrees?|permission|signs?|signed)\b/i;
+const MENTION = new RegExp([TOPICS.pain, TOPICS.allergy, TOPICS.medication, STATES].map((r) => r.source).join("|"), "gi");
+
+/** Where a clause names a medication, allergen, dose, symptom or states having or agreeing (body parts alone don't count); -1 if it doesn't. */
+function lastMention(clause: string): number {
+  let last = -1;
+  for (const m of clause.matchAll(MENTION)) last = Math.max(last, m.index ?? -1);
+  if (DOSE_ANY.test(clause)) last = Math.max(last, 0);
+  for (const m of clause.matchAll(WORD)) {
+    const term = healthTerm(normalize(m[0]));
+    if (term !== undefined && !BODY_PARTS.has(term)) last = Math.max(last, m.index ?? -1);
+  }
+  return last;
+}
+
+/**
+ * What the clauses that mention health say: `yes` when one names something without a negation in its
+ * clause ("Penicillin allergy", "Baclofen 10 mg, no other meds", "Back pain, can't sit long"), `no` when
+ * one does with a negation ("no known allergies", "I'm not in pain usually").
+ */
+function mentions(text: string): { yes: boolean; no: boolean } {
+  const out = { yes: false, no: false };
+  for (const clause of text.split(CLAUSE_BREAK)) {
+    if (lastMention(clause) < 0) continue;
+    if (NEGATION.test(clause)) out.no = true;
+    else out.yes = true;
+  }
+  return out;
+}
+
+function notePolarity(note: string): "yes" | "no" | undefined {
+  const { yes, no } = mentions(note);
+  return yes ? "yes" : no ? "no" : undefined;
+}
+
+const LEADING_FILLER = /^\W*(?:(?:well|honestly|actually|um+|uh+|oh|hmm+|so|just|sorry|ok|okay)\W+)*/i;
+const REPLY_NO_START = /^(?:no|nope|nah|none|never|nothing|not|neither|i don'?t|i do not|i'?m (?:fine|ok|okay|good|alright)|i am (?:fine|ok|okay|good)|fine|all good)\b/i;
+const REPLY_YES_START = /^(?:yes|yeah|yep|yup|sure|definitely|i do|i have|i take|i get|i am|i'?m in|a little|a bit|some|it hurts)\b/i;
+
+/**
+ * An answer that names something without a negation on it is a yes ("Just penicillin, no others.",
+ * "No, only baclofen."), one that only denies is a no ("No allergies."); otherwise its first answer word decides.
+ */
+function replyPolarity(reply: string): "yes" | "no" | undefined {
+  const { yes, no } = mentions(reply);
+  if (yes !== no) return yes ? "yes" : "no";
+  const start = reply.replace(LEADING_FILLER, "");
+  if (REPLY_NO_START.test(start)) return "no";
+  if (REPLY_YES_START.test(start)) return "yes";
+  return undefined;
+}
+
+/**
+ * A cited note speaks to the answer: it shares a health topic or word with what was asked or with the
+ * reply, and does not point the other way (a note that you take baclofen does not back "No, none.",
+ * and "no known allergies" does not back "Yes, penicillin."). This is topical, not proof: a note on the
+ * same topic with the same polarity is accepted, so a wrong note can still back a wrong answer.
+ */
+function noteSpeaksTo(note: string, partnerSaid: string, reply: string): boolean {
+  const asked = topicsOf(sentences(partnerSaid).filter(asksAboutThem).join(" "));
+  for (const t of topicsOf(reply)) asked.add(t);
+  if (![...topicsOf(note, true)].some((t) => asked.has(t))) return false;
+  if (!valuesBound(note, reply)) return false;
+  const [said, meant] = [notePolarity(note), replyPolarity(reply)];
+  return said === undefined || meant === undefined || said === meant;
 }
 
 /** A question back starts like one, and says nothing about the person ("How about you?", not "Fine, and you?"). */
@@ -123,13 +385,17 @@ function typedBacks(typed: string, reply: string): boolean {
 
 /**
  * The reply to show. When the partner asks about the person's health, identity or consent to
- * care, a model reply with nothing behind it (no cited note, nothing typed that backs it) that
+ * care, a model reply with nothing behind it (no cited note that speaks to the answer, nothing typed that backs it) that
  * isn't a question back or a neutral reply becomes HOLD_ON_REPLY. The person's own phrases are kept.
  */
 export function guardReply<R extends Guarded>(reply: R, ctx: GuardContext): R {
   if (reply.source === "phrase" || !isSensitiveQuestion(ctx.partnerSaid)) return reply;
-  if (reply.noteIds.length > 0 || typedBacks(ctx.typed, reply.text) || saysNothingAboutThem(reply.text)) return reply;
-  return { ...reply, text: HOLD_ON_REPLY, noteIds: [] };
+  const noted = reply.noteIds.some((id) => {
+    const note = ctx.notes?.get(id) ?? reply.noteTexts?.[id];
+    return note !== undefined && noteSpeaksTo(note, ctx.partnerSaid, reply.text);
+  });
+  if (noted || typedBacks(ctx.typed, reply.text) || saysNothingAboutThem(reply.text)) return reply;
+  return { ...reply, text: HOLD_ON_REPLY, noteIds: [], noteTexts: undefined };
 }
 
 /**
