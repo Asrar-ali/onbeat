@@ -19,10 +19,11 @@ afterEach(() => {
 let ip = 0;
 const nextIp = () => `10.1.0.${++ip}`;
 
-function page(opts: { path?: string; cookie?: string; mode?: string | null; dest?: string; accept?: string; ip?: string } = {}) {
+function page(opts: { path?: string; cookie?: string; mode?: string | null; dest?: string; site?: string; accept?: string; ip?: string } = {}) {
   const headers: Record<string, string> = { host: "onbeat.test", "x-forwarded-for": opts.ip ?? nextIp(), accept: opts.accept ?? "text/html" };
   if (opts.mode !== null) headers["sec-fetch-mode"] = opts.mode ?? "navigate";
   if (opts.dest) headers["sec-fetch-dest"] = opts.dest;
+  if (opts.site) headers["sec-fetch-site"] = opts.site;
   if (opts.cookie) headers.cookie = opts.cookie;
   return new NextRequest(`https://onbeat.test${opts.path ?? "/"}`, { headers });
 }
@@ -37,6 +38,21 @@ const setCookie = (res: Response) => res.headers.get("set-cookie");
 const passed = (res: Response) => res.headers.get("x-middleware-next") === "1";
 
 describe("proxy: page navigations", () => {
+  it("does not issue a cookie to a cross-site fetch that only looks like a page (no-cors, Accept text/html, no destination)", async () => {
+    for (const dest of [undefined, "empty"]) {
+      const res = await proxy(page({ site: "cross-site", mode: "no-cors", dest }));
+      expect(passed(res)).toBe(true);
+      expect(setCookie(res), String(dest)).toBeNull();
+    }
+  });
+
+  it("still issues one to a cross-site navigation (a link from another site) and to this site's own fetch of a page", async () => {
+    expect(setCookie(await proxy(page({ site: "cross-site", dest: "document" })))).toMatch(/^onbeat_s=/);
+    // The app's own re-mint: a same-origin fetch of "/" with Accept text/html and destination "empty".
+    for (const dest of [undefined, "empty"]) expect(setCookie(await proxy(page({ site: "same-origin", mode: "cors", dest })))).toMatch(/^onbeat_s=/);
+    expect(setCookie(await proxy(page({ site: "none", dest: "document" })))).toMatch(/^onbeat_s=/);
+  });
+
   it("issues a session cookie to a visitor without one", async () => {
     const res = await proxy(page());
     expect(passed(res)).toBe(true);

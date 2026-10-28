@@ -7,10 +7,14 @@ import { allowNewSession, createSession, readSessionCookie, refreshSession, sess
  * A browser asking for a page (not a script, an image or a background fetch). A page the service
  * worker forwards with fetch(event.request) arrives with Sec-Fetch-Dest "empty" and a different
  * mode, so what marks a page is the HTML it asks for, and that it isn't for a frame or other embed.
+ * A request with no destination (a script's fetch) from another site is not a visit: a cross-site
+ * navigation arrives with destination "document", so only a page's own fetch is let in without one.
+ * Otherwise any site could spend a visitor's address's allowance of new sessions.
  */
 function isPageNavigation(request: NextRequest): boolean {
   if (request.method !== "GET" || !request.headers.get("accept")?.includes("text/html")) return false;
   const dest = request.headers.get("sec-fetch-dest");
+  if (request.headers.get("sec-fetch-site") === "cross-site" && (!dest || dest === "empty")) return false;
   return !dest || dest === "document" || dest === "empty";
 }
 
