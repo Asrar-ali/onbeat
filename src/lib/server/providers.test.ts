@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { AllProvidersFailedError, createCooldown, groqExtraBody, providerConfigs, retryAfterMs, streamCompletion } from "./providers";
+import { AllProvidersFailedError, createCooldown, groqExtraBody, providerConfigs, providerOrder, retryAfterMs, streamCompletion } from "./providers";
 
 const configs = providerConfigs({ GROQ_API_KEY: "g", CLOUDFLARE_API_TOKEN: "c", CLOUDFLARE_ACCOUNT_ID: "acc" } as unknown as NodeJS.ProcessEnv);
 const messages = [{ role: "user" as const, content: "hi" }];
@@ -193,5 +193,71 @@ describe("groqExtraBody", () => {
     expect(groqExtraBody("openai/gpt-oss-20b")).toEqual({ reasoning_effort: "low" });
     const env = { GROQ_API_KEY: "g", GROQ_MODEL: "openai/gpt-oss-20b" } as unknown as NodeJS.ProcessEnv;
     expect(providerConfigs(env).groq.extraBody).toEqual({ reasoning_effort: "low" });
+  });
+});
+
+const env = (e: Record<string, string>) => e as unknown as NodeJS.ProcessEnv;
+const LOCAL = { LOCAL_LLM_URL: "http://127.0.0.1:11434/v1", LOCAL_LLM_MODEL: "qwen2.5:7b" };
+
+describe("the local provider", () => {
+  it("is unconfigured until LOCAL_LLM_URL is set, and points at /chat/completions", () => {
+    expect(providerConfigs(env({})).local.apiKey).toBeUndefined();
+    const local = providerConfigs(env(LOCAL)).local;
+    expect(local.apiKey).toBeTruthy();
+    expect(local.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    expect(local.model).toBe("qwen2.5:7b");
+    // A trailing slash on the base URL makes no difference.
+    expect(providerConfigs(env({ ...LOCAL, LOCAL_LLM_URL: "http://127.0.0.1:11434/v1/" })).local.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+  });
+
+  it("uses the local provider first when LOCAL_LLM_URL is set", async () => {
+    const cfgs = providerConfigs(env({ ...LOCAL, GROQ_API_KEY: "g" }));
+    expect(providerOrder(cfgs)[0]).toBe("local");
+    expect(providerOrder(cfgs, "cloudflare")).toEqual(["cloudflare", "groq", "local"]);
+    expect(providerOrder(providerConfigs(env({ GROQ_API_KEY: "g" })))).toEqual(["groq", "cloudflare"]);
+    const fetchImpl = vi.fn(async () => sse(["hi"]));
+    const r = await streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl });
+    expect(r.provider).toBe("local");
+    expect(String((fetchImpl.mock.calls[0] as unknown[])[0])).toBe("http://127.0.0.1:11434/v1/chat/completions");
+  });
+
+  it("works with no Groq or Cloudflare keys at all", async () => {
+    const cfgs = providerConfigs(env(LOCAL));
+    const r = await streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl: vi.fn(async () => sse(["a", "b"])) });
+    expect(r.provider).toBe("local");
+    expect(await collect(r.deltas)).toBe("ab");
+  });
+
+  it("falls back to the cloud providers when the local server is down", async () => {
+    const cfgs = providerConfigs(env({ ...LOCAL, GROQ_API_KEY: "g" }));
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.includes("11434")) throw new TypeError("fetch failed");
+      return sse(["cloud"]);
+    });
+    const r = await streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(r.provider).toBe("groq");
+  });
+
+  it("omits Groq-only fields for the local provider", async () => {
+    const cfgs = providerConfigs(env(LOCAL));
+    const fetchImpl = vi.fn(async () => sse(["x"]));
+    await streamCompletion(messages, { order: ["local"], configs: cfgs, fetchImpl });
+    const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).not.toHaveProperty("reasoning_effort");
+    expect(body).toMatchObject({ model: "qwen2.5:7b", stream: true, messages });
+  });
+
+  it("honours LOCAL_LLM_FIRST_TOKEN_MS", async () => {
+    const slow = vi.fn(async (url: string) => (url.includes("11434") ? sse(["late"], 200) : sse(["fast"])));
+    const ask = (e: Record<string, string>, firstTokenTimeoutMs?: number) => {
+      const cfgs = providerConfigs(env({ ...LOCAL, GROQ_API_KEY: "g", ...e }));
+      return streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl: slow as unknown as typeof fetch, firstTokenTimeoutMs });
+    };
+    // A short budget gives up on the slow local model and fails over.
+    expect((await ask({ LOCAL_LLM_FIRST_TOKEN_MS: "50" })).provider).toBe("groq");
+    // The default (8 s) waits for it, even when the caller asks for the cloud's 1.5 s.
+    expect((await ask({}, 20)).provider).toBe("local");
+    // A bad value falls back to the default.
+    expect((await ask({ LOCAL_LLM_FIRST_TOKEN_MS: "soon" }, 20)).provider).toBe("local");
   });
 });

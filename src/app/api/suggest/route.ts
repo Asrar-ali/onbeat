@@ -1,5 +1,5 @@
-import { AllProvidersFailedError, createCooldown, providerConfigs, streamCompletion, type ProviderId } from "@/lib/server/providers";
-import { checkReply } from "@/lib/server/claim-check";
+import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder, streamCompletion } from "@/lib/server/providers";
+import { checkReply, claimCheckEndpoint } from "@/lib/server/claim-check";
 import { filterReplies } from "@/lib/server/claim-filter";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
@@ -31,12 +31,13 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = SuggestRequestSchema.safeParse(data);
   if (!parsed.success) return json({ error: "invalid_request" }, 400);
 
-  const order: ProviderId[] = parsed.data.preferProvider === "cloudflare" ? ["cloudflare", "groq"] : ["groq", "cloudflare"];
+  const configs = providerConfigs();
+  const order = providerOrder(configs, parsed.data.preferProvider);
 
   try {
     const { provider, deltas } = await streamCompletion(buildMessages(parsed.data), {
       order,
-      configs: providerConfigs(),
+      configs,
       cooldown,
       deadModels,
       signal: request.signal,
@@ -47,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
         ? filterReplies(deltas, (reply) =>
             checkReply(
               { reply, notes: body.notes.map((n) => n.text), partnerSaid: body.partnerSaid, typed: body.typed, contextLine: body.contextLine, phrases: body.examples },
-              { apiKey: process.env.GROQ_API_KEY, cooldown: claimCheckCooldown },
+              { ...claimCheckEndpoint(), cooldown: claimCheckCooldown },
             ),
           )
         : deltas;

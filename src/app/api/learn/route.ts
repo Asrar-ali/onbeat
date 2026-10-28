@@ -1,7 +1,7 @@
 import { LearnRequestSchema } from "@/lib/learning/protocol";
 import { learnFromBatch } from "@/lib/learning/server";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
-import { AllProvidersFailedError, createCooldown, providerConfigs } from "@/lib/server/providers";
+import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder } from "@/lib/server/providers";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 
 /** 40 lines of 500 characters and 9 notes of 300 fit well under this. */
@@ -34,7 +34,7 @@ export async function POST(request: Request): Promise<Response> {
   const env = process.env;
   const configs = providerConfigs({ ...env, GROQ_MODEL: env.LEARN_MODEL ?? env.GROQ_MODEL });
   try {
-    const proposals = await learnFromBatch(parsed.data, { order: ["groq", "cloudflare"], configs, cooldown, signal: request.signal });
+    const proposals = await learnFromBatch(parsed.data, { order: providerOrder(configs), configs, cooldown, signal: request.signal });
     return json({ proposals }, 200);
   } catch (err) {
     if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);

@@ -1,6 +1,6 @@
 import { buildDocumentMessages, parseDocumentNotes } from "@/lib/profiles/document-notes";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MAX_CHARS, documentKind, extractDocumentText } from "@/lib/server/document-text";
-import { AllProvidersFailedError, createCooldown, providerConfigs, streamCompletion } from "@/lib/server/providers";
+import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder, streamCompletion } from "@/lib/server/providers";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 
@@ -34,10 +34,11 @@ export async function POST(request: Request): Promise<Response> {
   if (!text) return json({ error: "no_text" }, 422);
   const truncated = text.length > DOCUMENT_MAX_CHARS;
 
+  const configs = providerConfigs();
   try {
     const { deltas } = await streamCompletion(buildDocumentMessages(text.slice(0, DOCUMENT_MAX_CHARS)), {
-      order: ["groq", "cloudflare"],
-      configs: providerConfigs(),
+      order: providerOrder(configs),
+      configs,
       cooldown,
       signal: request.signal,
       maxTokens: 4000,

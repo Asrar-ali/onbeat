@@ -1,5 +1,5 @@
 import type { ChatMessage } from "@/lib/suggest/prompt";
-import { groqExtraBody, retryAfterMs, type ProviderCooldown } from "./providers";
+import { groqExtraBody, LOCAL_FIRST_TOKEN_MS, retryAfterMs, type ProviderCooldown } from "./providers";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
@@ -17,6 +17,35 @@ export const DEFAULT_CLAIM_CHECK_MODEL = "openai/gpt-oss-20b";
 /** One word fits in 3 tokens when reasoning is off; gpt-oss always reasons a little first. */
 export function claimCheckMaxTokens(model: string): number {
   return model.startsWith("openai/gpt-oss") ? 64 : 3;
+}
+
+export interface ClaimCheckEndpoint {
+  url?: string;
+  apiKey: string | undefined;
+  model?: string;
+  /** A local OpenAI-compatible server: no Groq-only fields, and a longer timeout. */
+  local?: boolean;
+  timeoutMs?: number;
+}
+
+/**
+ * Where the claim check asks. With LOCAL_LLM_URL set it is the local server, so the app needs no
+ * Groq key; CLAIM_CHECK_MODEL then names a model on that server (default: LOCAL_LLM_MODEL).
+ * Otherwise it is Groq with GROQ_API_KEY.
+ */
+export function claimCheckEndpoint(env: NodeJS.ProcessEnv = process.env): ClaimCheckEndpoint & { model: string } {
+  const localUrl = env.LOCAL_LLM_URL?.trim().replace(/\/+$/, "");
+  if (localUrl) {
+    const budget = Number(env.LOCAL_LLM_FIRST_TOKEN_MS);
+    return {
+      url: `${localUrl}/chat/completions`,
+      apiKey: env.LOCAL_LLM_API_KEY || "local",
+      model: env.CLAIM_CHECK_MODEL ?? env.LOCAL_LLM_MODEL ?? "qwen2.5:7b",
+      local: true,
+      timeoutMs: Number.isFinite(budget) && budget > 0 ? budget : LOCAL_FIRST_TOKEN_MS,
+    };
+  }
+  return { url: GROQ_URL, apiKey: env.GROQ_API_KEY, model: env.CLAIM_CHECK_MODEL ?? DEFAULT_CLAIM_CHECK_MODEL };
 }
 
 export type ClaimVerdict = "ok" | "invented" | "unknown";
@@ -61,28 +90,30 @@ export function parseVerdict(answer: string): ClaimVerdict {
  */
 export async function checkReply(
   input: ClaimCheckInput,
-  opts: { apiKey: string | undefined; model?: string; timeoutMs?: number; fetchImpl?: typeof fetch; cooldown?: ProviderCooldown },
+  opts: ClaimCheckEndpoint & { fetchImpl?: typeof fetch; cooldown?: ProviderCooldown },
 ): Promise<ClaimVerdict> {
-  if (!opts.apiKey || opts.cooldown?.isCooling("groq")) return "unknown";
+  const cooldownId = opts.local ? "local" : "groq";
+  if (!opts.apiKey || opts.cooldown?.isCooling(cooldownId)) return "unknown";
   const fetchImpl = opts.fetchImpl ?? fetch;
   const model = opts.model ?? process.env.CLAIM_CHECK_MODEL ?? DEFAULT_CLAIM_CHECK_MODEL;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 600);
   try {
-    const res = await fetchImpl(GROQ_URL, {
+    const res = await fetchImpl(opts.url ?? GROQ_URL, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${opts.apiKey}` },
       body: JSON.stringify({
         model,
         messages: claimCheckMessages(input),
         temperature: 0,
-        max_tokens: claimCheckMaxTokens(model),
-        ...groqExtraBody(model),
+        // A local model has no reasoning switch to turn off, so give it room for a whole word.
+        max_tokens: opts.local ? 8 : claimCheckMaxTokens(model),
+        ...(opts.local ? {} : groqExtraBody(model)),
       }),
       signal: controller.signal,
     });
     if (!res.ok) {
-      if (res.status === 429) opts.cooldown?.block("groq", retryAfterMs(res.headers.get("retry-after")));
+      if (res.status === 429) opts.cooldown?.block(cooldownId, retryAfterMs(res.headers.get("retry-after")));
       return "unknown";
     }
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };

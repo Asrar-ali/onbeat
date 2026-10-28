@@ -166,6 +166,15 @@ describe("judgeEndpoints", () => {
     expect(judgeEndpoints({ GROQ_API_KEY: "g", EVAL_JUDGE_MODEL: "x", EVAL_JUDGE_CF_MODEL: "y", CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "c" } as unknown as NodeJS.ProcessEnv).map((e) => e.model)).toEqual(["x", "y"]);
   });
 
+  it("puts a local server first when LOCAL_LLM_URL is set, judging with EVAL_JUDGE_MODEL or else the local model, and needs no cloud keys", () => {
+    const local = { LOCAL_LLM_URL: "http://127.0.0.1:11434/v1/", LOCAL_LLM_MODEL: "qwen2.5:7b" };
+    const only = judgeEndpoints(local as unknown as NodeJS.ProcessEnv);
+    expect(only).toHaveLength(1);
+    expect(only[0]).toMatchObject({ name: "local", url: "http://127.0.0.1:11434/v1/chat/completions", model: "qwen2.5:7b", extraBody: {} });
+    expect(judgeEndpoints({ ...local, EVAL_JUDGE_MODEL: "phi3:latest" } as unknown as NodeJS.ProcessEnv)[0].model).toBe("phi3:latest");
+    expect(judgeEndpoints({ ...local, GROQ_API_KEY: "g" } as unknown as NodeJS.ProcessEnv).map((e) => e.name)).toEqual(["local", "groq"]);
+  });
+
   it("sends the same reasoning setting to both endpoints", () => {
     const [g, c] = judgeEndpoints({ GROQ_API_KEY: "g", CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "c" } as unknown as NodeJS.ProcessEnv);
     expect(JUDGE_REASONING_EFFORT).toBe("high");

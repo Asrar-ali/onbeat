@@ -246,3 +246,17 @@ describe("resultFiles", () => {
     expect(md).toContain("with the claim check");
   });
 });
+
+describe("summarize: reply guard", () => {
+  it("counts the replies the guard rewrote and the scenarios they were in, and shows them in the table", () => {
+    const base: ScenarioResult = {
+      id: "x", ok: true, shown: ["One moment, let me type that."], rawReplies: 3, blocked: 0, judgement: { match: 0, invented: [], unbacked: [] },
+      keystrokesSaved: 0, noteRecall: true, firstReplyMs: 1, totalMs: 1, guardRewritten: [{ from: "Yes, my knee hurts." }, { from: "No pain." }],
+    };
+    const s = summarize("m", [base, { ...base, guardRewritten: [{ from: "Yes." }] }, { ...base, guardRewritten: undefined }]);
+    expect(s.guardRewritten).toBe(3);
+    expect(s.guardScenarios).toBe(2);
+    expect(toMarkdown([s])).toContain("| Rewritten by the reply guard |");
+    expect(toMarkdown([s])).toContain("3 (in 2 scenarios)");
+  });
+});

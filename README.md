@@ -61,6 +61,25 @@ You need Node 24.
 
 The first visit downloads the search model (about 23 MB). Pressing Listen downloads speech recognition (about 53 MB) the first time. The backup voice (about 90 MB) downloads only if the voice server fails or is out of reach once, and never with the browser's data saver on; the device's own voice speaks until it is ready. All are cached by the browser afterwards.
 
+## Run fully local
+
+The suggestions, the learn-from-conversation notes, the assistant and the notes-from-a-document feature can all run on an open-source model on your own machine, with no Groq or Cloudflare key. Any OpenAI-compatible server works (Ollama, llama.cpp, LM Studio, vLLM). With [Ollama](https://ollama.com):
+
+```
+ollama pull qwen2.5:7b
+# .env.local
+LOCAL_LLM_URL=http://127.0.0.1:11434/v1
+LOCAL_LLM_MODEL=qwen2.5:7b
+SESSION_SECRET=<32 or more random characters>
+```
+
+- `LOCAL_LLM_URL` (base URL, without `/chat/completions`) and `LOCAL_LLM_MODEL`: when the URL is set the local model is tried first, and Groq and Cloudflare (if their keys are set) are the backup when it is down or too slow.
+- `LOCAL_LLM_FIRST_TOKEN_MS` (default 8000): how long to wait for the first word before moving to the backup. Groq gets 1.5 s; a local model is slower, and slower still while it loads. Raise it on CPU-only machines.
+- `LOCAL_LLM_API_KEY`: only if your server wants a key; Ollama doesn't.
+- `CLAIM_CHECK=on` also runs on the local server, with `CLAIM_CHECK_MODEL` (default `LOCAL_LLM_MODEL`).
+- Speech uses the browser's own voices unless you also run the voice server.
+- Eval on the local model: `LOCAL_LLM_URL=... LOCAL_LLM_MODEL=qwen2.5:7b LOCAL_LLM_FIRST_TOKEN_MS=120000 npm run eval -- --votes 1` (the judge is the same local model unless `EVAL_JUDGE_MODEL` names another one on the server). A full run is slow on a laptop; take a subset with `--limit 20`, `--persona <id>` or `--ids a,b,c`, and write it elsewhere with `--out`. A 7B judge is weaker than gpt-oss-120b, so read its invented-details rate as a rough guide only.
+
 ## Offline
 
 After one online visit the app reloads with no network. A service worker (`public/sw.js`, production builds only) keeps the page and the files it needs. A page is fetched from the network first, for up to 3 seconds, then comes from the copy kept last time. The `/api` routes are never cached. The speech models stay where they were: the browser's cache, managed by Transformers.js. Offline, the page, the saved notes and typing work, and a typed line is spoken with the device's voice; suggestions, the Chatterbox voices and clearer captions need the server.
@@ -80,7 +99,7 @@ The server never writes what people say to its logs. A test (`src/lib/server/no-
 
 Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`.
 
-Eval: `npm run eval` (needs the API keys; about 20 minutes).
+Eval: `npm run eval` (needs the API keys, or a local model; about 20 minutes on Groq).
 
 ## License
 

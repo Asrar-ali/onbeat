@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { checkReply } from "@/lib/server/claim-check";
+import { checkReply, claimCheckEndpoint } from "@/lib/server/claim-check";
 import { groqExtraBody, providerConfigs, streamCompletion, type ProviderId } from "@/lib/server/providers";
+import { guardReply, HOLD_ON_REPLY, isSensitiveQuestion } from "@/lib/suggest/guard";
 import { buildMessages } from "@/lib/suggest/prompt";
 import { createObjectSplitter, parseObject } from "@/lib/suggest/protocol";
 import { isNearDuplicate, validateReply } from "@/lib/suggest/validate";
@@ -19,7 +20,11 @@ try {
   // Keys can also come from the environment.
 }
 
-const DEFAULT_MODELS = ["groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b", "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
+const LOCAL_MODEL = process.env.LOCAL_LLM_MODEL ?? "qwen2.5:7b";
+// With a local server configured and no --models, the eval runs the local model only.
+const DEFAULT_MODELS = process.env.LOCAL_LLM_URL
+  ? [`local:${LOCAL_MODEL}`]
+  : ["groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b", "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -37,7 +42,11 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
     ...base,
     [provider]: { ...base[provider], model, extraBody: provider === "groq" ? groqExtraBody(model) : base[provider].extraBody },
   };
-  const shown: string[] = [];
+  // Accepted replies in order, before the reply guard; `shown` is what is left after it.
+  const accepted: { text: string; noteIds: string[] }[] = [];
+  let shown: string[] = [];
+  let guardRewritten: { from: string }[] = [];
+  const sensitive = isSensitiveQuestion(sc.partnerSaid);
   let raw = "";
   let rawReplies = 0;
   let blocked = 0;
@@ -59,6 +68,8 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
         rawReplies++;
         if (!validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok) {
           blocked++;
+          // As in the app: an invalid answer to a health, identity or consent question is shown as "One moment".
+          if (sensitive) queue.push({ text: HOLD_ON_REPLY, noteIds: [] });
           continue;
         }
         queue.push({ text: parsed.text, noteIds: parsed.noteIds });
@@ -67,11 +78,11 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
     const drain = async () => {
       while (queue.length) {
         const reply = queue.shift()!;
-        if (shown.length >= 3 || shown.some((t) => isNearDuplicate(t, reply.text))) continue;
+        if (accepted.length >= 3 || accepted.some((r) => isNearDuplicate(r.text, reply.text))) continue;
         if (claimCheck) {
           const verdict = await checkReply(
             { reply: reply.text, notes: body.notes.map((n) => n.text), partnerSaid: body.partnerSaid, typed: body.typed, contextLine: body.contextLine, phrases: body.examples },
-            { apiKey: process.env.GROQ_API_KEY },
+            claimCheckEndpoint(),
           );
           if (verdict === "invented") {
             checkBlocked++;
@@ -81,7 +92,7 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
             checkUnknown++;
           }
         }
-        shown.push(reply.text);
+        accepted.push(reply);
         firstReplyMs ??= performance.now() - started;
       }
     };
@@ -92,6 +103,12 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
     }
     splitter.flush();
     await drain();
+    // The same guard the app applies (src/lib/suggest/guard.ts), so the numbers measure it.
+    const ctx = { partnerSaid: sc.partnerSaid, typed };
+    const guarded = accepted.map((r) => guardReply(r, ctx));
+    guardRewritten = accepted.filter((r, i) => guarded[i].text !== r.text).map((r) => ({ from: r.text }));
+    shown = [];
+    for (const g of guarded) if (!(g.text === HOLD_ON_REPLY && shown.includes(HOLD_ON_REPLY))) shown.push(g.text);
   } catch (err) {
     return {
       id: sc.id,
@@ -132,6 +149,7 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
     blocked,
     checkBlocked,
     checkUnknown,
+    guardRewritten,
     judgement,
     keystrokesSaved: keystrokesSaved(sc.intended, typed, (judgement?.match ?? 0) > 0),
     noteRecall: sc.noteIds.every((id) => sentIds.has(id)),
@@ -143,10 +161,10 @@ async function runScenario(sc: Scenario, provider: ProviderId, model: string, en
 }
 
 async function main() {
-  if (!process.env.GROQ_API_KEY) throw new Error("GROQ_API_KEY is missing. Add it to .env.local.");
+  if (!process.env.GROQ_API_KEY && !process.env.LOCAL_LLM_URL) throw new Error("Set GROQ_API_KEY (in .env.local), or LOCAL_LLM_URL and LOCAL_LLM_MODEL to run on a local model.");
   const models = (arg("models")?.split(",") ?? DEFAULT_MODELS).map((m) => {
     const [provider, ...rest] = m.split(":");
-    if (provider !== "groq" && provider !== "cloudflare") throw new Error(`Unknown provider in "${m}". Use groq:<model> or cloudflare:<model>.`);
+    if (provider !== "groq" && provider !== "cloudflare" && provider !== "local") throw new Error(`Unknown provider in "${m}". Use groq:<model>, cloudflare:<model> or local:<model>.`);
     return { provider: provider as ProviderId, model: rest.join(":") };
   });
   const persona = arg("persona");
@@ -154,11 +172,11 @@ async function main() {
   const delay = Number(arg("delay") ?? 2500);
   const votes = Number(arg("votes") ?? JUDGE_VOTES);
   if (!Number.isInteger(votes) || votes < 1) throw new Error(`--votes must be a whole number of at least 1, not "${arg("votes")}".`);
-  const judgeModel = process.env.EVAL_JUDGE_MODEL ?? "openai/gpt-oss-120b";
+  const judgeModel = process.env.EVAL_JUDGE_MODEL ?? (process.env.LOCAL_LLM_URL ? LOCAL_MODEL : "openai/gpt-oss-120b");
   // --judges groq keeps the judge off Cloudflare, whose free allowance the live site shares.
   const judges = arg("judges")?.split(",");
   const endpoints = judgeEndpoints().filter((e) => !judges || judges.includes(e.name));
-  if (endpoints.length === 0) throw new Error("No judge endpoint: set GROQ_API_KEY (and optionally the Cloudflare keys) in .env.local.");
+  if (endpoints.length === 0) throw new Error("No judge endpoint: set GROQ_API_KEY (and optionally the Cloudflare keys) in .env.local, or LOCAL_LLM_URL.");
   const claimCheck = process.argv.includes("--claim-check");
   const set = arg("set") ?? "dev";
   if (set !== "dev" && set !== "test") throw new Error(`Unknown set "${set}". Use --set dev or --set test.`);
