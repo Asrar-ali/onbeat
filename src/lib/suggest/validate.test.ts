@@ -348,6 +348,54 @@ describe("health, identity and consent questions (guard.ts)", () => {
       expect(kept("Any allergies?", "Yes, penicillin.", "Allergic to penicillin, not latex")).toBe(true);
     });
 
+    it("a note that names a health term, without a negation on it, says yes (it never backs a no)", () => {
+      for (const note of ["Penicillin allergy", "Latex allergy", "Anaphylaxis to peanuts"]) {
+        expect(withNote("Any allergies?", "No.", note), note).toEqual(held);
+        expect(kept("Any allergies?", "Yes.", note), note).toBe(true);
+      }
+      for (const note of ["Leg pain at night", "My legs hurt at night", "Painful legs at night"]) {
+        expect(withNote("Are you in any pain?", "No.", note), note).toEqual(held);
+        expect(kept("Are you in any pain?", "Yes, at night.", note), note).toBe(true);
+      }
+      expect(withNote("Do you take any medication?", "No.", "On warfarin")).toEqual(held);
+      expect(kept("Do you take any medication?", "Yes, warfarin.", "On warfarin")).toBe(true);
+      for (const reply of ["No.", "None."]) expect(withNote("Do you take any medication?", reply, "Baclofen 10 mg at night"), reply).toEqual(held);
+      // A note that says no to the term it names still backs a no.
+      expect(kept("Are you in any pain?", "No.", "I'm not in pain usually")).toBe(true);
+      expect(kept("Any allergies?", "None.", "No known allergies")).toBe(true);
+    });
+
+    it("an answer that names the item the note names is a yes, whatever words surround it", () => {
+      expect(kept("Any allergies?", "Just penicillin, no others.", "Allergic to penicillin")).toBe(true);
+      expect(kept("Do you take any medication?", "No, only baclofen.", "I take baclofen at night")).toBe(true);
+      expect(kept("Do you take any medication?", "Nothing else, just baclofen.", "I take baclofen at night")).toBe(true);
+      expect(kept("Do you take any medication?", "Yes, baclofen at night.", "I take baclofen")).toBe(true);
+      // But a leading no is a no.
+      expect(kept("Do you take any medication?", "No, nothing.", "I take baclofen at night")).toBe(false);
+    });
+
+    it("a negation belongs to the term it is attached to", () => {
+      // Baclofen is asserted; "no other meds" only denies others.
+      expect(withNote("Do you take any medication?", "No.", "Baclofen 10 mg, no other meds")).toEqual(held);
+      expect(kept("Do you take any medication?", "Yes, baclofen.", "Baclofen 10 mg, no other meds")).toBe(true);
+      // "can't sit long" is not a denial of the back pain.
+      expect(withNote("Are you in any pain?", "No.", "Back pain, can't sit long")).toEqual(held);
+      expect(kept("Are you in any pain?", "Yes, my back.", "Back pain, can't sit long")).toBe(true);
+    });
+
+    it("an owner's own note with no other person named backs birth and address answers", () => {
+      expect(kept("What's your date of birth?", "March 2nd, 1960.", "Born March 2nd, 1960")).toBe(true);
+      expect(kept("What's your date of birth?", "March 2nd.", "I'm 64, born on March 2nd")).toBe(true);
+      expect(kept("What's your address?", "14 Elm Street.", "Home: 14 Elm Street")).toBe(true);
+      expect(kept("What's your phone number?", "555-0102.", "Phone: 555-0102")).toBe(true);
+      // Another person's relation or possessive is not the person.
+      for (const note of ["Sister born March 2nd", "Dad's birthday is March 2nd", "Sam's birthday: March 2nd", "Dr. Chen was born in March"]) {
+        expect(kept("What's your date of birth?", "March 2nd.", note), note).toBe(false);
+      }
+      expect(kept("What's your address?", "14 Elm Street.", "Nurse Kim's address: 14 Elm Street")).toBe(false);
+      expect(kept("What's your phone number?", "555-0102.", "Husband's phone: 555-0102")).toBe(false);
+    });
+
     it("consent is backed only by a note about consent, signing, agreeing to or permission", () => {
       expect(withNote("Can you sign the consent form?", "Yes.", "I had knee surgery in 2019")).toEqual(held);
       expect(withNote("Do you agree to the procedure?", "Yes.", "I had an operation on my hip")).toEqual(held);

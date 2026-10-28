@@ -99,15 +99,21 @@ const TOPICS: Record<string, RegExp> = {
 };
 
 /**
- * What a note must say to speak to these topics. Birth, address and phone are the person's own only
- * when the note says so ("my birthday", "I live at", "my number"): "Mom's phone: 555-0102" is not
- * their number. Consent needs a note about consent, signing, agreeing to or permission: knee surgery is not.
+ * Birth, address and phone belong to the person when the note names no one else: "Born March 2nd",
+ * "Home: 14 Elm Street" are theirs; "Mom's phone: 555-0102" and "My daughter was born in March" are not.
+ * Consent needs a note about consent, signing, agreeing to or permission: knee surgery is not.
  */
-const NOTE_ONLY_IF: Record<string, RegExp> = {
-  birth: /\bmy (?:birthday|birth ?date|date of birth|dob)\b|\bi was born\b|^\s*(?:dob|date of birth|birth ?date)\b/i,
-  address: /\bmy (?:home |street |mailing )?address\b|\bi live (?:at|on)\b|^\s*(?:home )?address\b/i,
-  phone: /\bmy (?:phone|cell|mobile|telephone)\b|\bmy number\b|^\s*(?:phone|cell|mobile|telephone)\b/i,
-  consent: new RegExp(`\\b(?:consents?|consented|${SIGN}|signing|signed|signature|agrees? to|permission)\\b`, "i"),
+const OTHER_RELATION = /\b(?:mom|mum|mother|dad|father|daughter|son|wife|husband|partner|sister|brother|friend|caregiver|nurse|doctor|dr|grand\w+|aunt|uncle|cousin|neighbou?r|his|her|their)\b/i;
+const OTHER_POSSESSIVE = /\b(?!(?:It|He|She|That|There|Here|What|Who|Let|Where|How|When)\b)\p{Lu}\p{L}+['’]s\b/u;
+const namesAnotherPerson = (text: string) => OTHER_RELATION.test(text) || OTHER_POSSESSIVE.test(text);
+const CONSENT_NOTE = /\b(?:consents?|consented|signing|signed|signature|agrees? to|permission)\b|(?<!\b(?:a|the|that|this|no|any|good|bad|stop|street|road|exit|warning|your|star) )\bsign(?! (?:up|in|out|language|of)\b)/i;
+
+/** Topics a note speaks to; the person's own identity topics only when it names no one else. */
+const NOTE_TOPIC: Record<string, (text: string) => boolean> = {
+  birth: (t) => TOPICS.birth.test(t) && !namesAnotherPerson(t),
+  address: (t) => TOPICS.address.test(t) && !namesAnotherPerson(t),
+  phone: (t) => (TOPICS.phone.test(t) || /\bmy number\b/i.test(t)) && !namesAnotherPerson(t),
+  consent: (t) => CONSENT_NOTE.test(t),
 };
 
 const DOSE_ANY = new RegExp(DOSE.source, "i");
@@ -115,8 +121,7 @@ const DOSE_ANY = new RegExp(DOSE.source, "i");
 function topicsOf(text: string, asNote = false): Set<string> {
   const out = new Set<string>();
   for (const [name, re] of Object.entries(TOPICS)) {
-    // A note's birth, address, phone and consent topics come only from what it says in the person's own voice.
-    if ((asNote && NOTE_ONLY_IF[name] ? NOTE_ONLY_IF[name] : re).test(text)) out.add(name);
+    if (asNote && NOTE_TOPIC[name] ? NOTE_TOPIC[name](text) : re.test(text)) out.add(name);
   }
   if (DOSE_ANY.test(text)) out.add("medication");
   for (const w of normalize(text).match(WORD) ?? []) {
@@ -129,33 +134,60 @@ function topicsOf(text: string, asNote = false): Set<string> {
   return out;
 }
 
-/** Words a note uses to say it is not so: "no known allergies", "I don't take anything", "no pain". */
-const NOTE_NEGATES = /\b(?:no|not|none|never|without|nothing|don'?t|do not|doesn'?t|does not|didn'?t|haven'?t|have not|hasn'?t|has not|can'?t|cannot|refuse\w*|declines?)\b/i;
-/** Words a note uses to say it is so. */
-const NOTE_ASSERTS = /\b(?:allergic|allergy to|take|takes|taking|have|has|get|gets|suffer\w*|prescribed|uses?|pain in|hurts|consents?|agrees?|signs?|permission)\b/i;
-/** Cues said in the negative ("don't take", "no known allergies", "have no pain"): they assert nothing. */
-const NEGATED_ASSERTION =
-  /\b(?:(?:no|not|never|none|without|don'?t|do not|doesn'?t|does not|didn'?t|haven'?t|have not|hasn'?t|has not|can'?t|cannot)\s+(?:\w+\s+)?(?:allergic|allerg\w+|take|takes|taking|have|has|get|gets|pain|consent|agree|sign|permission|known)|(?:have|has|get|gets|take|takes)\s+(?:no|not|never))\b/gi;
+/** Words that say it is not so. */
+const NEGATION = /\b(?:no|not|none|never|without|nothing|neither|nor|don'?t|do not|doesn'?t|does not|didn'?t|haven'?t|have not|hasn'?t|has not|can'?t|cannot|won'?t|isn'?t|aren'?t|wasn'?t)\b/i;
+/** A note or reply is cut into clauses at punctuation and at "but", "and", "except". */
+const CLAUSE_BREAK = /[,;:.!?()\n]+|\s(?:but|except|and|though|although|however|other than)\s/i;
+/** Verbs and words that state having, taking or agreeing: "I take", "allergic", "I consent". */
+const STATES = /\b(?:allergic|take|takes|taking|have|has|get|gets|suffer\w*|prescribed|consents?|consented|agrees?|permission|signs?|signed)\b/i;
+const MENTION = new RegExp([TOPICS.pain, TOPICS.allergy, TOPICS.medication, STATES].map((r) => r.source).join("|"), "gi");
 
-/** "yes", "no": the way a note or a reply points, when it does. */
-function notePolarity(note: string): "yes" | "no" | undefined {
-  const negates = NOTE_NEGATES.test(note);
-  const asserts = NOTE_ASSERTS.test(note.replace(NEGATED_ASSERTION, " "));
-  if (negates && !asserts) return "no";
-  if (asserts && !negates) return "yes";
-  return undefined;
+/** Where a clause names a medication, allergen, dose, symptom or states having or agreeing (body parts alone don't count); -1 if it doesn't. */
+function lastMention(clause: string): number {
+  let last = -1;
+  for (const m of clause.matchAll(MENTION)) last = Math.max(last, m.index ?? -1);
+  if (DOSE_ANY.test(clause)) last = Math.max(last, 0);
+  for (const m of clause.matchAll(WORD)) {
+    const term = healthTerm(normalize(m[0]));
+    if (term !== undefined && !BODY_PARTS.has(term)) last = Math.max(last, m.index ?? -1);
+  }
+  return last;
 }
 
-const REPLY_NO_START = /^\W*(?:no|nope|nah|none|never|nothing|not|neither|i don'?t|i do not|i'?m (?:fine|ok|okay|good|alright)|i am (?:fine|ok|okay|good)|fine|all good)\b/i;
-const REPLY_YES_START = /^\W*(?:yes|yeah|yep|yup|sure|i do|i have|i take|i get|i am|i'?m in|a little|a bit|some|it hurts|definitely)\b/i;
-const REPLY_NO_ANY = /\b(?:no|none|never|nothing|not|nope|nah|don'?t|do not|haven'?t)\b/i;
-const REPLY_YES_ANY = /\b(?:yes|yeah|i do|i have|i take|i get|a little|a bit|sometimes|allergic to)\b/i;
+/**
+ * What the clauses that mention health say: `yes` when one names something without a negation in its
+ * clause ("Penicillin allergy", "Baclofen 10 mg, no other meds", "Back pain, can't sit long"), `no` when
+ * one does with a negation ("no known allergies", "I'm not in pain usually").
+ */
+function mentions(text: string): { yes: boolean; no: boolean } {
+  const out = { yes: false, no: false };
+  for (const clause of text.split(CLAUSE_BREAK)) {
+    if (lastMention(clause) < 0) continue;
+    if (NEGATION.test(clause)) out.no = true;
+    else out.yes = true;
+  }
+  return out;
+}
 
+function notePolarity(note: string): "yes" | "no" | undefined {
+  const { yes, no } = mentions(note);
+  return yes ? "yes" : no ? "no" : undefined;
+}
+
+const LEADING_FILLER = /^\W*(?:(?:well|honestly|actually|um+|uh+|oh|hmm+|so|just|sorry|ok|okay)\W+)*/i;
+const REPLY_NO_START = /^(?:no|nope|nah|none|never|nothing|not|neither|i don'?t|i do not|i'?m (?:fine|ok|okay|good|alright)|i am (?:fine|ok|okay|good)|fine|all good)\b/i;
+const REPLY_YES_START = /^(?:yes|yeah|yep|yup|sure|definitely|i do|i have|i take|i get|i am|i'?m in|a little|a bit|some|it hurts)\b/i;
+
+/**
+ * An answer that names something without a negation on it is a yes ("Just penicillin, no others.",
+ * "No, only baclofen."), one that only denies is a no ("No allergies."); otherwise its first answer word decides.
+ */
 function replyPolarity(reply: string): "yes" | "no" | undefined {
-  if (REPLY_NO_START.test(reply)) return "no";
-  if (REPLY_YES_START.test(reply)) return "yes";
-  if (REPLY_NO_ANY.test(reply)) return "no";
-  if (REPLY_YES_ANY.test(reply)) return "yes";
+  const { yes, no } = mentions(reply);
+  if (yes !== no) return yes ? "yes" : "no";
+  const start = reply.replace(LEADING_FILLER, "");
+  if (REPLY_NO_START.test(start)) return "no";
+  if (REPLY_YES_START.test(start)) return "yes";
   return undefined;
 }
 
