@@ -3,6 +3,7 @@
 import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
 import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
+import type { EngineChoice } from "@/lib/voice/choices";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { secondaryButton } from "./ui";
 import { WhatLeavesDevice } from "./what-leaves-device";
@@ -53,7 +54,7 @@ interface Props {
   voiceLabel?: string;
   voiceBasic?: boolean;
   /** Where the voice is made; missing means OnBeat's voice service. */
-  voiceEngine?: "server" | "device" | "on-device-ai";
+  voiceEngine?: EngineChoice;
   onVoice?: () => void;
   onTheme: (theme: ThemeChoice) => void;
   onDigitKeys: (on: boolean) => void;
@@ -280,7 +281,7 @@ export function SettingsPanel({
         </p>
       </div>
       <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
-      <WhatLeavesDevice />
+      <WhatLeavesDevice voice={voiceEngine} />
       <div className="flex flex-col gap-2">
         <h2 className="text-label font-bold">Keyboard shortcuts</h2>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-label">

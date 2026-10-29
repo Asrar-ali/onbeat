@@ -337,6 +337,16 @@ describe("SettingsPanel", () => {
     expect(onSimpleLanguage).toHaveBeenCalledWith(true);
   });
 
+  it("says in What leaves this device where the voice is made", () => {
+    const said = () => within(screen.getByRole("region", { name: "What leaves this device" })).getByText("Your voice", { selector: "dt" }).nextElementSibling?.textContent;
+    const { rerender } = render(<SettingsPanel {...panelProps()} voiceEngine="device" />);
+    expect(said()).toBe("Each line you speak is made by this device's built-in voice. Nothing is sent.");
+    rerender(<SettingsPanel {...panelProps()} voiceEngine="on-device-ai" />);
+    expect(said()).toBe("Each line you speak is made on this device by a voice downloaded once. Nothing is sent.");
+    rerender(<SettingsPanel {...panelProps()} voiceEngine="server" />);
+    expect(said()).toMatch(/sent through OnBeat's server to the voice service/);
+  });
+
   it("says where lines are spoken for the voice row", () => {
     const { rerender } = render(<SettingsPanel {...panelProps()} voiceLabel="Female, American, bright" onVoice={vi.fn()} />);
     expect(screen.getByText(/sent through OnBeat to our voice service to be spoken/)).toBeVisible();
@@ -353,7 +363,7 @@ describe("SettingsPanel", () => {
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
     expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
     expect(said("Replies")).toMatch(/what the other person just said, the last 4 turns of the conversation \(both of you\), what you have typed, a line about the situation \(the day and time of day, the place, and the name of the person you are talking with, when you have set them\), the few notes that match, and a few of your saved phrases as style examples/);
-    expect(said("Your voice")).toMatch(/sent through OnBeat's server to the voice service/);
+    expect(said("Your voice")).toBe("Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.");
     expect(said("Suggested notes")).toMatch(/Off until you turn it on.*Nothing is saved until you choose Keep\./);
     expect(said("Timing stats")).toMatch(/Off until you turn it on\..*never what anyone said\..*stay on this device\./);
     expect(said("Analytics")).toBe("What you or the other person says is never sent to analytics.");

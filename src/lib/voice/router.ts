@@ -1,5 +1,5 @@
 import type { WorkerLike } from "@/lib/worker-like";
-import { backupVoice, type VoiceEngine } from "./choices";
+import { backupVoice, type EngineChoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage, VoiceWorkerRequest } from "./messages";
 import { decodeWav, type Pcm } from "./wav";
 
@@ -94,7 +94,7 @@ export class VoiceRouter implements WorkerLike {
   private outageSeen = false;
   private stopped = false;
   /** Where lines are made. "device" never reaches the router (the engine speaks those itself). */
-  private pick: VoiceEngine = "server";
+  private pick: EngineChoice = "server";
   private readySent = false;
   private failures = 0;
   private lastLineAt = 0;
@@ -157,7 +157,7 @@ export class VoiceRouter implements WorkerLike {
    * the data saver doesn't stop it) and makes every line; the voice server is left alone. "server":
    * as always, and the engine is told the state again. "device": nothing here is used.
    */
-  private useEngine(engine: VoiceEngine): void {
+  private useEngine(engine: EngineChoice): void {
     if (this.pick === engine) return;
     this.pick = engine;
     // Lines waiting for the voice server belong to the engine that was chosen when they were asked for.
@@ -254,6 +254,12 @@ export class VoiceRouter implements WorkerLike {
         return false;
       });
       this.waking = null;
+      // The person picked another voice while the server was being asked: its answer is no longer wanted,
+      // and must not start a download. Picking the server again wakes it afresh.
+      if (this.pick !== "server") {
+        this.source = null;
+        return;
+      }
       if (ok) this.setAwake();
       else this.setDown(outage);
     })();
@@ -290,6 +296,8 @@ export class VoiceRouter implements WorkerLike {
 
   /** Chatterbox really failed (a 5xx, a network error or a timeout): from now on the backup is worth its download. */
   private noteOutage(): void {
+    // Only the voice server's failures count, and only while it is the voice in use.
+    if (this.pick !== "server") return;
     this.outageSeen = true;
     this.loadKokoro();
   }
@@ -297,6 +305,8 @@ export class VoiceRouter implements WorkerLike {
   /** Starts Kokoro's download, once. It is only worth ~90 MB after a real outage, and not on a data saver; unless the person picked it. */
   private loadKokoro(): void {
     const chosen = this.pick === "on-device-ai";
+    // The device voice downloads nothing, whatever the voice server did.
+    if (this.pick === "device") return;
     if (this.stopped || !(this.outageSeen || chosen) || this.kokoroRequested || !this.deps.kokoro || this.kokoroFailed) return;
     if (!chosen && this.deps.canDownload && !this.deps.canDownload()) return;
     this.kokoroRequested = true;
@@ -381,7 +391,7 @@ export class VoiceRouter implements WorkerLike {
       // Kokoro makes only the rest.
       if (sent === 0) this.viaKokoro(f.job);
       else this.viaKokoro({ ...f.job, text: parts.slice(sent).join(" ") }, { from: sent, to: parts.length, of: parts.length });
-      if (down) this.setDown();
+      if (down && this.pick === "server") this.setDown();
     } finally {
       clearTimeout(f.timer);
       this.inFlight.delete(job.id);

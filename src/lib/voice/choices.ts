@@ -6,7 +6,7 @@ export type Speed = "slower" | "normal" | "faster";
  * Where the voice is made: "server" is OnBeat's voice service (the default), "device" is the voice built
  * into the phone or computer, "on-device-ai" is a natural voice that runs in this browser (Kokoro) after a one-time download.
  */
-export type VoiceEngine = "server" | "device" | "on-device-ai";
+export type EngineChoice = "server" | "device" | "on-device-ai";
 
 /** v: 2 marks a Chatterbox choice; a stored value without it is an older Kokoro choice (see migrateChoice). */
 export interface VoiceChoice {
@@ -15,7 +15,7 @@ export interface VoiceChoice {
   style: string;
   speed: Speed;
   /** Missing means "server". */
-  engine?: VoiceEngine;
+  engine?: EngineChoice;
   v: 2;
 }
 
@@ -23,22 +23,22 @@ export const DEFAULT_VOICE: VoiceChoice = { gender: "female", accent: "american"
 
 export const ON_DEVICE_AI_SIZE_NOTICE = "About 90 MB, downloads once";
 
-export const ENGINES: { value: VoiceEngine; label: string; hint: string }[] = [
+export const ENGINES: { value: EngineChoice; label: string; hint: string }[] = [
   { value: "server", label: "OnBeat voice", hint: "A natural voice from OnBeat's voice service. Needs internet." },
   { value: "device", label: "Device voice", hint: "The voice built into this device. Works offline." },
   { value: "on-device-ai", label: "On-device AI voice", hint: "A natural voice that runs in this browser. Works offline." },
 ];
 
-export function engineOf(c: { engine?: VoiceEngine }): VoiceEngine {
+export function engineOf(c: { engine?: EngineChoice }): EngineChoice {
   return c.engine ?? "server";
 }
 
-export function isVoiceEngine(v: unknown): v is VoiceEngine {
+export function isVoiceEngine(v: unknown): v is EngineChoice {
   return ENGINES.some((e) => e.value === v);
 }
 
 /** The choice with this engine; "server" is the default, so it is stored as no engine at all. */
-export function withEngine(c: VoiceChoice, engine: VoiceEngine): VoiceChoice {
+export function withEngine(c: VoiceChoice, engine: EngineChoice): VoiceChoice {
   const next: VoiceChoice = { ...c };
   delete next.engine;
   return engine === "server" ? next : { ...next, engine };

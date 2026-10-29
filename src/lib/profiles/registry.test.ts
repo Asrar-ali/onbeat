@@ -120,6 +120,19 @@ describe("voice", () => {
     expect(profileVoice(reopened.list().find((p) => p.id === maya.id))?.style).toBe("bright");
   });
 
+  it("saves and reloads the engine in a profile's voice, and no engine means the voice server", async () => {
+    const kv = memoryKeyValue();
+    const r = await ProfileRegistry.open(kv);
+    const tom = await r.create("Tom", { ...DEFAULT_VOICE, engine: "on-device-ai" });
+    const maya = await r.create("Maya", DEFAULT_VOICE);
+    await r.setVoice(maya.id, { ...DEFAULT_VOICE, engine: "device" });
+    const reopened = await ProfileRegistry.open(kv);
+    expect(profileVoice(reopened.list().find((p) => p.id === tom.id))).toEqual({ ...DEFAULT_VOICE, engine: "on-device-ai" });
+    expect(profileVoice(reopened.list().find((p) => p.id === maya.id)).engine).toBe("device");
+    await reopened.setVoice(maya.id, DEFAULT_VOICE);
+    expect(profileVoice((await ProfileRegistry.open(kv)).list().find((p) => p.id === maya.id))).not.toHaveProperty("engine");
+  });
+
   it("moves a stored Kokoro choice to the nearest Chatterbox voice", () => {
     const old = { gender: "male", accent: "american", style: "calm", speed: "slower" } as unknown as import("@/lib/voice/choices").VoiceChoice;
     expect(profileVoice({ id: "x", name: "X", createdAt: 0, voice: old })).toEqual({ gender: "male", accent: "american", style: "deep", speed: "slower", v: 2 });

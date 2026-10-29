@@ -1,5 +1,5 @@
 import type { WorkerLike } from "@/lib/worker-like";
-import type { VoiceEngine as EngineChoice } from "./choices";
+import type { EngineChoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage } from "./messages";
 import { MAX_LINE, splitLine } from "./router";
 

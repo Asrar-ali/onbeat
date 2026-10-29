@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ACCENTS, ENGINES, GENDERS, ON_DEVICE_AI_SIZE_NOTICE, SPEEDS, engineOf, normalizeChoice, sampleText, speedValue, stylesFor, voiceId, withEngine, type VoiceChoice, type VoiceEngine as EngineChoice } from "@/lib/voice/choices";
+import { ACCENTS, ENGINES, GENDERS, ON_DEVICE_AI_SIZE_NOTICE, SPEEDS, engineOf, normalizeChoice, sampleText, speedValue, stylesFor, voiceId, withEngine, type VoiceChoice, type EngineChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import { hint, primaryButton, screenCard, secondaryButton } from "./ui";
 

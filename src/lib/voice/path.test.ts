@@ -133,6 +133,48 @@ describe("the person's choice of voice engine", () => {
     expect(kokoro.sent).toEqual([]);
   });
 
+  it("a server that was down at open, then the device voice chosen: no Kokoro and no more server requests", async () => {
+    const kokoro = new WorkingKokoro();
+    let answerWarm: (v: boolean) => void = () => {};
+    const warm = vi.fn(() => new Promise<boolean>((resolve) => (answerWarm = resolve)));
+    const speak = vi.fn<RouterDeps["speak"]>(async () => { throw new SpeakError(503); });
+    const router = new VoiceRouter({ kokoro, speak, warm });
+    const spoken: string[] = [];
+    const basic: BasicSpeech = { speak: vi.fn(async (t: string) => void spoken.push(t)), stop: vi.fn() };
+    const engine = new VoiceEngine({ worker: router, audio: { play: vi.fn(async () => {}), stop: vi.fn() }, basic, voice: () => "f_us_bright", speed: () => 1, parallel: 3 });
+    // The app opened before the profile's choice was known: the server is being asked.
+    engine.load();
+    expect(warm).toHaveBeenCalledTimes(1);
+    engine.setEngine("device");
+    // Its answer is a real outage, but the person no longer uses it.
+    answerWarm(false);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(kokoro.sent).toEqual([]);
+    expect(warm).toHaveBeenCalledTimes(1);
+    void engine.speak("Hello there");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(spoken).toEqual(["Hello there"]);
+    expect(speak).not.toHaveBeenCalled();
+    expect(engine.mode).toBe("basic");
+  });
+
+  it("a line still in flight to the server when the device voice is chosen can't download Kokoro either", async () => {
+    const kokoro = new WorkingKokoro();
+    let fail: (e: unknown) => void = () => {};
+    const speak = vi.fn<RouterDeps["speak"]>(() => new Promise((_, reject) => (fail = reject)));
+    const router = new VoiceRouter({ kokoro, speak, warm: async () => true });
+    const engine = new VoiceEngine({ worker: router, audio: { play: vi.fn(async () => {}), stop: vi.fn() }, basic: { speak: vi.fn(async () => {}), stop: vi.fn() }, voice: () => "f_us_bright", speed: () => 1, parallel: 3 });
+    engine.load();
+    await vi.advanceTimersByTimeAsync(0);
+    engine.prepareReply("Hello there");
+    await vi.advanceTimersByTimeAsync(0);
+    engine.setEngine("device");
+    fail(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kokoro.sent).toEqual([]);
+  });
+
   it("goes back to the voice server when it is picked again", async () => {
     const kokoro = new WorkingKokoro();
     const t = setUp(kokoro);

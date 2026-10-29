@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { CLOUD_CAPTIONS_HINT, LEARNING_HINT, REPLIES_HINT } from "./privacy-copy";
+import type { EngineChoice } from "@/lib/voice/choices";
+import { CLOUD_CAPTIONS_HINT, LEARNING_HINT, REPLIES_HINT, yourVoiceSheetHint } from "./privacy-copy";
 import { Sheet } from "./sheet";
 import { primaryButton } from "./ui";
 
@@ -12,6 +13,8 @@ export interface PrivacyChoices {
 
 interface Props extends PrivacyChoices {
   open: boolean;
+  /** Where the voice is made; the sheet says whether it leaves the device. Default: the voice service. */
+  voiceEngine?: EngineChoice;
   /** The two choices, saved. Nothing has changed before this. */
   onConfirm: (choices: PrivacyChoices) => void;
   /** Closed without saving. */
@@ -23,16 +26,16 @@ interface Props extends PrivacyChoices {
  * elsewhere. They start as they are now (off for someone who never chose); nothing changes, and
  * nothing is heard, until Save and listen.
  */
-export function PrivacySheet({ open, onClose, onConfirm, cloudCaptions, learning }: Props) {
+export function PrivacySheet({ open, onClose, onConfirm, cloudCaptions, learning, voiceEngine }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title="Before you listen" closeLabel="Close privacy choices">
       {/* Mounted only while open, so it starts from the saved choices each time. */}
-      <Choices cloudCaptions={cloudCaptions} learning={learning} onConfirm={onConfirm} />
+      <Choices cloudCaptions={cloudCaptions} learning={learning} voiceEngine={voiceEngine} onConfirm={onConfirm} />
     </Sheet>
   );
 }
 
-function Choices({ cloudCaptions, learning, onConfirm }: PrivacyChoices & Pick<Props, "onConfirm">) {
+function Choices({ cloudCaptions, learning, voiceEngine, onConfirm }: PrivacyChoices & Pick<Props, "onConfirm" | "voiceEngine">) {
   const [captions, setCaptions] = useState(cloudCaptions);
   const [notes, setNotes] = useState(learning);
   return (
@@ -75,7 +78,7 @@ function Choices({ cloudCaptions, learning, onConfirm }: PrivacyChoices & Pick<P
         </p>
       </div>
       <p className="text-label text-muted">{REPLIES_HINT}</p>
-      <p className="text-label text-muted">Your voice also goes through OnBeat&apos;s server. The full list is in Settings, under What leaves this device.</p>
+      <p className="text-label text-muted">{yourVoiceSheetHint(voiceEngine)}</p>
       <button type="submit" className={primaryButton}>
         Save and listen
       </button>

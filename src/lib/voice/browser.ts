@@ -1,6 +1,6 @@
 import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
-import { DEFAULT_VOICE, engineOf, speedValue, voiceId, type VoiceChoice, type VoiceEngine as EngineChoice } from "./choices";
+import { DEFAULT_VOICE, engineOf, speedValue, voiceId, type VoiceChoice, type EngineChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
 import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
