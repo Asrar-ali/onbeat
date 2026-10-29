@@ -62,6 +62,30 @@ describe("more health topics", () => {
     expect(withNote(swallow, "Yes, it's harder.", "No difficulty swallowing")).toBe(HOLD_ON_REPLY);
   });
 
+  it("reads contracted and auxiliary negations of trouble as the symptom being absent", () => {
+    const swallow = "Any trouble swallowing?";
+    const notes = [
+      "I don't have trouble swallowing",
+      "I haven't had trouble swallowing",
+      "She doesn't have any difficulty swallowing",
+      "I don't struggle to swallow",
+      "No choking, not hard to swallow",
+      "I don’t have much trouble swallowing",
+      "I do not have a lot of trouble swallowing",
+      "Swallowing isn't hard to do",
+    ];
+    for (const note of notes) {
+      expect(withNote(swallow, "No, it's fine.", note), note).toBe("No, it's fine.");
+      expect(withNote(swallow, "Yes, it's harder.", note), note).toBe(HOLD_ON_REPLY);
+    }
+    // Inability wording still means the symptom is there.
+    expect(withNote(swallow, "No, it's fine.", "I can't swallow pills well")).toBe(HOLD_ON_REPLY);
+    expect(withNote(swallow, "No, it's fine.", "I can’t swallow pills well")).toBe(HOLD_ON_REPLY);
+    expect(withNote(swallow, "No, it's fine.", "Swallowing is not easy")).toBe(HOLD_ON_REPLY);
+    expect(withNote(swallow, "No, it's fine.", "I don't have pills but trouble swallowing")).toBe(HOLD_ON_REPLY);
+    expect(withNote("Have you fallen lately?", "No, not once.", "I can't walk without falling")).toBe(HOLD_ON_REPLY);
+  });
+
   it("holds a yes or no answer a note on the same topic contradicts, and keeps one that agrees", () => {
     const contradicted: [string, string, string][] = [
       ["Any trouble swallowing at dinner?", "No, no trouble with that.", "Swallowing is harder at dinner"],
