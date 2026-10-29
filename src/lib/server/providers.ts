@@ -12,10 +12,33 @@ export interface ProviderConfig {
   extraBody: Record<string, unknown>;
   /** This provider's own first-token budget in ms (LOCAL_LLM_FIRST_TOKEN_MS), which wins over StreamOptions.firstTokenTimeoutMs. */
   firstTokenMs?: number;
+  /**
+   * Local only: the first-token budget while the server says the model is not loaded (it is being read
+   * from disk, which takes far longer than a warm answer). LOCAL_LLM_COLD_FIRST_TOKEN_MS, 30 s by default.
+   */
+  coldFirstTokenMs?: number;
+  /** Local only: Ollama's "what is loaded" endpoint, at the host root while the chat URL ends in /v1. */
+  psUrl?: string;
 }
 
 /** A local model is slower to its first token than Groq (it may also be loading), so it gets longer by default. */
 export const LOCAL_FIRST_TOKEN_MS = 8000;
+
+/** How long a model that is not loaded gets to produce its first token, unless LOCAL_LLM_COLD_FIRST_TOKEN_MS says otherwise. */
+export const LOCAL_COLD_FIRST_TOKEN_MS = 30_000;
+
+/** How long the local model stays in memory after its last request, unless LOCAL_LLM_KEEP_ALIVE says otherwise. */
+export const LOCAL_KEEP_ALIVE = "30m";
+
+/** An Ollama endpoint ("ps", "generate") for a server whose OpenAI-compatible chat URL is `base` (…/v1): they sit at the host root, not under /v1. */
+export function ollamaUrl(base: string | undefined, endpoint: "ps" | "generate"): string | undefined {
+  if (!base) return undefined;
+  try {
+    return new URL(`../api/${endpoint}`, `${base.replace(/\/+$/, "")}/`).toString();
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Request fields that turn reasoning off, or as low as the model allows, so the
@@ -29,6 +52,7 @@ export function providerConfigs(env: NodeJS.ProcessEnv = process.env): Record<Pr
   const groqModel = env.GROQ_MODEL ?? "qwen/qwen3.8-27b";
   const localUrl = env.LOCAL_LLM_URL?.trim().replace(/\/+$/, "");
   const localBudget = Number(env.LOCAL_LLM_FIRST_TOKEN_MS);
+  const coldBudget = Number(env.LOCAL_LLM_COLD_FIRST_TOKEN_MS);
   return {
     // An OpenAI-compatible server on this machine or network (Ollama, llama.cpp, LM Studio, vLLM).
     // Plain OpenAI request shape: no Groq-only fields such as reasoning_effort.
@@ -38,8 +62,11 @@ export function providerConfigs(env: NodeJS.ProcessEnv = process.env): Record<Pr
       model: env.LOCAL_LLM_MODEL ?? "qwen2.5:7b",
       // Local servers take any key; the placeholder only marks the provider as configured.
       apiKey: localUrl ? (env.LOCAL_LLM_API_KEY || "local") : undefined,
-      extraBody: {},
+      // keep_alive asks an Ollama server to keep the model in memory; other servers ignore it.
+      extraBody: { keep_alive: env.LOCAL_LLM_KEEP_ALIVE?.trim() || LOCAL_KEEP_ALIVE },
       firstTokenMs: Number.isFinite(localBudget) && localBudget > 0 ? localBudget : undefined,
+      coldFirstTokenMs: Number.isFinite(coldBudget) && coldBudget > 0 ? coldBudget : LOCAL_COLD_FIRST_TOKEN_MS,
+      psUrl: ollamaUrl(localUrl, "ps"),
     },
     groq: {
       id: "groq",
@@ -87,12 +114,12 @@ export class AllProvidersFailedError extends Error {
 
 export interface ProviderCooldown {
   /** True while a provider that answered 429 (or, for the local one, timed out or refused) should be skipped. */
-  isCooling(id: ProviderId): boolean;
-  block(id: ProviderId, ms: number): void;
+  isCooling(id: string): boolean;
+  block(id: string, ms: number): void;
 }
 
 export function createCooldown(now: () => number = Date.now): ProviderCooldown {
-  const until = new Map<ProviderId, number>();
+  const until = new Map<string, number>();
   return {
     isCooling: (id) => (until.get(id) ?? 0) > now(),
     block: (id, ms) => {
@@ -142,6 +169,31 @@ export interface StreamOptions {
   /** Longest answer allowed; three replies need about 400 tokens. */
   maxTokens?: number;
   temperature?: number;
+}
+
+const PS_TIMEOUT_MS = 800;
+
+/** "qwen2.5" and "qwen2.5:latest" are the same model to Ollama. */
+function sameModel(a: unknown, b: string): boolean {
+  const bare = (name: string) => name.replace(/:latest$/, "");
+  return typeof a === "string" && bare(a) === bare(b);
+}
+
+/**
+ * Whether the local server has the model in memory: true or false when an Ollama server says so,
+ * null when it can't (another kind of server, an error, no answer in time). Never throws.
+ */
+export async function localModelLoaded(cfg: ProviderConfig, fetchImpl: typeof fetch): Promise<boolean | null> {
+  if (!cfg.psUrl) return null;
+  try {
+    const res = await fetchImpl(cfg.psUrl, { signal: AbortSignal.timeout(PS_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { models?: { name?: unknown; model?: unknown }[] } | null;
+    if (!Array.isArray(body?.models)) return null;
+    return body.models.some((m) => sameModel(m?.name, cfg.model) || sameModel(m?.model, cfg.model));
+  } catch {
+    return null;
+  }
 }
 
 async function firstContent(stream: AsyncGenerator<string>, deadline: number): Promise<string | null> {
@@ -218,7 +270,12 @@ export async function streamCompletion(
     }
     // The local model gets at least LOCAL_FIRST_TOKEN_MS, even when the caller asks for the cloud's 1.5 s.
     const asked = opts.firstTokenTimeoutMs ?? 1500;
-    const timeoutMs = cfg.firstTokenMs ?? (id === "local" ? Math.max(asked, LOCAL_FIRST_TOKEN_MS) : asked);
+    let timeoutMs = cfg.firstTokenMs ?? (id === "local" ? Math.max(asked, LOCAL_FIRST_TOKEN_MS) : asked);
+    // A model the server has unloaded takes much longer to answer once; waiting for it is better than
+    // giving up and showing "paused". An explicit LOCAL_LLM_FIRST_TOKEN_MS pins the budget, so no check is made.
+    if (id === "local" && cfg.firstTokenMs === undefined && cfg.coldFirstTokenMs && (await localModelLoaded(cfg, fetchImpl)) === false) {
+      timeoutMs = cfg.coldFirstTokenMs;
+    }
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     opts.signal?.addEventListener("abort", onAbort, { once: true });

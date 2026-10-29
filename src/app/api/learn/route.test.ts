@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const streamCompletion = vi.fn();
 vi.mock("@/lib/server/providers", async (orig) => ({ ...(await orig<typeof import("@/lib/server/providers")>()), streamCompletion }));
@@ -27,7 +27,14 @@ function post(data: unknown, headers: Record<string, string> = {}) {
 }
 
 describe("POST /api/learn", () => {
-  beforeEach(() => streamCompletion.mockReset());
+  beforeEach(() => {
+  streamCompletion.mockReset();
+  // The router only offers models that are set up; the stream itself is mocked.
+  vi.stubEnv("GROQ_API_KEY", "test-groq");
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-cloudflare");
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "acc");
+});
+afterEach(() => vi.unstubAllEnvs());
 
   it("returns checked proposals with the browser's ids, sending the model short ones", async () => {
     streamCompletion.mockResolvedValue({

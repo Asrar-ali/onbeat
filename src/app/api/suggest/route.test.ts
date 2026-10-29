@@ -97,7 +97,8 @@ describe("POST /api/suggest", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("x-onbeat-provider")).toBe("local");
     expect(await res.text()).toBe('{"reply":"Tea, please.","notes":[]}\n');
-    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    // The first call asks the local server whether the model is loaded (cold-start budget); the second is the reply.
+    expect(fetchMock.mock.calls.map((c) => String((c as unknown[])[0]))).toEqual(["http://127.0.0.1:11434/api/ps", "http://127.0.0.1:11434/v1/chat/completions"]);
   });
 
   it("checks claims on the local model too when CLAIM_CHECK is on", async () => {
@@ -115,8 +116,9 @@ describe("POST /api/suggest", () => {
     vi.stubGlobal("fetch", fetchMock);
     const res = await POST(req(body));
     expect(await res.text()).toBe('{"reply":"Tea, please.","notes":[]}\n');
-    expect(urls.every((u) => u === "http://127.0.0.1:11434/v1/chat/completions")).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Everything stays on the local server: the loaded-model check, the reply and the two claim checks.
+    expect(urls.every((u) => u.startsWith("http://127.0.0.1:11434/"))).toBe(true);
+    expect(urls.filter((u) => u.endsWith("/chat/completions"))).toHaveLength(3);
   });
 
   it("prefers cloudflare when asked", async () => {
