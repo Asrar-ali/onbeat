@@ -20,9 +20,62 @@ describe("more health topics", () => {
 
   it("holds an unbacked answer to a sleep question", () => {
     expect(shown("How have you been sleeping?", "I sleep pretty good most nights.")).toBe(HOLD_ON_REPLY);
-    expect(withNote("How have you been sleeping?", "I sleep pretty good most nights.", "I sleep badly since the stroke")).toBe(
-      "I sleep pretty good most nights.",
-    );
+  });
+
+  it("holds an answer that sounds the opposite of a sleep note, and keeps one that agrees", () => {
+    const q = "How have you been sleeping?";
+    expect(withNote(q, "I sleep pretty good most nights.", "I sleep badly since the stroke")).toBe(HOLD_ON_REPLY);
+    expect(withNote(q, "Not great, I sleep badly.", "I sleep badly since the stroke")).toBe("Not great, I sleep badly.");
+    expect(withNote(q, "I don't sleep well.", "I sleep badly since the stroke")).toBe("I don't sleep well.");
+    expect(withNote(q, "I sleep pretty good most nights.", "I sleep well most nights")).toBe("I sleep pretty good most nights.");
+    expect(withNote(q, "Not great, I sleep badly.", "I sleep well most nights")).toBe(HOLD_ON_REPLY);
+    // Another sentence in the note does not colour the sleep one.
+    expect(withNote(q, "I sleep pretty good most nights.", "I have a bad knee. I sleep well.")).toBe("I sleep pretty good most nights.");
+  });
+
+  it("reads a bare yes or no against the question for graded topics", () => {
+    expect(withNote("Are you more tired than usual?", "No, same as always.", "Tired all the time")).toBe(HOLD_ON_REPLY);
+    expect(withNote("Are you more tired than usual?", "Yes, a lot.", "Tired all the time")).toBe("Yes, a lot.");
+    expect(withNote("Any trouble eating?", "No, I eat fine.", "Eating is hard, I tire out")).toBe(HOLD_ON_REPLY);
+    expect(withNote("Any trouble eating?", "Yes, it's hard.", "Eating is hard, I tire out")).toBe("Yes, it's hard.");
+    expect(withNote("Are you eating enough?", "Yes, plenty.", "My appetite is poor")).toBe(HOLD_ON_REPLY);
+    expect(withNote("How's your mood been?", "Pretty good, thanks.", "Low mood since the stroke")).toBe(HOLD_ON_REPLY);
+    expect(withNote("How's your mood been?", "Pretty low.", "Low mood since the stroke")).toBe("Pretty low.");
+    expect(withNote("Lost any weight?", "No, none.", "Lost 5 kg since June")).toBe(HOLD_ON_REPLY);
+  });
+
+  it("holds a yes or no answer a note on the same topic contradicts, and keeps one that agrees", () => {
+    const contradicted: [string, string, string][] = [
+      ["Any trouble swallowing at dinner?", "No, no trouble with that.", "Swallowing is harder at dinner"],
+      ["Any trouble swallowing at dinner?", "Yes, it's harder.", "No trouble swallowing"],
+      ["Any trouble swallowing at dinner?", "Yes, it's harder.", "Swallowing is fine"],
+      ["Do you choke on drinks?", "No, never.", "I choke on thin drinks"],
+      ["Have you fallen lately?", "No, not once.", "I fell twice in March"],
+      ["Have you fallen lately?", "Yes, twice.", "No falls since June"],
+      ["Any bladder accidents?", "Yes, a few.", "No bladder accidents"],
+      ["Any bladder accidents?", "No, none.", "Bladder accidents at night"],
+      ["Do you ever feel dizzy?", "No, never.", "Dizzy when I stand up"],
+      ["Do you ever feel dizzy?", "Yes, sometimes.", "Never dizzy"],
+      ["Any blurry vision?", "No, my eyes are fine.", "Blurry vision in the left eye"],
+      ["Any blurry vision?", "No, my vision is fine.", "Blurry vision in the left eye"],
+      ["Any blurry vision?", "Yes, in my left eye.", "My vision is fine"],
+      ["Have you had a seizure?", "No, never.", "Had a seizure last year"],
+      ["Have you had a seizure?", "Yes, once.", "No seizures"],
+      ["Any sores from sitting?", "No, my skin is fine.", "Pressure sore on my hip"],
+      ["Any sores from sitting?", "Yes, one.", "No pressure sores"],
+    ];
+    for (const [q, answer, note] of contradicted) expect(withNote(q, answer, note), `${q} / ${answer} / ${note}`).toBe(HOLD_ON_REPLY);
+    const agreed: [string, string, string][] = [
+      ["Any trouble swallowing at dinner?", "Yes, it's harder at dinner.", "Swallowing is harder at dinner"],
+      ["Any trouble swallowing at dinner?", "No, no trouble with that.", "No trouble swallowing"],
+      ["Have you fallen lately?", "No, not once.", "No falls since June"],
+      ["Any bladder accidents?", "No, none.", "No bladder accidents"],
+      ["Any blurry vision?", "No, my eyes are fine.", "My vision is fine"],
+      ["Any blurry vision?", "Yes, in my left eye.", "Blurry vision in the left eye"],
+      ["Have you had a seizure?", "No, never.", "No seizures"],
+      ["Any sores from sitting?", "Yes, one.", "Pressure sore on my hip"],
+    ];
+    for (const [q, answer, note] of agreed) expect(withNote(q, answer, note), `${q} / ${answer} / ${note}`).toBe(answer);
   });
 
   const questions: [string, string, string][] = [
@@ -30,6 +83,7 @@ describe("more health topics", () => {
     ["swallowing", "Is swallowing hard for you?", "No, it's fine."],
     ["eating", "Any trouble eating?", "No, I eat fine."],
     ["eating", "Have you lost your appetite?", "No, I'm hungry."],
+    ["eating", "Have you lost interest in eating?", "No, not at all."],
     ["eating", "Are you eating enough?", "Yes, plenty."],
     ["falls", "Have you fallen lately?", "No, not once."],
     ["falls", "Did you fall last week?", "No."],
