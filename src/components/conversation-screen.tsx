@@ -5,6 +5,8 @@ import { personas, type Persona } from "@/data/personas";
 import { ASSISTANT_ENABLED } from "@/lib/assist/enabled";
 import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
+import { clearSession } from "@/lib/conversation/restore";
+import { useSessionRestore } from "@/lib/conversation/use-session-restore";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
@@ -457,6 +459,16 @@ function Screen() {
     }
   }, [state.turns, learning.session, lineContext]);
 
+  // A reload brings the conversation back for a few minutes. Lines put back were learned from before.
+  useSessionRestore({
+    profileId: memory ? (demo ? `demo:${demo.id}` : activeProfileId) : null,
+    state,
+    dispatch,
+    offTheRecord: settings.offTheRecord,
+    hasNote: (id) => !!memory?.getNote(id),
+    onRestored: (turns) => turns.forEach((t) => learnedTurns.current.set(t.id, t.text)),
+  });
+
   useReplyShortcuts({
     enabled: !conversationHidden && !settingsOpen,
     digitKeys: settings.digitKeys,
@@ -516,6 +528,7 @@ function Screen() {
     client?.cancel();
     if (state.speaking) stop();
     dispatch({ type: "reset" });
+    clearSession();
     gapTimer.reset();
     shown.reset();
     learning.session?.conversationEnded();
@@ -683,6 +696,7 @@ function Screen() {
     const active = registry?.active();
     if (!registry || !active) return;
     await registry.remove(active.id);
+    clearSession();
     bumpProfiles();
     const next = registry.active();
     announce(`Deleted ${active.name}`);

@@ -229,4 +229,13 @@ describe("correcting a heard line with the cloud's text", () => {
     const s = r(r(s0, heard("1", "Hello", 1_000, 2_000)), { type: "reset" });
     expect(r(s, { type: "partnerRevised", from: "Hello", to: "Hello there." })).toBe(s);
   });
+
+  it("puts back kept lines and picks, but never over lines that have already arrived", () => {
+    const turns = [{ id: "a", speaker: "partner" as const, text: "What size?", at: 1 }];
+    const restored = r(s0, { type: "restore", turns, placeId: "p", partnerId: "q" });
+    expect(restored.turns).toEqual(turns);
+    expect([restored.placeId, restored.partnerId]).toEqual(["p", "q"]);
+    const live = r(s0, { type: "partnerSaid", id: "b", text: "Hello", at: 2 });
+    expect(r(live, { type: "restore", turns, placeId: "p" })).toBe(live);
+  });
 });

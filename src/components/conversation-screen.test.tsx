@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingEngine } from "@/lib/hearing/engine";
@@ -237,6 +237,7 @@ const liveRegion = () => document.querySelector<HTMLElement>('[aria-live="polite
 
 beforeEach(() => {
   saved();
+  sessionStorage.clear();
   h.requests.length = 0;
   h.clientDeps.length = 0;
   h.hearing.status = "off";
@@ -1594,5 +1595,105 @@ describe("measurement calls", () => {
     await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
     await userEvent.type(screen.getByLabelText("Type a reply"), "My stomach hurts{Enter}");
     expect(JSON.stringify(h.logged)).not.toMatch(/size|Large|stomach/i);
+  });
+});
+
+describe("ConversationScreen restore after a reload", () => {
+  const KEY = "onbeat.session";
+  const stored = () => {
+    const raw = sessionStorage.getItem(KEY);
+    return raw === null ? null : (JSON.parse(raw) as { profileId: string; placeId?: string; partnerId?: string; lines: { who: string; text: string }[] });
+  };
+  /** The save is debounced: wait until it has been written. */
+  const waitForSave = (lines: number) => waitFor(() => expect(stored()?.lines).toHaveLength(lines), { timeout: 2000 });
+  /** A reload: the page is gone, a new one opens, and the demo is picked again. */
+  async function reloadInto(persona: RegExp) {
+    cleanup();
+    h.requests.length = 0;
+    render(<ConversationScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try a demo first" }));
+    await userEvent.click(await screen.findByRole("button", { name: persona }));
+    await screen.findByRole("heading", { name: "Replies" });
+  }
+
+  it("puts back the lines and the place and person after a reload", async () => {
+    await startWithMaya();
+    await userEvent.selectOptions(screen.getByLabelText("Place"), "m-home");
+    await userEvent.selectOptions(screen.getByLabelText("Talking with"), "m-leila");
+    await partnerSays("What size?");
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Large, please.{Enter}");
+    await waitForSave(2);
+
+    await reloadInto(/^Maya/);
+    const thread = within(screen.getByRole("list", { name: "Conversation lines" }));
+    expect(thread.getByText("What size?")).toBeInTheDocument();
+    expect(thread.getByText("Large, please.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Place")).toHaveValue("m-home");
+    expect(screen.getByLabelText("Talking with")).toHaveValue("m-leila");
+    // The reply to the last thing they said is asked for again.
+    await waitFor(() => expect(h.requests.length).toBeGreaterThan(0));
+  });
+
+  it("keeps the place and person when nothing has been said yet", async () => {
+    await startWithMaya();
+    await userEvent.selectOptions(screen.getByLabelText("Place"), "m-home");
+    await waitFor(() => expect(stored()?.placeId).toBe("m-home"));
+    await reloadInto(/^Maya/);
+    expect(screen.getByLabelText("Place")).toHaveValue("m-home");
+  });
+
+  it("ignores a conversation saved for another profile", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    await waitForSave(1);
+
+    await reloadInto(/^Tom/);
+    expect(screen.queryByText("What size?")).toBeNull();
+    expect(screen.getByLabelText("Place")).toHaveValue("t-pharmacy");
+  });
+
+  it("ignores a conversation saved more than 15 minutes ago", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    await waitForSave(1);
+    sessionStorage.setItem(KEY, JSON.stringify({ ...stored(), v: 1, savedAt: Date.now() - 15 * 60_000 - 1 }));
+
+    await reloadInto(/^Maya/);
+    expect(screen.queryByText("What size?")).toBeNull();
+  });
+
+  it("saves nothing while off the record, removes what was saved, and leaves off-the-record lines out afterwards", async () => {
+    await startWithMaya();
+    await partnerSays("Before.");
+    await waitForSave(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Off the record" }));
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    await partnerSays("Private.");
+    await userEvent.selectOptions(screen.getByLabelText("Place"), "m-home");
+    await new Promise((r) => setTimeout(r, 600));
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Off the record" }));
+    await partnerSays("After.");
+    await waitFor(() => expect(stored()).not.toBeNull(), { timeout: 2000 });
+    await waitFor(() => expect(stored()!.lines.map((l) => l.text)).toEqual(["Before.", "After."]), { timeout: 2000 });
+  });
+
+  it("clears it on New conversation, but keeps the place and person", async () => {
+    await startWithMaya();
+    await userEvent.selectOptions(screen.getByLabelText("Place"), "m-home");
+    await partnerSays("What size?");
+    await waitForSave(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(stored()?.lines ?? []).toHaveLength(0), { timeout: 2000 });
+    await new Promise((r) => setTimeout(r, 500));
+    expect(stored()?.lines ?? []).toHaveLength(0);
+
+    await reloadInto(/^Maya/);
+    expect(screen.queryByText("What size?")).toBeNull();
+    expect(screen.getByLabelText("Place")).toHaveValue("m-home");
   });
 });

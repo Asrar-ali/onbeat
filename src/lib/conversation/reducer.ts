@@ -50,6 +50,8 @@ export type ConversationAction =
   | { type: "notice"; text: string | null }
   | { type: "lineNote"; text: string; note: string }
   | { type: "reset" }
+  /** Puts back a conversation kept across a reload (see restore.ts); ignored once lines have arrived. */
+  | { type: "restore"; turns: Turn[]; placeId?: string; partnerId?: string }
   | { type: "cancelled" };
 
 export const PAUSED_NOTICE = "Suggestions are paused. Typing and speaking still work.";
@@ -195,6 +197,8 @@ export function conversationReducer(state: ConversationState, action: Conversati
       // finished. Only a "thinking" status is stuck waiting on it; leave any
       // other status (ready, paused, idle) alone.
       return state.status === "thinking" ? { ...state, status: state.replies.length ? "ready" : "idle" } : state;
+    case "restore":
+      return state.turns.length ? state : { ...state, turns: action.turns.slice(-MAX_TURNS), placeId: action.placeId, partnerId: action.partnerId };
     case "reset":
       return { ...initialConversation, placeId: state.placeId, partnerId: state.partnerId };
   }
