@@ -35,14 +35,40 @@ const sentences = (text: string) => text.split(/(?<=[.!?])\s+/).filter((s) => s.
 /** "sign" as in signing something, not "sign up", "sign language" or "the sign". */
 const SIGN = "(?<!\\b(?:a|the|that|this|no|any|good|bad|stop|street|road|exit|warning|your|star) )sign(?! (?:up|in|out|language|of)\\b)";
 
+/** "fall" as in falling over, not "falling behind", "fall in love", or the season. */
+const FALL =
+  "(?<!\\b(?:the|this|last|next|every|each|in) )(?:fall(?:s|en|ing)?|fell)(?! (?:behind|asleep|in love|for|apart|short|through|back|out of|off schedule)\\b)";
+
+/**
+ * More words that make an asking sentence about health on their own: swallowing and choking, sleep,
+ * eating (only with a health cue, so "What did you eat?" stays small talk), falls, mood, bladder and
+ * bowels, tiredness (only "more tired", "tired lately"... so "Are you tired?" stays ordinary), dizziness,
+ * vision, seizures, weight, and skin that breaks down.
+ */
+const MORE_HEALTH = [
+  "swallow\\w*", "chok(?:e|es|ed|ing)", "dysphagia",
+  "(?<!\\bto )sleep(?:s|ing)?", "slept", "insomnia",
+  "appetite", "eating (?:enough|well|much)", "(?:trouble|difficulty|hard|difficult|struggl\\w*)(?: \\w+){0,2} eat(?:ing)?", "eat(?:ing)?(?: \\w+){0,2} (?:hard|difficult\\w*)",
+  FALL, "tripped",
+  "mood", "depress\\w*", "anxi\\w*", "sad", "feeling (?:low|down|blue)",
+  "bladder", "bowels?", "incontinen\\w*", "urin(?:e|ary|ating)", "constipat\\w*", "diarrh\\w*", "catheters?",
+  "(?:more|so|very|really|too) tired", "tired (?:than usual|lately|all the time|a lot|more)", "tiredness", "fatigue\\w*", "exhaust(?:ed|ion)", "worn out",
+  "dizz\\w*", "light-?headed\\w*", "vertigo", "faint(?:ing)?", "(?:black|pass)(?:ed|ing)? out",
+  "vision", "blur\\w*", "eyesight", "double vision",
+  "seizures?", "convuls\\w*", "epilep\\w*", "blackouts?",
+  "weight", "weigh",
+  "(?:bed|pressure) ?sores?", "ulcers?", "blisters?", "bruis\\w*", "rash(?:es)?", "skin (?:breakdown|problems?|tears?|issues?|sores?|redness|irritation)", "red marks?",
+];
+
 /** Words that make an asking sentence about health, identity or consent to care on their own. */
 const TOPIC = new RegExp(
   `\\b(?:${[
-    "pain(?! au\\b)", "painful", "hurts?", "hurting", "sore", "aches?", "aching", "symptoms?", "allerg(?:y|ies|ic)",
+    "pain(?! au\\b)", "painful", "hurts?", "hurting", "sores?", "aches?", "aching", "symptoms?", "allerg(?:y|ies|ic)",
     "medications?", "medicines?", "meds", "pills?", "doses?", "dosage", "breath(?:e|ing)?",
     "date of birth", "birth ?date", "dob", "(?:were|was) you born", "you were born", "address", "phone number", "health card", "ohip",
     "insurance", "insured",
     "consent", SIGN, "agree to", "permission", "procedures?", "treatments?",
+    ...MORE_HEALTH,
   ].join("|")})\\b`,
   "i",
 );
@@ -95,6 +121,18 @@ const TOPICS: Record<string, RegExp> = {
   phone: /\b(?:phone|telephone|cell|mobile)\b/i,
   healthcard: /\b(?:health card|ohip|medicare)\b/i,
   insurance: /\b(?:insurance|insured|coverage)\b/i,
+  swallowing: /\b(?:swallow\w*|chok(?:e|es|ed|ing)|dysphagia|aspirat\w*|thicken\w*|puree\w*)\b/i,
+  sleep: /\b(?:sleep\w*|slept|insomnia|naps?|napping|awake|nightmares?)\b/i,
+  eating: /\b(?:appetite|eat|eats|eating|chew\w*|malnourish\w*)\b/i,
+  falls: new RegExp(`\\b(?:${FALL}|tripp?ed|stumbl\\w*|balance)\\b`, "i"),
+  mood: /\b(?:moods?|depress\w*|anxi\w*|sad|sadness|lonely|hopeless|stress\w*|cry|crying|tearful)\b/i,
+  continence: /\b(?:bladder|bowels?|incontinen\w*|continen\w*|urin\w*|catheter\w*|constipat\w*|diarrh\w*)\b/i,
+  fatigue: /\b(?:tired\w*|fatigue\w*|exhaust\w*|energy|worn out|wiped|drained)\b/i,
+  dizziness: /\b(?:dizz\w*|light-?headed\w*|vertigo|faint\w*|woozy|spinning|(?:black|pass)(?:ed|ing)? out)\b/i,
+  vision: /\b(?:vision|blur\w*|eyesight|seeing double|diplopia)\b/i,
+  seizure: /\b(?:seizures?|convuls\w*|epilep\w*|blackouts?)\b/i,
+  weight: /\b(?:weight|weigh|weighs|weighed|weighing|kg|kilos?|lbs?|underweight|overweight)\b/i,
+  skin: /\b(?:skin|sores?|bedsores?|pressure ?(?:sores?|injur\w*|ulcers?)|ulcers?|blisters?|bruis\w*|rash(?:es)?|redness|red marks?|wounds?)\b/i,
   consent: new RegExp(`\\b(?:consents?|consented|${SIGN}|signed|signature|agree(?:s|d)?(?: to)?|agreement|permission|procedures?|treatments?|surgery|operation)\\b`, "i"),
 };
 
