@@ -317,6 +317,15 @@ const YES_NO_TOPIC = new RegExp(YES_NO_TOPICS.map((r) => r.source).join("|"), "i
 const WEIGHT_CHANGE = /\b(?:weight (?:loss|gain)|(?:lost|lose|losing|gained|gain|gaining)(?: \S+){0,3} (?:weight|kg|kilos?|lbs?|pounds))\b/i;
 /** Words that say a yes or no topic is fine. */
 const FINE = /\b(?:fine|ok|okay|alright|good|great|normal|well|healthy|clear|regular|better|stable|steady)\b/i;
+/** "No trouble", "without difficulty": a true negation that names trouble. */
+const NO_TROUBLE = /\b(?:no|without|not|never)\s+(?:\w+\s+){0,2}(?:trouble|difficulty|struggle)\w*/gi;
+/**
+ * Inability or difficulty wording ("can't swallow pills well", "hard to", "not easy", "doesn't ... well"):
+ * the symptom is there even though the clause has a negation.
+ */
+const INABILITY =
+  /\b(?:can'?t|cannot|couldn'?t|unable to|not able to|hard to|difficult to|struggl\w*|trouble|difficulty|(?:don'?t|doesn'?t|didn'?t|do not|does not)\s+(?:\w+\s+){0,3}(?:well|properly|easily)|(?:not|isn'?t|aren'?t|wasn'?t)\s+(?:\w+\s+){0,2}(?:well|good|great|fine|ok|okay|normal|properly|easily|easy|right))\b/i;
+const symptomPresent = (clause: string) => YES_NO_TOPIC.test(clause) && INABILITY.test(clause.replace(NO_TROUBLE, " "));
 const MENTION = new RegExp([TOPICS.pain, TOPICS.allergy, TOPICS.medication, STATES, YES_NO_TOPIC, WEIGHT_CHANGE].map((r) => r.source).join("|"), "gi");
 
 /** Where a clause names a medication, allergen, dose, symptom or states having or agreeing (body parts alone don't count); -1 if it doesn't. */
@@ -340,7 +349,7 @@ function mentions(text: string): { yes: boolean; no: boolean } {
   const out = { yes: false, no: false };
   for (const clause of text.split(CLAUSE_BREAK)) {
     if (lastMention(clause) < 0) continue;
-    if (NEGATION.test(clause) || (YES_NO_TOPIC.test(clause) && FINE.test(clause))) out.no = true;
+    if (!symptomPresent(clause) && (NEGATION.test(clause) || (YES_NO_TOPIC.test(clause) && FINE.test(clause)))) out.no = true;
     else out.yes = true;
   }
   return out;

@@ -44,6 +44,24 @@ describe("more health topics", () => {
     expect(withNote("Lost any weight?", "No, none.", "Lost 5 kg since June")).toBe(HOLD_ON_REPLY);
   });
 
+  it("reads inability and difficulty wording in a note as the symptom being there", () => {
+    const swallow = "Any trouble swallowing at dinner?";
+    expect(withNote(swallow, "No, no trouble with that.", "I can't swallow pills well")).toBe(HOLD_ON_REPLY);
+    expect(withNote(swallow, "Yes, pills are hard.", "I can't swallow pills well")).toBe("Yes, pills are hard.");
+    expect(withNote(swallow, "No, no trouble with that.", "Swallowing is not easy")).toBe(HOLD_ON_REPLY);
+    expect(withNote(swallow, "Yes, it's harder.", "Swallowing is not easy")).toBe("Yes, it's harder.");
+    for (const note of ["Unable to swallow thin drinks", "Hard to swallow dry food", "I struggle to swallow", "Swallowing is not fine", "I don't swallow well"]) {
+      expect(withNote(swallow, "No, no trouble with that.", note), note).toBe(HOLD_ON_REPLY);
+    }
+    expect(withNote("Have you fallen lately?", "No, not once.", "I can't walk without falling")).toBe(HOLD_ON_REPLY);
+    expect(withNote("Have you fallen lately?", "Yes, I fell last week.", "I can't walk without falling")).toBe("Yes, I fell last week.");
+    // A true negation still backs a no, and still does not back a yes.
+    expect(withNote(swallow, "No.", "No trouble swallowing")).toBe("No.");
+    expect(withNote(swallow, "No, no trouble with that.", "Swallowing is not a problem")).toBe("No, no trouble with that.");
+    expect(withNote(swallow, "Yes, it's harder.", "No trouble swallowing")).toBe(HOLD_ON_REPLY);
+    expect(withNote(swallow, "Yes, it's harder.", "No difficulty swallowing")).toBe(HOLD_ON_REPLY);
+  });
+
   it("holds a yes or no answer a note on the same topic contradicts, and keeps one that agrees", () => {
     const contradicted: [string, string, string][] = [
       ["Any trouble swallowing at dinner?", "No, no trouble with that.", "Swallowing is harder at dinner"],
