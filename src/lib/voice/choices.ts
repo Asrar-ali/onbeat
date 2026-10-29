@@ -2,16 +2,47 @@ export type Gender = "female" | "male";
 export type Accent = "american" | "canadian" | "british";
 export type Speed = "slower" | "normal" | "faster";
 
+/**
+ * Where the voice is made: "server" is OnBeat's voice service (the default), "device" is the voice built
+ * into the phone or computer, "on-device-ai" is a natural voice that runs in this browser (Kokoro) after a one-time download.
+ */
+export type VoiceEngine = "server" | "device" | "on-device-ai";
+
 /** v: 2 marks a Chatterbox choice; a stored value without it is an older Kokoro choice (see migrateChoice). */
 export interface VoiceChoice {
   gender: Gender;
   accent: Accent;
   style: string;
   speed: Speed;
+  /** Missing means "server". */
+  engine?: VoiceEngine;
   v: 2;
 }
 
 export const DEFAULT_VOICE: VoiceChoice = { gender: "female", accent: "american", style: "bright", speed: "normal", v: 2 };
+
+export const ON_DEVICE_AI_SIZE_NOTICE = "About 90 MB, downloads once";
+
+export const ENGINES: { value: VoiceEngine; label: string; hint: string }[] = [
+  { value: "server", label: "OnBeat voice", hint: "A natural voice from OnBeat's voice service. Needs internet." },
+  { value: "device", label: "Device voice", hint: "The voice built into this device. Works offline." },
+  { value: "on-device-ai", label: "On-device AI voice", hint: "A natural voice that runs in this browser. Works offline." },
+];
+
+export function engineOf(c: { engine?: VoiceEngine }): VoiceEngine {
+  return c.engine ?? "server";
+}
+
+export function isVoiceEngine(v: unknown): v is VoiceEngine {
+  return ENGINES.some((e) => e.value === v);
+}
+
+/** The choice with this engine; "server" is the default, so it is stored as no engine at all. */
+export function withEngine(c: VoiceChoice, engine: VoiceEngine): VoiceChoice {
+  const next: VoiceChoice = { ...c };
+  delete next.engine;
+  return engine === "server" ? next : { ...next, engine };
+}
 
 export const GENDERS: { value: Gender; label: string }[] = [
   { value: "female", label: "Female" },
@@ -104,11 +135,12 @@ export function speedValue(c: VoiceChoice): number {
 }
 
 export function describeVoice(c: VoiceChoice): string {
+  if (c.engine === "device") return "Your device's voice";
   const n = normalizeChoice(c);
   const gender = GENDERS.find((g) => g.value === n.gender)!.label;
   const accent = ACCENTS.find((a) => a.value === n.accent)!.label;
   const style = stylesFor(n.gender, n.accent).find((s) => s.value === n.style)!.label.toLowerCase();
-  return `${gender}, ${accent}, ${style}`;
+  return c.engine === "on-device-ai" ? `${gender}, ${accent}, ${style}, on this device` : `${gender}, ${accent}, ${style}`;
 }
 
 export function isVoiceChoice(v: unknown): v is VoiceChoice {
@@ -123,13 +155,15 @@ export function isVoiceChoice(v: unknown): v is VoiceChoice {
 
 /** A stored or imported voice as a current choice, rebuilt field by field: new choices as they are, old Kokoro ones moved to the nearest voice, anything else null. */
 export function migrateChoice(v: unknown): VoiceChoice | null {
-  if (isVoiceChoice(v)) return { gender: v.gender, accent: v.accent, style: v.style, speed: v.speed, v: 2 };
   if (!v || typeof v !== "object") return null;
+  const engine = (v as { engine?: unknown }).engine;
+  const chosen: Pick<VoiceChoice, "engine"> = isVoiceEngine(engine) && engine !== "server" ? { engine } : {};
+  if (isVoiceChoice(v)) return { gender: v.gender, accent: v.accent, style: v.style, speed: v.speed, ...chosen, v: 2 };
   const { gender, accent, style, speed } = v as Record<string, unknown>;
   const moved = OLD_STYLES[`${String(gender)}|${String(accent)}|${String(style)}`];
   const pace = SPEEDS.find((s) => s.value === speed);
   if (!moved || !pace) return null;
-  return { gender: gender as Gender, accent: accent as Accent, style: moved, speed: pace.value, v: 2 };
+  return { gender: gender as Gender, accent: accent as Accent, style: moved, speed: pace.value, ...chosen, v: 2 };
 }
 
 export function sampleText(name: string): string {

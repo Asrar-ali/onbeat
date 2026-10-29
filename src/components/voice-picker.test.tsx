@@ -7,9 +7,10 @@ import type { VoiceEngine } from "@/lib/voice/engine";
 import { VoicePicker, VoiceScreen } from "./voice-picker";
 
 const fakeVoice = () =>
-  ({ speak: vi.fn(async () => {}), sample: vi.fn(async () => {}), stop: vi.fn() }) as unknown as VoiceEngine & {
+  ({ speak: vi.fn(async () => {}), sample: vi.fn(async () => {}), stop: vi.fn(), setEngine: vi.fn() }) as unknown as VoiceEngine & {
     speak: ReturnType<typeof vi.fn>;
     sample: ReturnType<typeof vi.fn>;
+    setEngine: ReturnType<typeof vi.fn>;
   };
 
 function Harness({ voice, mode = "natural" as const }: { voice: VoiceEngine; mode?: "natural" | "loading" | "basic" }) {
@@ -79,6 +80,51 @@ describe("VoicePicker", () => {
   it("says when the device voice will be used", () => {
     render(<Harness voice={fakeVoice()} mode="basic" />);
     expect(screen.getByText("Your device's voice will be used, and it may not match this choice.")).toBeVisible();
+  });
+});
+
+describe("VoicePicker engines", () => {
+  it("offers three places the voice can come from, and the voice server is the default", () => {
+    render(<Harness voice={fakeVoice()} />);
+    const group = screen.getByRole("group", { name: "Where your voice comes from" });
+    expect(within(group).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["OnBeat voice", "Device voice", "On-device AI voice"]);
+    expect(within(group).getByRole("radio", { name: "OnBeat voice" })).toBeChecked();
+  });
+
+  it("says how big the on-device AI voice is before it is chosen", () => {
+    render(<Harness voice={fakeVoice()} />);
+    expect(screen.getByText("About 90 MB, downloads once")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "On-device AI voice" })).toHaveAccessibleDescription(/About 90 MB, downloads once/);
+  });
+
+  it("choosing the on-device AI voice starts it and keeps the choice", async () => {
+    const voice = fakeVoice();
+    const onChange = vi.fn();
+    render(<VoicePicker value={DEFAULT_VOICE} onChange={onChange} name="Tom" voice={voice} mode="natural" progress={0} />);
+    await userEvent.click(screen.getByRole("radio", { name: "On-device AI voice" }));
+    expect(voice.setEngine).toHaveBeenCalledWith("on-device-ai");
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_VOICE, engine: "on-device-ai" });
+  });
+
+  it("choosing the device voice hides the choices it can't follow", async () => {
+    const voice = fakeVoice();
+    render(<Harness voice={voice} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Device voice" }));
+    expect(voice.setEngine).toHaveBeenCalledWith("device");
+    expect(screen.queryByRole("group", { name: "Accent" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Speed" })).toBeVisible();
+  });
+
+  it("choosing the voice server again leaves no engine in the choice", async () => {
+    const onChange = vi.fn();
+    render(<VoicePicker value={{ ...DEFAULT_VOICE, engine: "device" }} onChange={onChange} name="Tom" voice={fakeVoice()} mode="basic" progress={0} />);
+    await userEvent.click(screen.getByRole("radio", { name: "OnBeat voice" }));
+    expect(onChange.mock.calls[0][0]).not.toHaveProperty("engine");
+  });
+
+  it("shows the download while the on-device AI voice loads", () => {
+    render(<VoicePicker value={{ ...DEFAULT_VOICE, engine: "on-device-ai" }} onChange={vi.fn()} name="Tom" voice={fakeVoice()} mode="loading" progress={40} />);
+    expect(screen.getByRole("button", { name: "Voice loading, 40%" })).toBeDisabled();
   });
 });
 

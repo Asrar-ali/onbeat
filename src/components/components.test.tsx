@@ -337,6 +337,14 @@ describe("SettingsPanel", () => {
     expect(onSimpleLanguage).toHaveBeenCalledWith(true);
   });
 
+  it("says where lines are spoken for the voice row", () => {
+    const { rerender } = render(<SettingsPanel {...panelProps()} voiceLabel="Female, American, bright" onVoice={vi.fn()} />);
+    expect(screen.getByText(/sent through OnBeat to our voice service to be spoken/)).toBeVisible();
+    rerender(<SettingsPanel {...panelProps()} voiceLabel="Your device's voice" voiceEngine="device" onVoice={vi.fn()} />);
+    expect(screen.queryByText(/sent through OnBeat to our voice service to be spoken/)).toBeNull();
+    expect(screen.getByText("Lines you say are spoken on this device. They aren't sent to our voice service.")).toBeVisible();
+  });
+
   it("lists what leaves the device, feature by feature, next to the toggles", () => {
     render(<SettingsPanel {...panelProps()} />);
     const section = within(screen.getByRole("region", { name: "What leaves this device" }));

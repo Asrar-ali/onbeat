@@ -1,6 +1,6 @@
 import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
-import { DEFAULT_VOICE, speedValue, voiceId, type VoiceChoice } from "./choices";
+import { DEFAULT_VOICE, engineOf, speedValue, voiceId, type VoiceChoice, type VoiceEngine as EngineChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
 import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
@@ -114,10 +114,11 @@ export function browserBasicSpeech(lang = en.bcp47): BasicSpeech {
 
 
 /** The open profile's or demo's voice; the conversation screen sets it. */
-let current = { voice: voiceId(DEFAULT_VOICE), speed: speedValue(DEFAULT_VOICE) };
+let current: { voice: string; speed: number; engine: EngineChoice } = { voice: voiceId(DEFAULT_VOICE), speed: speedValue(DEFAULT_VOICE), engine: "server" };
 
 export function setCurrentVoice(choice: VoiceChoice): void {
-  current = { voice: voiceId(choice), speed: speedValue(choice) };
+  current = { voice: voiceId(choice), speed: speedValue(choice), engine: engineOf(choice) };
+  engine?.setEngine(current.engine);
 }
 
 type AudioFormat = "opus" | "mp3" | "wav";
@@ -223,7 +224,8 @@ let hearingOn = false;
 
 /** Something that makes a spoken line likely soon (typing, a line said): keeps the voice server awake, or wakes it if it had been left to sleep. */
 export function noteVoiceActivity(): void {
-  keepWarm?.touch();
+  // Only the voice server sleeps; the other voices have nothing to keep awake.
+  if (current.engine === "server") keepWarm?.touch();
 }
 
 /** Hearing is on or off. While it is on the voice server is kept awake, as the other person's words are what lines answer. */
@@ -251,9 +253,11 @@ export function getBrowserVoice(): VoiceEngine {
         if (ok) worker.warmed();
         return ok;
       },
-      active: () => hearingOn,
+      active: () => hearingOn && current.engine === "server",
     });
   engine = new VoiceEngine({ worker, audio: webAudioOut(), basic: browserBasicSpeech(), voice: () => current.voice, speed: () => current.speed, parallel: 3 });
   engine.on("start", noteVoiceActivity);
+  // A profile opened before the engine existed: its choice applies from the first line.
+  engine.setEngine(current.engine);
   return engine;
 }

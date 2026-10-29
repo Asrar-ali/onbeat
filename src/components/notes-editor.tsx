@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DocumentResult } from "@/lib/profiles/document-client";
-import { buildNote, noteFields } from "@/lib/profiles/notes";
+import { buildNote, displayText, noteFields } from "@/lib/profiles/notes";
 import type { Note, NoteKind, Phrase } from "@/lib/types";
 import { DocumentImport } from "./document-import";
 import { KIND_LABELS, NoteForm } from "./note-form";
@@ -80,7 +80,7 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
                       />
                     ) : (
                       <>
-                        <p className="text-body break-words">{note.text}</p>
+                        <p className="text-body break-words">{displayText(note)}</p>
                         {note.pinned && <p className={hint}>Sent with every reply</p>}
                         {confirming === note.id ? (
                           <div className="flex flex-wrap items-center gap-3">
@@ -112,7 +112,7 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
                             <button
                               id={`notes-edit-${note.id}`}
                               type="button"
-                              aria-label={`Edit: ${note.text}`}
+                              aria-label={`Edit: ${displayText(note)}`}
                               className={secondaryButton}
                               onClick={() => {
                                 setEditing(note.id);
@@ -124,7 +124,7 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
                             <button
                               id={`notes-delete-${note.id}`}
                               type="button"
-                              aria-label={`Delete: ${note.text}`}
+                              aria-label={`Delete: ${displayText(note)}`}
                               className={secondaryButton}
                               onClick={() => setConfirming(note.id)}
                             >

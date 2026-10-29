@@ -1,4 +1,5 @@
 import type { WorkerLike } from "@/lib/worker-like";
+import type { VoiceEngine as EngineChoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage } from "./messages";
 import { MAX_LINE, splitLine } from "./router";
 
@@ -100,6 +101,10 @@ export class VoiceEngine {
   private token = 0;
   private playing: { text: string; sample: boolean } | null = null;
   private waitingNow = false;
+  /** Where lines are made, by the person's choice. */
+  private choice: EngineChoice = "server";
+  /** The engine the worker was last told. */
+  private told: EngineChoice = "server";
 
   constructor(private readonly deps: VoiceEngineDeps) {
     if (deps.worker) deps.worker.onmessage = (e: MessageEvent) => this.onWorkerMessage(e.data as VoiceWorkerMessage);
@@ -120,7 +125,33 @@ export class VoiceEngine {
       this.setMode("basic");
       return;
     }
+    // Tell the router first, so a device voice never wakes the voice server.
+    if (this.choice !== this.told) this.tell();
+    if (this.choice === "device") this.setMode("basic");
     this.deps.worker.postMessage({ type: "load" });
+  }
+
+  /**
+   * Chooses where lines are made: the voice server (the default), this device's own voice, or the
+   * natural voice that runs in the browser (downloaded when it is first chosen). Clips made for
+   * the other engine are dropped. The device voice needs no worker: the mode is "basic" for it.
+   */
+  setEngine(engine: EngineChoice): void {
+    if (this.choice === engine) return;
+    this.choice = engine;
+    for (const id of [...this.pending.keys()]) this.fail(id, new Error("The voice changed"));
+    this.clips.clear();
+    this.queue = [];
+    this.busy.clear();
+    if (!this.deps.worker) return;
+    // Natural again only when the router says the engine is ready.
+    this.setMode(engine === "device" ? "basic" : "loading");
+    this.tell();
+  }
+
+  private tell(): void {
+    this.told = this.choice;
+    this.deps.worker?.postMessage({ type: "engine", engine: this.choice });
   }
 
   /** Makes one line's clip ahead of time, if the natural voice is ready. A reply's card calls this when a pointer or the keyboard reaches it. */
@@ -352,7 +383,7 @@ export class VoiceEngine {
   private onWorkerMessage(msg: VoiceWorkerMessage): void {
     switch (msg.type) {
       case "ready":
-        this.setMode("natural");
+        if (this.choice !== "device") this.setMode("natural");
         return;
       case "progress":
         this.emit("progress", msg.value);

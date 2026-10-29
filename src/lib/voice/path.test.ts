@@ -59,3 +59,91 @@ describe("the voice path: the voice server, Kokoro and the device voice", () => 
     }
   });
 });
+
+/** Kokoro that is up and makes every line. */
+class WorkingKokoro implements WorkerLike {
+  sent: VoiceWorkerRequest[] = [];
+  onmessage: ((e: MessageEvent) => void) | null = null;
+  postMessage(m: unknown) {
+    const msg = m as VoiceWorkerRequest;
+    this.sent.push(msg);
+    if (msg.type === "load") queueMicrotask(() => this.onmessage?.({ data: { type: "ready" } } as MessageEvent));
+    if (msg.type === "generate") queueMicrotask(() => this.onmessage?.({ data: { type: "audio", id: msg.id, samples: new Float32Array(2), sampleRate: 24000 } } as MessageEvent));
+  }
+  terminate() {}
+}
+
+describe("the person's choice of voice engine", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function setUp(kokoro: WorkerLike) {
+    const speak = vi.fn<RouterDeps["speak"]>(async () => { throw new SpeakError(503, "unconfigured"); });
+    const warm = vi.fn(async () => { throw new SpeakError(503, "unconfigured"); });
+    const router = new VoiceRouter({ kokoro, speak, warm });
+    const spoken: string[] = [];
+    const basic: BasicSpeech = { speak: vi.fn(async (t: string) => void spoken.push(t)), stop: vi.fn() };
+    const audio: AudioOut = { play: vi.fn(async () => {}), stop: vi.fn() };
+    const engine = new VoiceEngine({ worker: router, audio, basic, voice: () => "f_us_bright", speed: () => 1, parallel: 3 });
+    return { engine, spoken, speak, warm, audio };
+  }
+
+  it("with no voice server, the on-device AI voice downloads once picked and then speaks the lines", async () => {
+    const kokoro = new WorkingKokoro();
+    const t = setUp(kokoro);
+    t.engine.load();
+    await vi.advanceTimersByTimeAsync(0);
+    // Without a server voice the line is the device's, as before, and nothing downloaded.
+    expect(t.engine.mode).toBe("basic");
+    expect(kokoro.sent).toEqual([]);
+    t.engine.setEngine("on-device-ai");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kokoro.sent[0]).toEqual({ type: "load" });
+    expect(t.engine.mode).toBe("natural");
+    void t.engine.speak("Hello there");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(t.audio.play).toHaveBeenCalledTimes(1);
+    expect(t.spoken).toEqual([]);
+    expect(kokoro.sent.filter((m) => m.type === "generate")).toHaveLength(1);
+  });
+
+  it("with the device voice chosen, nothing is downloaded and the device voice speaks", async () => {
+    const kokoro = new WorkingKokoro();
+    const t = setUp(kokoro);
+    t.engine.setEngine("device");
+    t.engine.load();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.engine.mode).toBe("basic");
+    void t.engine.speak("Hello there");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(t.spoken).toEqual(["Hello there"]);
+    expect(t.warm).not.toHaveBeenCalled();
+    expect(t.speak).not.toHaveBeenCalled();
+    expect(kokoro.sent).toEqual([]);
+  });
+
+  it("the voice server keeps its rule: a refusal never downloads Kokoro", async () => {
+    const kokoro = new WorkingKokoro();
+    const t = setUp(kokoro);
+    t.engine.load();
+    await vi.advanceTimersByTimeAsync(0);
+    void t.engine.speak("Hello there");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(t.spoken).toEqual(["Hello there"]);
+    expect(kokoro.sent).toEqual([]);
+  });
+
+  it("goes back to the voice server when it is picked again", async () => {
+    const kokoro = new WorkingKokoro();
+    const t = setUp(kokoro);
+    t.engine.load();
+    await vi.advanceTimersByTimeAsync(0);
+    t.engine.setEngine("device");
+    expect(t.engine.mode).toBe("basic");
+    t.engine.setEngine("server");
+    await vi.advanceTimersByTimeAsync(0);
+    // The server voice is asked again, and it is still not set up: the device voice speaks, as before.
+    expect(t.warm).toHaveBeenCalledTimes(2);
+    expect(t.engine.mode).toBe("basic");
+  });
+});

@@ -52,6 +52,8 @@ interface Props {
   gaps: number[];
   voiceLabel?: string;
   voiceBasic?: boolean;
+  /** Where the voice is made; missing means OnBeat's voice service. */
+  voiceEngine?: "server" | "device" | "on-device-ai";
   onVoice?: () => void;
   onTheme: (theme: ThemeChoice) => void;
   onDigitKeys: (on: boolean) => void;
@@ -81,6 +83,7 @@ export function SettingsPanel({
   gaps,
   voiceLabel,
   voiceBasic,
+  voiceEngine = "server",
   onVoice,
   onTheme,
   onDigitKeys,
@@ -156,8 +159,9 @@ export function SettingsPanel({
             </p>
           )}
           <p className="text-label text-muted">
-            Lines you say are sent through OnBeat to our voice service to be
-            spoken. They aren&apos;t stored.
+            {voiceEngine === "server"
+              ? "Lines you say are sent through OnBeat to our voice service to be spoken. They aren't stored."
+              : "Lines you say are spoken on this device. They aren't sent to our voice service."}
           </p>
         </div>
       )}

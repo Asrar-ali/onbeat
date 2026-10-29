@@ -881,3 +881,51 @@ describe("VoiceEngine audioStart", () => {
     expect(started).toEqual([]);
   });
 });
+
+describe("VoiceEngine engine choice", () => {
+  it("tells the worker which engine, before it loads, and does not use it for the device voice", async () => {
+    const w = new FakeWorker();
+    const { audio } = fakeAudio();
+    const { basic, spoken } = fakeBasic();
+    const v = new VoiceEngine(deps(w, audio, basic));
+    v.setEngine("device");
+    v.load();
+    expect(w.sent).toEqual([{ type: "engine", engine: "device" }, { type: "load" }]);
+    expect(v.mode).toBe("basic");
+    // A late "ready" from the worker doesn't turn the natural voice back on.
+    w.emit({ type: "ready" });
+    expect(v.mode).toBe("basic");
+    await v.speak("Hello");
+    expect(spoken).toEqual(["Hello"]);
+    expect(w.lastGenerate()).toBeUndefined();
+  });
+
+  it("the default engine sends nothing extra", () => {
+    const w = new FakeWorker();
+    const { audio } = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine(deps(w, audio, basic));
+    v.load();
+    v.setEngine("server");
+    expect(w.sent).toEqual([{ type: "load" }]);
+  });
+
+  it("switching engine waits for the new one and drops the old one's clips", async () => {
+    const w = new FakeWorker();
+    const { audio } = fakeAudio();
+    const { basic, spoken } = fakeBasic();
+    const v = new VoiceEngine(deps(w, audio, basic));
+    v.load();
+    w.emit({ type: "ready" });
+    expect(v.mode).toBe("natural");
+    v.setEngine("on-device-ai");
+    expect(w.sent.at(-1)).toEqual({ type: "engine", engine: "on-device-ai" });
+    expect(v.mode).toBe("loading");
+    await v.speak("While it downloads");
+    expect(spoken).toEqual(["While it downloads"]);
+    w.emit({ type: "ready" });
+    expect(v.mode).toBe("natural");
+    v.setEngine("device");
+    expect(v.mode).toBe("basic");
+  });
+});

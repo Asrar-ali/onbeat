@@ -832,3 +832,74 @@ describe("splitLine", () => {
     expect(parts.join(" ")).toBe(LONG);
   });
 });
+
+describe("VoiceRouter and the person's choice of engine", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const loads = (t: ReturnType<typeof setUp>) => t.kokoro.sent.filter((m) => m.type === "load");
+
+  it("downloads Kokoro as soon as the on-device AI voice is picked, even on a data saver, and never wakes the voice server", async () => {
+    const t = setUp({ canDownload: () => false });
+    t.router.postMessage({ type: "engine", engine: "on-device-ai" });
+    t.router.postMessage({ type: "load" });
+    expect(loads(t)).toHaveLength(1);
+    expect(t.warm).not.toHaveBeenCalled();
+    t.kokoro.emit({ type: "progress", value: 30 });
+    expect(t.got).toContainEqual({ type: "progress", value: 30 });
+    t.kokoro.up(true);
+    expect(types(t.got)).toContain("ready");
+    t.gen(1, "Hello", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    expect(t.speak).not.toHaveBeenCalled();
+    expect(t.kokoro.gens()[0]).toMatchObject({ id: 1, voice: "bm_george", text: "Hello" });
+    // Its own voice, not a backup for the voice server.
+    expect(t.got.at(-1)).not.toHaveProperty("backup");
+    expect(loads(t)).toHaveLength(1);
+  });
+
+  it("answers a line at once while the on-device AI voice is still downloading", () => {
+    const t = setUp();
+    t.router.postMessage({ type: "engine", engine: "on-device-ai" });
+    t.gen(1, "Hello", true);
+    expect(t.got.at(-1)).toMatchObject({ type: "error", id: 1 });
+    expect(t.kokoro.gens()).toEqual([]);
+  });
+
+  it("tells the engine when the on-device AI voice can't be had", () => {
+    const t = setUp();
+    t.router.postMessage({ type: "engine", engine: "on-device-ai" });
+    t.kokoro.emit({ type: "error", message: "download failed" });
+    expect(t.got.at(-1)).toEqual({ type: "error", message: "No natural voice is available" });
+  });
+
+  it("the device voice downloads nothing and wakes nothing", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "engine", engine: "device" });
+    t.router.postMessage({ type: "load" });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(t.warm).not.toHaveBeenCalled();
+    expect(t.kokoro.sent).toEqual([]);
+  });
+
+  it("goes back to the voice server when it is picked again, which wakes it", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "engine", engine: "device" });
+    t.router.postMessage({ type: "load" });
+    t.router.postMessage({ type: "engine", engine: "server" });
+    expect(t.warm).toHaveBeenCalledTimes(1);
+    t.wake(true);
+    await vi.waitFor(() => expect(types(t.got)).toContain("ready"));
+    t.gen(1, "Hello", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    expect(t.speak).toHaveBeenCalled();
+  });
+
+  it("keeps the old rule for the voice server: no download without a real outage", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(401); }) });
+    await awake(t);
+    t.gen(1, "Hello", true);
+    await vi.waitFor(() => expect(answered(t.got)).toEqual([1]));
+    expect(loads(t)).toHaveLength(0);
+  });
+});
