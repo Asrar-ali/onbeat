@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* A short window that is not a phone held upright (where the on-screen keyboard shrinks the page and the thread already makes way): the thread keeps room, the reply tray scrolls inside itself. */
+@custom-variant short (@media (height < 700px) and (width >= 40rem));
+
 :root,
 [data-theme="light"] {
   --ground: #eef1f4;

@@ -296,7 +296,7 @@ describe("ProfileMenu", () => {
     const toggle = screen.getByRole("button", { name: "Maya" });
     await userEvent.click(toggle);
     await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
-    expect(screen.getByText("Clear this conversation? It isn't saved anywhere.")).toBeInTheDocument();
+    expect(screen.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onNewConversation).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "New conversation" })).toHaveFocus();

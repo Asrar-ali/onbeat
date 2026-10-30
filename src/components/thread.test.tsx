@@ -165,7 +165,7 @@ describe("Thread", () => {
     const onNew = vi.fn();
     render(<Thread turns={turns} partnerName="Sam" onNewConversation={onNew} />);
     await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
-    expect(screen.getByText("Clear this conversation? It isn't saved anywhere.")).toBeInTheDocument();
+    expect(screen.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(onNew).toHaveBeenCalled();

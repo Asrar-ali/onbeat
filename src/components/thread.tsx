@@ -116,7 +116,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       aria-labelledby="conversation-heading"
       // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
-      className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-1.5"
+      className="-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5"
     >
       {/* On phones only the heading is kept, for screen readers: New conversation is in the menu there. */}
       <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only">
@@ -131,7 +131,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       </div>
       {confirming && hasLines && (
         <div className="flex flex-col gap-3">
-          <p className="text-body font-bold break-words">Clear this conversation? It isn&apos;t saved anywhere.</p>
+          <p className="text-body font-bold break-words">Clear this conversation? It&apos;s only kept in this tab for 15 minutes, in case the page reloads.</p>
           <div className="flex flex-wrap gap-3">
             <button
               type="button"

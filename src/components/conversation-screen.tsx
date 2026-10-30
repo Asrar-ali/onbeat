@@ -9,6 +9,8 @@ import { useAbilityState } from "@/harness/ability/use-ability-state";
 import { ASSISTANT_ENABLED } from "@/lib/assist/enabled";
 import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
+import { clearSession } from "@/lib/conversation/restore";
+import { useSessionRestore } from "@/lib/conversation/use-session-restore";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
@@ -118,6 +120,8 @@ function Screen() {
   const [view, setView] = useState<View>("loading");
   const [demo, setDemo] = useState<Persona | null>(null);
   const [memory, setMemory] = useState<MemoryStore | null>(null);
+  /** Whose notes `memory` holds (a profile id, or demo:<id>); set in the same update as `memory`, so a saved conversation is never filed under another profile. */
+  const [memoryOwner, setMemoryOwner] = useState<string | null>(null);
   const [notesVersion, setNotesVersion] = useState(0);
   const [voiceProgress, setVoiceProgress] = useState(0);
   /** On while a line waits for its clip in the chosen voice. */
@@ -156,6 +160,7 @@ function Screen() {
       if (cancelled) return;
       setRegistry(reg);
       setMemory(store);
+      setMemoryOwner(store && active ? active.id : null);
       setView(store ? "conversation" : "setup");
     })();
     return () => {
@@ -483,6 +488,16 @@ function Screen() {
     }
   }, [state.turns, learning.session, lineContext]);
 
+  // A reload brings the conversation back for a few minutes. Lines put back were learned from before.
+  const { discard: discardSession } = useSessionRestore({
+    profileId: memory ? memoryOwner : null,
+    state,
+    dispatch,
+    offTheRecord: settings.offTheRecord,
+    hasNote: (id) => !!memory?.getNote(id),
+    onRestored: (turns) => turns.forEach((t) => learnedTurns.current.set(t.id, t.text)),
+  });
+
   useReplyShortcuts({
     enabled: !conversationHidden && !settingsOpen,
     digitKeys: settings.digitKeys,
@@ -542,6 +557,7 @@ function Screen() {
     client?.cancel();
     if (state.speaking) stop();
     dispatch({ type: "reset" });
+    clearSession();
     gapTimer.reset();
     shown.reset();
     learning.session?.conversationEnded();
@@ -551,7 +567,7 @@ function Screen() {
   };
 
   /** Shows a profile's or demo's notes with a fresh conversation. */
-  const showMemory = (store: MemoryStore, context: { placeId?: string; partnerId?: string } = {}) => {
+  const showMemory = (store: MemoryStore, owner: string, context: { placeId?: string; partnerId?: string } = {}) => {
     // Cancel any request in flight for the old profile first, so its late
     // result never lands on the new profile's screen.
     client?.cancel();
@@ -561,6 +577,7 @@ function Screen() {
     shown.reset();
     dispatch({ type: "setContext", placeId: context.placeId, partnerId: context.partnerId });
     setMemory(store);
+    setMemoryOwner(owner);
     setNotesVersion((v) => v + 1);
     setView("conversation");
     resetFocusToTop();
@@ -569,9 +586,11 @@ function Screen() {
   const finishSetup = async (name: string, made: Note[], voiceChoice: VoiceChoice, ability?: AbilityProfile) => {
     if (!registry) return;
     let store: MemoryStore;
+    let profileId: string;
     try {
       const profile = await registry.create(name, voiceChoice);
       if (ability) await saveAbility(profile.id, ability, registry.keyValue);
+      profileId = profile.id;
       store = await openProfileMemory(registry, profile.id);
       await store.replaceAll(made, []);
     } catch {
@@ -582,7 +601,7 @@ function Screen() {
     void navigator.storage?.persist?.().catch(() => {});
     setDemo(null);
     bumpProfiles();
-    showMemory(store);
+    showMemory(store, profileId);
     dispatch({ type: "notice", text: "You can add or change notes any time from your profile menu." });
   };
 
@@ -595,14 +614,14 @@ function Screen() {
     setCurrentVoice(profileVoice(registry.active()));
     setDemo(null);
     bumpProfiles();
-    showMemory(store);
+    showMemory(store, id);
   };
 
   const startDemo = async (persona: Persona) => {
     const store = await openDemoMemory(persona);
     setCurrentVoice(persona.voice);
     setDemo(persona);
-    showMemory(store, { placeId: persona.defaultPlaceId, partnerId: persona.defaultPartnerId });
+    showMemory(store, `demo:${persona.id}`, { placeId: persona.defaultPlaceId, partnerId: persona.defaultPartnerId });
   };
 
   const saveNote = async (note: Note) => {
@@ -690,9 +709,11 @@ function Screen() {
     }
     let store: MemoryStore;
     let name: string;
+    let profileId: string;
     try {
       const profile = await registry.create(registry.uniqueName(parsed.name), parsed.voice);
       name = profile.name;
+      profileId = profile.id;
       await registry.persistFor(profile.id).save({ version: 1, notes: parsed.notes, phrases: parsed.phrases });
       if (parsed.suggestions.length) await (await PendingStore.open(registry.keyValue, profile.id)).replaceAll(parsed.suggestions);
       store = await openProfileMemory(registry, profile.id);
@@ -702,7 +723,7 @@ function Screen() {
     }
     setDemo(null);
     bumpProfiles();
-    showMemory(store);
+    showMemory(store, profileId);
     dispatch({ type: "notice", text: `Imported ${name}.` });
   };
 
@@ -710,6 +731,7 @@ function Screen() {
     const active = registry?.active();
     if (!registry || !active) return;
     await registry.remove(active.id);
+    discardSession();
     bumpProfiles();
     const next = registry.active();
     announce(`Deleted ${active.name}`);
@@ -718,6 +740,7 @@ function Screen() {
     if (state.speaking) stop();
     dispatch({ type: "reset" });
     setMemory(null);
+    setMemoryOwner(null);
     setView("setup");
   };
 

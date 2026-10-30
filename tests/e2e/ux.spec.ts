@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { installFakeHearing, listen, prepare, settle, startWithMaya, theySaid } from "./helpers";
+import { expectThreadAboveTray, installFakeHearing, listen, prepare, settle, startWithMaya, theySaid } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const THEMES = [undefined, "dark", "contrast"] as const;
@@ -226,3 +226,49 @@ for (const theme of THEMES) {
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   });
 }
+
+test("on a short screen the thread stays readable and the reply panel scrolls on its own", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 550 });
+  await prepare(page);
+  await startWithMaya(page);
+  const lines = ["What size would you like?", "Anything to eat with it?", "That will be six dollars."];
+  const composer = page.getByLabel("Type a reply");
+  for (const [i, line] of lines.entries()) {
+    await theySaid(page, line);
+    await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
+    await composer.fill(`Reply number ${i + 1}`);
+    await composer.press("Enter");
+    await expect(page.getByRole("list", { name: "Conversation lines" }).getByRole("listitem").last()).toContainText(`Reply number ${i + 1}`);
+  }
+  const thread = page.getByRole("list", { name: "Conversation lines" });
+  await expect(thread.getByRole("listitem").filter({ hasText: lines[2] })).toBeInViewport({ ratio: 1 });
+  await expectThreadAboveTray(page);
+  // The thread keeps at least 30% of the screen; the panel under it scrolls inside itself.
+  const section = await page.locator("section[aria-labelledby='conversation-heading']").boundingBox();
+  expect(section!.height).toBeGreaterThanOrEqual(550 * 0.3 - 1);
+  const tray = page.locator(".tray");
+  expect(await tray.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
+  expect(await tray.evaluate((el) => el.scrollHeight > el.clientHeight), "the panel scrolls inside itself").toBe(true);
+  expect((await tray.boundingBox())!.height).toBeLessThanOrEqual(550 * 0.6 + 1);
+});
+
+test("a reload brings the conversation, place and person back, and New conversation clears them", async ({ page }) => {
+  await prepare(page);
+  await startWithMaya(page);
+  await page.getByLabel("Place").selectOption("m-home");
+  await theySaid(page, "Is that for here?");
+  // The save waits a moment; a reload right after still keeps the line.
+  await page.reload();
+  await page.getByRole("button", { name: "Try a demo first" }).click();
+  await page.getByRole("button", { name: /^Maya/ }).click();
+  await expect(page.getByRole("list", { name: "Conversation lines" })).toContainText("Is that for here?");
+  await expect(page.getByLabel("Place")).toHaveValue("m-home");
+
+  await page.getByRole("button", { name: "New conversation" }).click();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Try a demo first" }).click();
+  await page.getByRole("button", { name: /^Maya/ }).click();
+  await expect(page.getByText("Ready when you are")).toBeVisible();
+  await expect(page.getByText("Is that for here?")).toHaveCount(0);
+});
