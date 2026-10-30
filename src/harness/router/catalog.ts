@@ -7,14 +7,34 @@ const TEXT_TASKS: RouterTask[] = ["reply.fast", "reply.careful", "keywords.expan
 const CAREFUL: RouterTask[] = ["agent.plan", "agent.check", "vision.read", "reply.careful", "summarize"];
 const QUICK: RouterTask[] = ["reply.fast", "keywords.expand", "notes.extract"];
 
-/** True for a URL that points at this machine itself. */
-function isThisMachine(url: string): boolean {
+/**
+ * Where the words go when they are sent to `url`: `device` for this machine (loopback), `local-network`
+ * for the person's own network (private and link-local addresses, *.local, *.lan, or a single-label
+ * name such as "nas"), and `cloud` for everything else, so private mode never trusts a tunnel or a
+ * public host. An address that can't be read is `cloud`.
+ */
+export function localPrivacy(url: string): Privacy {
+  let host: string;
   try {
-    const host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".localhost");
+    host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   } catch {
-    return false;
+    return "cloud";
   }
+  if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return "device";
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number);
+    if ([a, b, c, d].some((n) => n > 255)) return "cloud";
+    if (a === 127) return "device";
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) return "local-network";
+    return "cloud";
+  }
+  if (host.includes(":")) {
+    // IPv6: link-local fe80::/10 and unique local fc00::/7.
+    return /^fe[89ab][0-9a-f]:/.test(host) || /^f[cd][0-9a-f]{2}:/.test(host) ? "local-network" : "cloud";
+  }
+  if (host.endsWith(".local") || host.endsWith(".lan") || !host.includes(".")) return "local-network";
+  return "cloud";
 }
 
 function cloud(
@@ -34,7 +54,7 @@ export function catalog(env: Env = process.env): ModelEntry[] {
   const configs = providerConfigs(env);
 
   if (configs.local.apiKey) {
-    const privacy: Privacy = isThisMachine(env.LOCAL_LLM_URL!.trim()) ? "device" : "local-network";
+    const privacy = localPrivacy(env.LOCAL_LLM_URL!.trim());
     entries.push({
       id: `local:${configs.local.model}`,
       provider: "local",

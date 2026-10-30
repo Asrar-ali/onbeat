@@ -196,6 +196,37 @@ export async function localModelLoaded(cfg: ProviderConfig, fetchImpl: typeof fe
   }
 }
 
+/** How long a "loaded" or "not loaded" answer from the local server is trusted before it is asked again. */
+export const LOADED_CACHE_MS = 30_000;
+
+const loadedCache = new Map<string, { loaded: boolean | null; at: number }>();
+
+/** Forgets what the local server said about its model. For tests. */
+export function resetLocalLoadedCache(): void {
+  loadedCache.clear();
+}
+
+/**
+ * `localModelLoaded`, remembered for 30 s per process so the common case (the model is warm) adds no
+ * round trip to a reply. A successful local reply says the model is loaded; a failed or timed-out one
+ * forgets the answer, so the next request asks again.
+ */
+async function localLoaded(cfg: ProviderConfig, fetchImpl: typeof fetch): Promise<boolean | null> {
+  const key = `${cfg.psUrl}|${cfg.model}`;
+  const hit = loadedCache.get(key);
+  if (hit && Date.now() - hit.at < LOADED_CACHE_MS) return hit.loaded;
+  const loaded = await localModelLoaded(cfg, fetchImpl);
+  loadedCache.set(key, { loaded, at: Date.now() });
+  return loaded;
+}
+
+function rememberLocal(cfg: ProviderConfig, loaded: boolean | null): void {
+  const key = `${cfg.psUrl}|${cfg.model}`;
+  if (loaded === null) loadedCache.delete(key);
+  // A reply from a model already known to be loaded changes nothing, so the 30 s still run from the last check.
+  else if (loadedCache.get(key)?.loaded !== loaded) loadedCache.set(key, { loaded, at: Date.now() });
+}
+
 async function firstContent(stream: AsyncGenerator<string>, deadline: number): Promise<string | null> {
   while (true) {
     const remaining = deadline - Date.now();
@@ -272,9 +303,9 @@ export async function streamCompletion(
     const asked = opts.firstTokenTimeoutMs ?? 1500;
     let timeoutMs = cfg.firstTokenMs ?? (id === "local" ? Math.max(asked, LOCAL_FIRST_TOKEN_MS) : asked);
     // A model the server has unloaded takes much longer to answer once; waiting for it is better than
-    // giving up and showing "paused". An explicit LOCAL_LLM_FIRST_TOKEN_MS pins the budget, so no check is made.
-    if (id === "local" && cfg.firstTokenMs === undefined && cfg.coldFirstTokenMs && (await localModelLoaded(cfg, fetchImpl)) === false) {
-      timeoutMs = cfg.coldFirstTokenMs;
+    // giving up and showing "paused". The longer of the two budgets applies while it is not loaded.
+    if (id === "local" && cfg.coldFirstTokenMs && (await localLoaded(cfg, fetchImpl)) === false) {
+      timeoutMs = Math.max(timeoutMs, cfg.coldFirstTokenMs);
     }
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -299,6 +330,7 @@ export async function streamCompletion(
         if (res.status === 429) opts.cooldown?.block(id, retryAfterMs(res.headers.get("retry-after")));
         else if (await modelIsGone(res)) opts.deadModels?.block(id, DEAD_MODEL_MS);
         opts.signal?.removeEventListener("abort", onAbort);
+        if (id === "local") rememberLocal(cfg, null);
         failures.push(`${id}: HTTP ${res.status}`);
         controller.abort();
         continue;
@@ -308,13 +340,18 @@ export async function streamCompletion(
       if (first === null) {
         opts.signal?.removeEventListener("abort", onAbort);
         failures.push(`${id}: no first token in ${timeoutMs} ms`);
-        if (id === "local") opts.cooldown?.block(id, LOCAL_DOWN_MS);
+        if (id === "local") {
+          opts.cooldown?.block(id, LOCAL_DOWN_MS);
+          rememberLocal(cfg, null);
+        }
         // Abort first so the pending read fails; never await return() on a stalled stream.
         controller.abort();
         stream.return(undefined).catch(() => {});
         continue;
       }
       clearTimeout(timer);
+      // It answered, so it is in memory now.
+      if (id === "local") rememberLocal(cfg, true);
       return { provider: id, deltas: contentOnly(first, stream, opts.idleTimeoutMs ?? 4000, () => controller.abort()) };
     } catch (err) {
       opts.signal?.removeEventListener("abort", onAbort);
@@ -325,7 +362,10 @@ export async function streamCompletion(
       if (opts.signal?.aborted) throw new AllProvidersFailedError("client aborted");
       failures.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);
       // The local server timed out or refused the connection: leave it alone for a while.
-      if (id === "local") opts.cooldown?.block(id, LOCAL_DOWN_MS);
+      if (id === "local") {
+        opts.cooldown?.block(id, LOCAL_DOWN_MS);
+        rememberLocal(cfg, null);
+      }
     } finally {
       clearTimeout(timer);
     }

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { MockLanguageModelV4 } from "ai/test";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AllProvidersFailedError, createCooldown, providerConfigs } from "@/lib/server/providers";
 import { catalog, compatibleOrder, completeText, logRoute, rankedFor, routeHints } from "./index";
@@ -157,5 +158,24 @@ describe("logRoute", () => {
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     logRoute("reply.fast", entry, 1, "ok");
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe("the light half", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const imports = (source: string) => [...source.matchAll(/(?:from|import)\s+["']([^"']+)["']/g)].map((m) => m[1]);
+
+  it("does not import the AI SDK, the models or completeText, directly or through its own files", () => {
+    for (const file of ["light.ts", "catalog.ts", "rank.ts", "compat.ts", "types.ts"]) {
+      for (const spec of imports(read(file))) {
+        expect(spec, `${file} imports ${spec}`).not.toMatch(/^ai$|^@ai-sdk\/|\.\/models$|\.\/complete$|\.\/index$|^@\/harness\/router$/);
+      }
+    }
+  });
+
+  it("is what /api/suggest imports", () => {
+    const specs = imports(read("../../app/api/suggest/route.ts"));
+    expect(specs).toContain("@/harness/router/light");
+    expect(specs).not.toContain("@/harness/router");
   });
 });

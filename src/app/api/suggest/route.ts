@@ -1,7 +1,7 @@
 import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder, streamCompletion } from "@/lib/server/providers";
 import { checkReply, claimCheckEndpoint } from "@/lib/server/claim-check";
 import { filterReplies } from "@/lib/server/claim-filter";
-import { compatibleOrder, logRoute, rankedFor, routeHints } from "@/harness/router";
+import { compatibleOrder, logRoute, rankedFor, routeHints } from "@/harness/router/light";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { buildMessages } from "@/lib/suggest/prompt";

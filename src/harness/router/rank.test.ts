@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { createCooldown } from "@/lib/server/providers";
-import { catalog } from "./catalog";
+import { catalog, localPrivacy } from "./catalog";
 import { rank } from "./rank";
 import type { ModelEntry } from "./types";
 
@@ -38,8 +38,11 @@ describe("catalog", () => {
     expect(entries[0]).toMatchObject({ id: "local:qwen2.5:7b", provider: "local", model: "qwen2.5:7b", privacy: "device", cost: 0, tools: true, vision: false });
   });
 
-  it("calls a local server on another machine local-network", () => {
-    expect(catalog(env({ LOCAL_LLM_URL: "http://192.168.1.20:11434/v1" }))[0].privacy).toBe("local-network");
+  it("calls a local server on another machine local-network, and only on the person's own network", () => {
+    const privacy = (url: string) => catalog(env({ LOCAL_LLM_URL: url }))[0].privacy;
+    expect(privacy("http://192.168.1.20:11434/v1")).toBe("local-network");
+    expect(privacy("https://llm.example.com/v1")).toBe("cloud");
+    expect(privacy("https://abc-123.trycloudflare.com/v1")).toBe("cloud");
   });
 
   it("adds a local vision entry only when LOCAL_LLM_VISION_MODEL is set", () => {
@@ -146,5 +149,52 @@ describe("rank", () => {
     const before = all.map((e) => e.id);
     rank("reply.fast", {}, all, cooldown());
     expect(all.map((e) => e.id)).toEqual(before);
+  });
+});
+
+describe("localPrivacy", () => {
+  it("keeps loopback on the device", () => {
+    for (const url of ["http://localhost:11434/v1", "http://127.0.0.1:11434/v1", "http://127.1.2.3/v1", "http://[::1]:11434/v1", "http://ollama.localhost/v1"]) {
+      expect(localPrivacy(url), url).toBe("device");
+    }
+  });
+
+  it("calls private, link-local, .local, .lan and single-label hosts local-network", () => {
+    for (const url of [
+      "http://10.0.0.5/v1",
+      "http://172.16.0.1/v1",
+      "http://172.31.255.254/v1",
+      "http://192.168.0.10:11434/v1",
+      "http://169.254.10.20/v1",
+      "http://[fe80::1]/v1",
+      "http://[fd12:3456::1]/v1",
+      "http://mac-mini.local:11434/v1",
+      "http://nas.lan/v1",
+      "http://nas:11434/v1",
+    ]) {
+      expect(localPrivacy(url), url).toBe("local-network");
+    }
+  });
+
+  it("calls everything else cloud: public hosts and addresses, tunnels, and what can't be read", () => {
+    for (const url of [
+      "https://example.com/v1",
+      "https://my-tunnel.ngrok.app/v1",
+      "http://8.8.8.8/v1",
+      "http://172.15.0.1/v1",
+      "http://172.32.0.1/v1",
+      "http://192.169.0.1/v1",
+      "http://100.100.1.1/v1",
+      "http://[2001:db8::1]/v1",
+      "http://notlocal.localhost.example.com/v1",
+      "not a url",
+    ]) {
+      expect(localPrivacy(url), url).toBe("cloud");
+    }
+  });
+
+  it("keeps a tunnelled local server out of private mode", () => {
+    const all = catalog(env({ LOCAL_LLM_URL: "https://my-tunnel.ngrok.app/v1", GROQ_API_KEY: "g" }));
+    expect(rank("reply.fast", { privateMode: true }, all, createCooldown())).toEqual([]);
   });
 });

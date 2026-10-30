@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetLocalLoadedCache } from "@/lib/server/providers";
 import { POST } from "./route";
 
 const body = {
@@ -50,6 +51,8 @@ function erroringSseResponse(text: string): Response {
 }
 
 beforeEach(() => {
+  // What the local server said about its model is remembered per process; each test starts without it.
+  resetLocalLoadedCache();
   vi.stubEnv("GROQ_API_KEY", "test-groq");
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-cloudflare");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "acc");
