@@ -1,0 +1,28 @@
+/**
+ * How much a tool can change. `read` looks, `draft` writes text the person sees, `local` changes the
+ * person's own data (reversible), `external` reaches someone else (it only ever hands off to the
+ * person's own apps). Nothing irreversible exists in this round.
+ */
+export type RiskTier = "read" | "draft" | "local" | "external";
+
+/** What the person lets OnBeat do without asking, per tier. `external` always asks and has no entry. */
+export type StandingPolicy = Record<Exclude<RiskTier, "external">, "auto" | "ask">;
+
+export const DEFAULT_POLICY: StandingPolicy = { read: "auto", draft: "auto", local: "ask" };
+
+/** An action waiting for the person's yes. `summary` is plain language, shown on the approval card. */
+export interface ProposedAction {
+  id: string;
+  tool: string;
+  args: unknown;
+  tier: RiskTier;
+  summary: string;
+  /** Everything that will go out (recipient, title, the whole text). The approval card must show it. */
+  preview: string;
+}
+
+/** The person's yes, sent back with the next turn. `token` is the one the server gave with the action. */
+export interface ApprovalGrant {
+  actionId: string;
+  token: string;
+}

@@ -1,0 +1,175 @@
+import type { z } from "zod";
+import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
+import { checkSpoken, HEALTH_PACKS, HEALTH_REJECTED, type SpokenSources } from "@/harness/policy/hooks";
+import { loadSkill } from "@/harness/skills";
+import { registerTool } from "./registry";
+import {
+  HandoffShareArgs,
+  MessageDraftArgs,
+  NotesProposeArgs,
+  NotesSearchArgs,
+  PhraseSaveArgs,
+  ScriptPrepareArgs,
+  SkillLoadArgs,
+} from "./schemas";
+
+/** A tool failing in a way the model and the person may be told about. Other errors are reported plainly. */
+export class ToolError extends Error {}
+
+const short = (text: string, max = 80) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+
+const sources = (ctx: ToolContext): SpokenSources => ({ notes: ctx.notes, userTexts: ctx.userTexts, partnerSaid: ctx.partnerSaid });
+
+/** The reply guard, and in a health pack the agent.check pass, for text the person will say or send. */
+async function checkDraft(text: string, ctx: ToolContext, maxWords?: number, label = "The draft"): Promise<void> {
+  const checked = checkSpoken(text, sources(ctx), maxWords);
+  if (!checked.ok) throw new ToolError(`${label}: ${checked.reason}`);
+  if (ctx.pack && HEALTH_PACKS.has(ctx.pack) && ctx.checkHealth && (await ctx.checkHealth(text)) === "invented") {
+    throw new ToolError(`${label}: ${HEALTH_REJECTED}`);
+  }
+}
+
+function inBrowser(name: string) {
+  return async (): Promise<never> => {
+    throw new Error(`${name} runs in the browser`);
+  };
+}
+
+const notesSearch: ToolDef<z.infer<typeof NotesSearchArgs>, never> = {
+  name: "notes.search",
+  description: "Search the person's own notes (people, places, health, routines). Use it before asking something the notes may already say.",
+  tier: "read",
+  where: "client",
+  args: NotesSearchArgs,
+  run: inBrowser("notes.search"),
+};
+
+const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
+  name: "notes.propose",
+  description: "Suggest a new note for the person to keep, in their own words. It is saved only if they agree.",
+  tier: "local",
+  where: "client",
+  args: NotesProposeArgs,
+  run: inBrowser("notes.propose"),
+  summary: (a) => `Add a note: "${short(a.text)}"`,
+  preview: (a) => a.text,
+};
+
+const phraseSave: ToolDef<z.infer<typeof PhraseSaveArgs>, never> = {
+  name: "phrase.save",
+  description: "Save a line to the person's quick phrases so it is one tap away next time.",
+  tier: "local",
+  where: "client",
+  args: PhraseSaveArgs,
+  run: inBrowser("phrase.save"),
+  summary: (a) => `Save "${short(a.text)}" to your phrases.`,
+  preview: (a) => a.text,
+};
+
+const skillLoad: ToolDef<z.infer<typeof SkillLoadArgs>, { name: string; text: string }> = {
+  name: "skill.load",
+  description: "Load a step-by-step guide (a skill) by name, from the list of skills.",
+  tier: "read",
+  where: "server",
+  args: SkillLoadArgs,
+  async run({ name }) {
+    const text = loadSkill(name);
+    if (text === null) throw new ToolError(`There is no skill called "${short(name, 40)}".`);
+    return { name, text };
+  },
+};
+
+const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to?: string }> = {
+  name: "message.draft",
+  description: "Draft a message or a written answer for the person to check. It is not sent.",
+  tier: "draft",
+  where: "server",
+  args: MessageDraftArgs,
+  async run(args, ctx) {
+    await checkDraft(args.text, ctx);
+    return args.to ? { text: args.text, to: args.to } : { text: args.text };
+  },
+};
+
+const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, { title: string; lines: string[] }> = {
+  name: "script.prepare",
+  description: "Prepare short lines the person can say one by one, in order (at an appointment, on a call).",
+  tier: "draft",
+  where: "server",
+  args: ScriptPrepareArgs,
+  async run(args, ctx) {
+    for (const [i, line] of args.lines.entries()) await checkDraft(line, ctx, ctx.maxReplyWords, `Line ${i + 1}`);
+    return { title: args.title, lines: args.lines };
+  },
+};
+
+const PHONE = /^\+?[\d\s().-]{2,30}$/;
+const EMAIL = /^[^\s@?&#/:,;]+@[^\s@?&#/:,;]+\.[^\s@?&#/:,;]+$/;
+
+/** The link the person's device opens. Only phone numbers and email addresses are let into it. */
+function handoffHref(a: z.infer<typeof HandoffShareArgs>): string | undefined {
+  const enc = encodeURIComponent;
+  const need = (ok: boolean, what: string) => {
+    if (!ok) throw new ToolError(`That needs ${what}. Ask the person for it.`);
+  };
+  switch (a.kind) {
+    case "sms":
+      need(!!a.to && PHONE.test(a.to), "a phone number");
+      return `sms:${a.to!.replace(/[^\d+]/g, "")}?body=${enc(a.text)}`;
+    case "call":
+      need(!!a.to && PHONE.test(a.to), "a phone number");
+      return `tel:${a.to!.replace(/[^\d+]/g, "")}`;
+    case "email":
+      need(!!a.to && EMAIL.test(a.to), "an email address");
+      return `mailto:${a.to}?subject=${enc(a.title)}&body=${enc(a.text)}`;
+    default:
+      return undefined;
+  }
+}
+
+const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
+  name: "handoff.share",
+  description:
+    "Hand text to the person's own phone to share, text, email, call or print. Nothing is sent: their app opens and they press send. Always waits for their approval.",
+  tier: "external",
+  where: "server",
+  args: HandoffShareArgs,
+  // The words leave the device, so they get the same checks as words the person says (no word limit).
+  async precheck(args, ctx) {
+    // A title is a label in title case, not a sentence, so its capitals aren't read as names;
+    // medications, doses and body parts in it are still checked.
+    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
+    await checkDraft(args.text, ctx, undefined, "The message");
+    handoffHref(args);
+  },
+  preview(a) {
+    const to = { sms: "Text message to", email: "Email to", call: "Call", share: "", print: "" }[a.kind];
+    const lines = [`Title: ${a.title}`, "", a.text];
+    return (to && a.to ? [`${to} ${a.to}`, ...lines] : lines).join("\n");
+  },
+  async run(args) {
+    const href = handoffHref(args);
+    return href ? { kind: args.kind, href, title: args.title, text: args.text } : { kind: args.kind, title: args.title, text: args.text };
+  },
+  summary(a) {
+    switch (a.kind) {
+      case "sms":
+        return `Open a text to ${a.to}: "${short(a.text)}" You press send.`;
+      case "email":
+        return `Open an email to ${a.to} about "${short(a.title, 40)}". You press send.`;
+      case "call":
+        return `Call ${a.to} from your phone.`;
+      case "print":
+        return `Print "${short(a.title, 40)}".`;
+      default:
+        return `Share "${short(a.title, 40)}" from your device. You choose where it goes.`;
+    }
+  },
+};
+
+const CORE = [notesSearch, notesPropose, phraseSave, skillLoad, messageDraft, scriptPrepare, handoffShare];
+
+/** Registers the core tools. Safe to call more than once. */
+export function registerCoreTools(): void {
+  for (const t of CORE) registerTool(t);
+}

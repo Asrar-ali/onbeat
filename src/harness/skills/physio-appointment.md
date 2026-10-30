@@ -1,0 +1,28 @@
+---
+name: physio-appointment
+description: Get ready for a physiotherapy visit - what changed, questions to ask, lines to say.
+---
+# Physio appointment
+
+Goal: the person walks in with their questions ready and can answer the usual questions quickly.
+
+1. Ask when the appointment is and who it is with, unless the notes say.
+2. Search the notes for therapy, exercises, pain, falls, walking, the hand or arm, and goals.
+3. Ask the person what has changed since the last visit (questions for them, not lines to say). Offer choices:
+   - Better / the same / worse
+   - Pain: where, and is it mild, medium or bad?
+   - Any falls?
+   - Exercises: doing them, too hard, too easy?
+4. Ask what they want to get out of this visit. Suggest a few and let them pick:
+   - "Can we work on walking further?"
+   - "Can I have exercises I can do one-handed?"
+   - "When can I try stairs?"
+5. Prepare short lines with script_prepare, in the order they will need them:
+   - A greeting and how they communicate ("I use this device to talk. Please give me time.")
+   - What changed, only in their words
+   - Their questions
+   - "Can you write that down for me?"
+6. Offer to propose a note with what they learn (notes_propose) after the visit.
+7. If they want to send the questions ahead, draft them and offer handoff_share.
+
+Use only what the person told you or what the notes say. If you don't know, ask.
