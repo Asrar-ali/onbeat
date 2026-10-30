@@ -51,6 +51,7 @@ import {
 import { SuggestClient } from "@/lib/suggest/client";
 import { guardReactions } from "@/lib/suggest/guard";
 import type { Note } from "@/lib/types";
+import { warmLanguageModel } from "@/lib/llm-warm";
 import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } from "@/lib/voice/browser";
 import { describeVoice, engineOf, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
@@ -175,6 +176,10 @@ function Screen() {
   const subscribeHearing = useCallback((cb: () => void) => (hearing ? hearing.on("status", cb) : () => {}), [hearing]);
   const hearingStatus = useSyncExternalStore<HearingStatus>(subscribeHearing, () => hearing?.status ?? "off", () => "off");
   const [hearingProgress, setHearingProgress] = useState(0);
+  // The language model is woken together with the voice (which warms itself when the engine loads), so the first reply does not wait for it.
+  useEffect(() => {
+    warmLanguageModel();
+  }, []);
   // The voice server is kept awake while hearing is on (and for a while after typing or a line said).
   useEffect(() => {
     setHearingOn(hearingStatus === "listening");

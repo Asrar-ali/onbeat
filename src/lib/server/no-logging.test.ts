@@ -62,13 +62,13 @@ function sourceFiles(dir: string): string[] {
 /** Everything that handles a request: the routes, the server library, the proxy, and the model-facing code beside the feature libraries. */
 function serverFiles(): string[] {
   const libServers = sourceFiles("src/lib").filter((f) => /[\\/]server\.ts$/.test(f));
-  return [...sourceFiles("src/app/api"), ...sourceFiles("src/lib/server"), ...libServers, "src/proxy.ts"];
+  return [...sourceFiles("src/app/api"), ...sourceFiles("src/lib/server"), ...libServers, ...sourceFiles("src/harness"), "src/proxy.ts"];
 }
 
 describe("server code never logs what people say", () => {
   it("scans the routes and the server library", () => {
     const files = serverFiles().map((f) => relative(".", f).replaceAll("\\", "/"));
-    for (const route of ["suggest", "transcribe", "speak", "learn", "assist", "notes-from-document"]) expect(files).toContain(`src/app/api/${route}/route.ts`);
+    for (const route of ["suggest", "transcribe", "speak", "learn", "assist", "notes-from-document", "warm"]) expect(files).toContain(`src/app/api/${route}/route.ts`);
     expect(files).toEqual(expect.arrayContaining(["src/lib/server/guard.ts", "src/lib/server/providers.ts", "src/proxy.ts"]));
   });
 

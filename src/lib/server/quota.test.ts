@@ -145,6 +145,7 @@ describe("quotaRoute", () => {
     expect(route("/api/speak")).toBe("speak");
     expect(route("/api/speak?warm=1")).toBe("speak-warm");
     expect(route("/api/notes-from-document")).toBe("notes-from-document");
+    expect(route("/api/warm")).toBe("warm");
     expect(route("/api/unknown")).toBeNull();
   });
 });

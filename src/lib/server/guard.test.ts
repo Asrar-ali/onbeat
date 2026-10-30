@@ -44,6 +44,11 @@ describe("guard", () => {
     expect((await denied(guard(req({ cookie: "other=1" })))).status).toBe(401);
   });
 
+  it("refuses a cookieless POST /api/warm", async () => {
+    expect(await denied(guard(req({ path: "/api/warm", cookie: null })))).toEqual({ status: 401, body: { error: "session" }, cache: "no-store" });
+    expect((await guard(req({ path: "/api/warm" }))).ok).toBe(true);
+  });
+
   it("401 for a forged, tampered or expired cookie", async () => {
     const { token } = createSession();
     const [payload, sig] = token.split(".");

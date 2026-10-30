@@ -1,6 +1,7 @@
 import { buildDocumentMessages, parseDocumentNotes } from "@/lib/profiles/document-notes";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MAX_CHARS, documentKind, extractDocumentText } from "@/lib/server/document-text";
-import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder, streamCompletion } from "@/lib/server/providers";
+import { AllProvidersFailedError, createCooldown, providerConfigs } from "@/lib/server/providers";
+import { completeText, rankedFor } from "@/harness/router";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 
@@ -36,8 +37,9 @@ export async function POST(request: Request): Promise<Response> {
 
   const configs = providerConfigs();
   try {
-    const { deltas } = await streamCompletion(buildDocumentMessages(text.slice(0, DOCUMENT_MAX_CHARS)), {
-      order: providerOrder(configs),
+    // The whole answer is read before anything is shown, so any ranked model can be used, not only the streaming ones.
+    const { text: output } = await completeText("notes.extract", buildDocumentMessages(text.slice(0, DOCUMENT_MAX_CHARS)), {
+      entries: rankedFor("notes.extract", process.env, cooldown),
       configs,
       cooldown,
       signal: request.signal,
@@ -47,13 +49,6 @@ export async function POST(request: Request): Promise<Response> {
       firstTokenTimeoutMs: 15_000,
       idleTimeoutMs: 15_000,
     });
-    let output = "";
-    try {
-      for await (const delta of deltas) output += delta;
-    } catch {
-      // The provider stopped partway; a half list of notes would look complete, so start over.
-      return json({ error: "unavailable" }, 503);
-    }
     // Document content is never logged.
     return json({ notes: parseDocumentNotes(output), truncated }, 200);
   } catch (err) {

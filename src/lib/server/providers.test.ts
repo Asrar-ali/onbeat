@@ -1,6 +1,9 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
-import { AllProvidersFailedError, createCooldown, groqExtraBody, providerConfigs, providerOrder, retryAfterMs, streamCompletion } from "./providers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AllProvidersFailedError, createCooldown, groqExtraBody, providerConfigs, providerOrder, resetLocalLoadedCache, retryAfterMs, streamCompletion } from "./providers";
+
+// What the local server said about its model is remembered per process; every test starts without it.
+beforeEach(() => resetLocalLoadedCache());
 
 const configs = providerConfigs({ GROQ_API_KEY: "g", CLOUDFLARE_API_TOKEN: "c", CLOUDFLARE_ACCOUNT_ID: "acc" } as unknown as NodeJS.ProcessEnv);
 const messages = [{ role: "user" as const, content: "hi" }];
@@ -198,6 +201,9 @@ describe("groqExtraBody", () => {
 });
 
 const env = (e: Record<string, string>) => e as unknown as NodeJS.ProcessEnv;
+/** The calls that ask for an answer (the cold-start check on /api/ps is not one). */
+const chatCalls = (fetchImpl: { mock: { calls: unknown[][] } }) =>
+  fetchImpl.mock.calls.filter(([u]) => String(u).endsWith("/chat/completions")) as unknown as [string, RequestInit][];
 const LOCAL = { LOCAL_LLM_URL: "http://127.0.0.1:11434/v1", LOCAL_LLM_MODEL: "qwen2.5:7b" };
 
 describe("the local provider", () => {
@@ -219,7 +225,7 @@ describe("the local provider", () => {
     const fetchImpl = vi.fn(async () => sse(["hi"]));
     const r = await streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl });
     expect(r.provider).toBe("local");
-    expect(String((fetchImpl.mock.calls[0] as unknown[])[0])).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    expect(chatCalls(fetchImpl).map(([u]) => String(u))).toEqual(["http://127.0.0.1:11434/v1/chat/completions"]);
   });
 
   it("works with no Groq or Cloudflare keys at all", async () => {
@@ -250,7 +256,7 @@ describe("the local provider", () => {
         return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
       });
       const ask = () => streamCompletion(messages, { order: providerOrder(cfgs), configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch, cooldown });
-      const localCalls = () => fetchImpl.mock.calls.filter(([u]) => String(u).includes("11434")).length;
+      const localCalls = () => fetchImpl.mock.calls.filter(([u]) => String(u).includes("11434") && !String(u).endsWith("/api/ps")).length;
 
       expect((await ask()).provider, failure).toBe("groq");
       expect(localCalls()).toBe(1);
@@ -277,7 +283,7 @@ describe("the local provider", () => {
     const cfgs = providerConfigs(env(LOCAL));
     const fetchImpl = vi.fn(async () => sse(["x"]));
     await streamCompletion(messages, { order: ["local"], configs: cfgs, fetchImpl });
-    const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    const body = JSON.parse(chatCalls(fetchImpl)[0][1].body as string);
     expect(body).not.toHaveProperty("reasoning_effort");
     expect(body).toMatchObject({ model: "qwen2.5:7b", stream: true, messages });
   });
@@ -294,5 +300,133 @@ describe("the local provider", () => {
     expect((await ask({}, 20)).provider).toBe("local");
     // A bad value falls back to the default.
     expect((await ask({ LOCAL_LLM_FIRST_TOKEN_MS: "soon" }, 20)).provider).toBe("local");
+  });
+});
+
+describe("local cold start", () => {
+  const psJson = (names: string[]) => new Response(JSON.stringify({ models: names.map((n) => ({ name: n, model: n })) }), { status: 200 });
+  const ask = async (e: Record<string, string>, ps: () => Response | Promise<Response>, chatDelayMs = 0) => {
+    const cfgs = providerConfigs(env({ ...LOCAL, ...e }));
+    const fetchImpl = vi.fn(async (url: string) => (url.endsWith("/api/ps") ? ps() : sse(["hi"], chatDelayMs)));
+    const result = streamCompletion(messages, { order: ["local"], configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch });
+    return { result, fetchImpl };
+  };
+
+  it("sends keep_alive in the local request body, from LOCAL_LLM_KEEP_ALIVE (default 30m)", async () => {
+    for (const [e, expected] of [[{}, "30m"], [{ LOCAL_LLM_KEEP_ALIVE: "2h" }, "2h"]] as const) {
+      const { result, fetchImpl } = await ask(e, () => psJson(["qwen2.5:7b"]));
+      await result;
+      expect(JSON.parse(chatCalls(fetchImpl)[0][1].body as string)).toMatchObject({ keep_alive: expected });
+    }
+  });
+
+  it("does not send keep_alive to the cloud providers", async () => {
+    const fetchImpl = vi.fn(async () => sse(["x"]));
+    await streamCompletion(messages, { order: ["groq"], configs, fetchImpl });
+    expect(JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).not.toHaveProperty("keep_alive");
+  });
+
+  it("defaults the cold budget to 30 s and reads LOCAL_LLM_COLD_FIRST_TOKEN_MS", () => {
+    expect(providerConfigs(env(LOCAL)).local.coldFirstTokenMs).toBe(30_000);
+    expect(providerConfigs(env({ ...LOCAL, LOCAL_LLM_COLD_FIRST_TOKEN_MS: "45000" })).local.coldFirstTokenMs).toBe(45_000);
+    expect(providerConfigs(env({ ...LOCAL, LOCAL_LLM_COLD_FIRST_TOKEN_MS: "soon" })).local.coldFirstTokenMs).toBe(30_000);
+  });
+
+  it("asks the server what is loaded at the host root, not under /v1", async () => {
+    const { result, fetchImpl } = await ask({}, () => psJson(["qwen2.5:7b"]));
+    await result;
+    expect(String(fetchImpl.mock.calls[0][0])).toBe("http://127.0.0.1:11434/api/ps");
+  });
+
+  it("gives the longer of the two budgets while the model is not loaded, and the normal one when it is", async () => {
+    // Normal 50 ms, cold 1 s: a first token after 200 ms misses the first and makes the second.
+    const e = { LOCAL_LLM_FIRST_TOKEN_MS: "50", LOCAL_LLM_COLD_FIRST_TOKEN_MS: "1000" };
+    const cold = await ask(e, () => psJson(["llama3:8b"]), 200);
+    expect((await cold.result).provider).toBe("local");
+    resetLocalLoadedCache();
+    const warm = await ask(e, () => psJson(["qwen2.5:7b"]), 200);
+    await expect(warm.result).rejects.toThrow(/local: no first token in 50 ms/);
+    resetLocalLoadedCache();
+    // ":latest" is the same model.
+    const latest = await ask({ ...e, LOCAL_LLM_MODEL: "qwen2.5" }, () => psJson(["qwen2.5:latest"]), 200);
+    await expect(latest.result).rejects.toThrow(/no first token in 50 ms/);
+  });
+
+  it("never gives a cold model less than the normal budget", async () => {
+    // Cold set below LOCAL_LLM_FIRST_TOKEN_MS: the larger wins.
+    const { result } = await ask({ LOCAL_LLM_FIRST_TOKEN_MS: "5000", LOCAL_LLM_COLD_FIRST_TOKEN_MS: "20" }, () => psJson([]), 150);
+    expect((await result).provider).toBe("local");
+  });
+
+  it("gives the long budget to a model that is not loaded, so the first reply after an unload is not dropped", async () => {
+    const { result } = await ask({ LOCAL_LLM_COLD_FIRST_TOKEN_MS: "20000" }, () => psJson([]), 150);
+    expect((await result).provider).toBe("local");
+  });
+
+  it("uses the normal budget when the server cannot say (no /api/ps, junk or a refused connection)", async () => {
+    const e = { LOCAL_LLM_FIRST_TOKEN_MS: "50", LOCAL_LLM_COLD_FIRST_TOKEN_MS: "1000" };
+    const answers: (() => Response | Promise<Response>)[] = [
+      () => new Response("not found", { status: 404 }),
+      () => new Response("<html>", { status: 200 }),
+      () => {
+        throw new TypeError("fetch failed");
+      },
+    ];
+    for (const ps of answers) {
+      resetLocalLoadedCache();
+      const { result } = await ask(e, ps, 200);
+      await expect(result).rejects.toThrow(/no first token in 50 ms/);
+    }
+  });
+
+  describe("remembering what the server said", () => {
+    afterEach(() => vi.useRealTimers());
+    const psCalls = (fetchImpl: { mock: { calls: unknown[][] } }) => fetchImpl.mock.calls.filter(([u]) => String(u).endsWith("/api/ps")).length;
+
+    it("asks once for replies within 30 s, and again after 30 s", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const cfgs = providerConfigs(env(LOCAL));
+      const fetchImpl = vi.fn(async (url: string) => (url.endsWith("/api/ps") ? psJson(["qwen2.5:7b"]) : sse(["hi"])));
+      const reply = () => streamCompletion(messages, { order: ["local"], configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch });
+      await reply();
+      vi.setSystemTime(Date.now() + 29_000);
+      await reply();
+      expect(psCalls(fetchImpl)).toBe(1);
+      vi.setSystemTime(Date.now() + 2_000);
+      await reply();
+      expect(psCalls(fetchImpl)).toBe(2);
+    });
+
+    it("a reply from the model says it is loaded, so the next reply is not given the long budget", async () => {
+      const cfgs = providerConfigs(env({ ...LOCAL, LOCAL_LLM_FIRST_TOKEN_MS: "50", LOCAL_LLM_COLD_FIRST_TOKEN_MS: "1000" }));
+      const fetchImpl = vi.fn(async (url: string) => (url.endsWith("/api/ps") ? psJson([]) : sse(["hi"], 200)));
+      const reply = () => streamCompletion(messages, { order: ["local"], configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch });
+      expect((await reply()).provider).toBe("local");
+      await expect(reply()).rejects.toThrow(/no first token in 50 ms/);
+      expect(psCalls(fetchImpl)).toBe(1);
+    });
+
+    it("forgets the answer when a local request fails or times out, so the next one asks again", async () => {
+      for (const failure of ["refused", "slow", "http"] as const) {
+        resetLocalLoadedCache();
+        const cfgs = providerConfigs(env({ ...LOCAL, LOCAL_LLM_FIRST_TOKEN_MS: "40", LOCAL_LLM_COLD_FIRST_TOKEN_MS: "40" }));
+        const fetchImpl = vi.fn(async (url: string) => {
+          if (url.endsWith("/api/ps")) return psJson(["qwen2.5:7b"]);
+          if (failure === "refused") throw new TypeError("fetch failed");
+          if (failure === "http") return new Response("busy", { status: 503 });
+          return sse(["late"], 300);
+        });
+        const reply = () => streamCompletion(messages, { order: ["local"], configs: cfgs, fetchImpl: fetchImpl as unknown as typeof fetch });
+        await expect(reply()).rejects.toBeInstanceOf(AllProvidersFailedError);
+        await expect(reply()).rejects.toBeInstanceOf(AllProvidersFailedError);
+        expect(psCalls(fetchImpl), failure).toBe(2);
+      }
+    });
+  });
+
+  it("does not ask the cloud providers what is loaded", async () => {
+    const fetchImpl = vi.fn(async () => sse(["x"]));
+    await streamCompletion(messages, { order: ["groq"], configs, fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
