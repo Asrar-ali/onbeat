@@ -1,0 +1,312 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { readEvents } from "@/harness/agent/events";
+import { AGENT_LIMITS, FAILED_MESSAGE, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
+import { DEFAULT_POLICY } from "@/harness/policy/types";
+import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
+import type { MemoryStore } from "@/lib/memory/store";
+import { fetchWithSession } from "@/lib/session-client";
+import { runClientTool, type ClientResult } from "./client-tools";
+
+export type AgentStatus = "idle" | "running" | "waiting_approval" | "offline" | "error";
+
+export interface AgentSessionDeps {
+  fetchImpl: typeof fetch;
+  /** The profile's memory. Pass the store the app already has open, so both see the same notes. */
+  memory: () => Promise<MemoryStore>;
+  ability: () => Promise<AgentTurnRequest["ability"]>;
+  /** Where the conversation is kept between visits. */
+  kv: KeyValue;
+  online: () => boolean;
+  policy?: StandingPolicy;
+  pack?: string;
+  privateMode?: boolean;
+}
+
+export interface AgentSessionApi {
+  events: AgentEvent[];
+  send(text: string, opts?: { untrusted?: boolean }): void;
+  approve(a: ProposedAction, token: string): void;
+  deny(actionId: string): void;
+  stop(): void;
+  status: AgentStatus;
+}
+
+const sessionKey = (profileId: string) => `agent-session:${profileId}`;
+/** Leaves room under the server's 64 KB for headers and JSON escaping. */
+const BODY_BUDGET = AGENT_LIMITS.bodyBytes - 4 * 1024;
+const KEEP_EVENTS = 300;
+
+interface Stored {
+  v: 1;
+  sessionId: string;
+  messages: AgentMessage[];
+  events: AgentEvent[];
+}
+
+/** Error text for an answer the route refused. */
+function refusal(status: number): string {
+  if (status === 503) return "The helper is switched off right now. Talk and your phrases still work.";
+  if (status === 429) return "That was a lot of requests. Try again in a minute.";
+  return FAILED_MESSAGE;
+}
+
+/**
+ * One conversation with the agent for one profile. The server keeps nothing between turns, so this
+ * holds the transcript, sends it each turn, runs the tools the server hands to the browser, and
+ * carries the person's approvals back. Not React-specific; useAgentSession wraps it.
+ */
+export class AgentSession {
+  private messages: AgentMessage[] = [];
+  private events: AgentEvent[] = [];
+  private status: AgentStatus = "idle";
+  private snapshot: { events: AgentEvent[]; status: AgentStatus } = { events: [], status: "idle" };
+  private sessionId: string = crypto.randomUUID();
+  private grants: ApprovalGrant[] = [];
+  private results: ClientResult[] = [];
+  /** Actions shown to the person and not yet answered. */
+  private pending = new Map<string, ProposedAction>();
+  private controller: AbortController | null = null;
+  /** Bumped by stop(): anything still arriving from an older turn is ignored. */
+  private generation = 0;
+  private listeners = new Set<() => void>();
+  private loaded: Promise<void> | null = null;
+
+  constructor(
+    private readonly profileId: string,
+    private readonly deps: AgentSessionDeps,
+  ) {}
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = () => this.snapshot;
+
+  /** Loads the kept conversation. Safe to call more than once. */
+  start(): Promise<void> {
+    this.loaded ??= this.deps.kv
+      .get<Stored>(sessionKey(this.profileId))
+      .then((stored) => {
+        if (stored?.v !== 1) return;
+        this.sessionId = stored.sessionId;
+        this.messages = [...stored.messages, ...this.messages];
+        this.events = [...stored.events, ...this.events];
+        this.emit();
+      })
+      .catch(() => {});
+    return this.loaded;
+  }
+
+  /** Stops listening to a turn in flight without dropping anything kept. */
+  dispose(): void {
+    this.generation++;
+    this.controller?.abort();
+    this.controller = null;
+  }
+
+  send = (text: string, opts: { untrusted?: boolean } = {}): void => {
+    const content = text.trim();
+    if (!content) return;
+    this.messages.push(opts.untrusted ? { role: "user", content, untrusted: true, source: "document" } : { role: "user", content });
+    void this.turn();
+  };
+
+  approve = (a: ProposedAction, token: string): void => {
+    if (!this.pending.delete(a.id)) return;
+    this.grants.push({ actionId: a.id, token });
+    if (!this.pending.size) void this.turn();
+  };
+
+  deny = (actionId: string): void => {
+    if (!this.pending.delete(actionId)) return;
+    if (!this.pending.size) void this.turn();
+  };
+
+  stop = (): void => {
+    this.dispose();
+    this.pending.clear();
+    this.grants = [];
+    this.results = [];
+    this.setStatus("idle");
+    void this.persist();
+  };
+
+  private emit(): void {
+    this.snapshot = { events: this.events, status: this.status };
+    for (const l of this.listeners) l();
+  }
+
+  private setStatus(status: AgentStatus): void {
+    this.status = status;
+    this.emit();
+  }
+
+  private push(e: AgentEvent): void {
+    this.events = [...this.events, e];
+    this.apply(e);
+    this.emit();
+  }
+
+  /** Keeps the transcript the server will be sent next turn. */
+  private apply(e: AgentEvent): void {
+    const last = this.messages.at(-1);
+    if (e.t === "text") {
+      if (last?.role === "assistant") last.content += e.delta;
+      else this.messages.push({ role: "assistant", content: e.delta });
+    } else if (e.t === "tool_call" || e.t === "client_tool") {
+      this.recordCall(e.id, { tool: e.tool, args: e.args });
+    } else if (e.t === "needs_approval") {
+      this.recordCall(e.action.id, { tool: e.action.tool, args: e.action.args });
+    } else if (e.t === "tool_result") {
+      const m = this.messages.find((x) => x.role === "tool" && x.toolCallId === e.id);
+      if (!m) return;
+      const record = JSON.parse(m.content) as ToolRecord;
+      m.content = JSON.stringify(e.ok ? { tool: record.tool, args: record.args, ok: true, result: e.result } : { tool: record.tool, args: record.args, ok: false, error: e.error });
+    }
+  }
+
+  private recordCall(id: string, record: ToolRecord): void {
+    if (this.messages.some((m) => m.role === "tool" && m.toolCallId === id)) return;
+    this.messages.push({ role: "tool", toolCallId: id, content: JSON.stringify(record) });
+  }
+
+  private async request(): Promise<AgentTurnRequest> {
+    const [ability, memory] = await Promise.all([this.deps.ability(), this.deps.memory()]);
+    const lastUser = [...this.messages].reverse().find((m) => m.role === "user" && !m.untrusted)?.content ?? "";
+    const notes = (await memory.searchNotes(lastUser, { now: new Date() }, AGENT_LIMITS.notes)).map((n) => ({ id: n.id, kind: n.kind, text: n.text.slice(0, 2000) }));
+    const body: AgentTurnRequest = {
+      sessionId: this.sessionId,
+      messages: this.messages.slice(-AGENT_LIMITS.messages),
+      approvals: this.grants,
+      clientResults: this.results,
+      ability,
+      notes,
+      policy: this.deps.policy ?? DEFAULT_POLICY,
+      ...(this.deps.pack ? { pack: this.deps.pack } : {}),
+      ...(this.deps.privateMode ? { privateMode: true } : {}),
+    };
+    // The oldest lines go first when the conversation is too big to send.
+    while (body.messages.length > 1 && new TextEncoder().encode(JSON.stringify(body)).length > BODY_BUDGET) body.messages = body.messages.slice(1);
+    return body;
+  }
+
+  private async turn(): Promise<void> {
+    if (!this.deps.online()) return this.setStatus("offline");
+    this.controller?.abort();
+    const controller = new AbortController();
+    this.controller = controller;
+    const generation = this.generation;
+    const current = () => generation === this.generation && !controller.signal.aborted;
+    this.setStatus("running");
+
+    let reason: string | null = null;
+    const toRun: { id: string; tool: string; args: unknown }[] = [];
+    const sent = { grants: this.grants, results: this.results };
+    let reached = false;
+    try {
+      await this.start();
+      const body = await this.request();
+      this.grants = [];
+      this.results = [];
+      const res = await this.deps.fetchImpl("/api/agent", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      reached = true;
+      if (!current()) return;
+      if (!res.ok || !res.body) {
+        this.push({ t: "stop", reason: "error", message: refusal(res.status) });
+        return this.setStatus("error");
+      }
+      for await (const e of readEvents(res.body)) {
+        if (!current()) return;
+        this.push(e);
+        if (e.t === "client_tool") toRun.push(e);
+        if (e.t === "needs_approval") this.pending.set(e.action.id, e.action);
+        if (e.t === "stop") reason = e.reason;
+      }
+    } catch (err) {
+      if (!current()) return;
+      if (!reached) {
+        // Nothing reached the server, so the person's answers are kept for the next try.
+        this.grants = [...sent.grants, ...this.grants];
+        this.results = [...sent.results, ...this.results];
+        // The device is offline or the network is down.
+        if (err instanceof TypeError || !this.deps.online()) return this.setStatus("offline");
+      }
+      return this.setStatus("error");
+    }
+
+    if (toRun.length) {
+      const memory = await this.deps.memory();
+      for (const c of toRun) this.results.push(await runClientTool(c.id, c.tool, c.args, memory));
+      if (!current()) return;
+    }
+    void this.persist();
+    if (this.pending.size) return this.setStatus("waiting_approval");
+    if (this.results.length) return this.turn();
+    if (reason === null) {
+      this.push({ t: "stop", reason: "error", message: FAILED_MESSAGE });
+      return this.setStatus("error");
+    }
+    this.setStatus(reason === "error" ? "error" : "idle");
+  }
+
+  private async persist(): Promise<void> {
+    const stored: Stored = { v: 1, sessionId: this.sessionId, messages: this.messages.slice(-AGENT_LIMITS.messages), events: this.events.slice(-KEEP_EVENTS) };
+    try {
+      await this.deps.kv.set(sessionKey(this.profileId), stored);
+    } catch {
+      // Not kept: the conversation still works for this visit.
+    }
+  }
+}
+
+/** What the browser uses when the caller passes nothing. */
+function browserDeps(profileId: string): AgentSessionDeps {
+  let memory: Promise<MemoryStore> | null = null;
+  return {
+    fetchImpl: (input, init) => fetchWithSession(input, init),
+    // Prefer passing the app's open store: two open copies of one profile would each save their own.
+    memory: () =>
+      (memory ??= import("@/lib/memory/browser").then(async ({ getBrowserRegistry, openProfileMemory }) => openProfileMemory(await getBrowserRegistry(), profileId))),
+    async ability() {
+      const [{ loadAbility, loadEnergy, dayKey }, { abilitySummary, capacityMode, routeHints }] = await Promise.all([
+        import("@/harness/ability/store"),
+        import("@/harness/ability/capacity"),
+      ]);
+      const profile = await loadAbility(profileId);
+      const mode = capacityMode({ profile, energyToday: await loadEnergy(profileId, dayKey()) });
+      return { summary: abilitySummary(profile, mode), mode, lowEnergy: routeHints(profile, mode).lowEnergy };
+    },
+    kv: idbKeyValue(),
+    online: () => typeof navigator === "undefined" || navigator.onLine !== false,
+  };
+}
+
+/**
+ * The agent conversation for a profile: its events as they stream in, its status, and the person's
+ * controls. `deps` (optional) replaces the browser's own storage, memory and network; it is read
+ * when the profile's session is made.
+ */
+export function useAgentSession(profileId: string, deps?: Partial<AgentSessionDeps>): AgentSessionApi {
+  const [current, setCurrent] = useState(() => ({ profileId, session: new AgentSession(profileId, { ...browserDeps(profileId), ...deps }) }));
+  let session = current.session;
+  if (current.profileId !== profileId) {
+    session = new AgentSession(profileId, { ...browserDeps(profileId), ...deps });
+    setCurrent({ profileId, session });
+  }
+
+  useEffect(() => {
+    void session.start();
+    return () => session.dispose();
+  }, [session]);
+
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  return { events: snapshot.events, status: snapshot.status, send: session.send, approve: session.approve, deny: session.deny, stop: session.stop };
+}

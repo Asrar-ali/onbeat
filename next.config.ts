@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The agent's skills are markdown read from disk at run time (src/harness/skills/index.ts).
+  outputFileTracingIncludes: { "/api/agent": ["./src/harness/skills/*.md"] },
   // Cross-origin isolation lets the in-browser models (voice and captions) use several
   // processor threads instead of one. Models download from Hugging Face, which allows it;
   // "credentialless" keeps those downloads working without them sending a CORP header.

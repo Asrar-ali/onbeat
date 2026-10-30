@@ -1,0 +1,116 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+import type { ToolContext } from "@/harness/agent/types";
+import { registerCoreTools, ToolError } from "./core";
+import { getTool } from "./registry";
+
+registerCoreTools();
+
+const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
+  sessionId: "s",
+  notes: [{ id: "n1", kind: "about-me", text: "I take baclofen 10 mg for stiffness in my right leg." }],
+  userTexts: ["Help me ask the physio about walking."],
+  untrustedTexts: [],
+  partnerSaid: "",
+  maxReplyWords: 12,
+  ...over,
+});
+
+const run = (name: string, args: unknown, c = ctx()) => {
+  const t = getTool(name)!;
+  return t.run(t.args.parse(args), c);
+};
+
+describe("core tools", () => {
+  it("registers each tool once with its tier and where it runs", () => {
+    registerCoreTools();
+    const table = ["notes.search", "notes.propose", "phrase.save", "skill.load", "message.draft", "script.prepare", "handoff.share"].map((n) => {
+      const t = getTool(n)!;
+      return [n, t.tier, t.where];
+    });
+    expect(table).toEqual([
+      ["notes.search", "read", "client"],
+      ["notes.propose", "local", "client"],
+      ["phrase.save", "local", "client"],
+      ["skill.load", "read", "server"],
+      ["message.draft", "draft", "server"],
+      ["script.prepare", "draft", "server"],
+      ["handoff.share", "external", "server"],
+    ]);
+  });
+
+  it("never runs a client tool on the server", async () => {
+    await expect(run("notes.search", { query: "pain" })).rejects.toThrow();
+  });
+
+  it("loads a skill, and says so when there is none", async () => {
+    expect(await run("skill.load", { name: "ask-for-time" })).toMatchObject({ name: "ask-for-time", text: expect.stringContaining("# Ask for time") });
+    await expect(run("skill.load", { name: "rob-a-bank" })).rejects.toBeInstanceOf(ToolError);
+  });
+
+  it("hands off without sending: an sms, an email, a call, a share and a print", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(await run("handoff.share", { kind: "sms", to: "+1 (555) 010-0100", title: "Late", text: "Running late & sorry" })).toEqual({
+      kind: "sms",
+      href: "sms:+15550100100?body=Running%20late%20%26%20sorry",
+      title: "Late",
+      text: "Running late & sorry",
+    });
+    expect(await run("handoff.share", { kind: "email", to: "pt@clinic.example", title: "My questions", text: "Can I walk further?" })).toMatchObject({
+      href: "mailto:pt@clinic.example?subject=My%20questions&body=Can%20I%20walk%20further%3F",
+    });
+    expect(await run("handoff.share", { kind: "call", to: "911", title: "Help", text: "I need help." })).toMatchObject({ href: "tel:911" });
+    expect(await run("handoff.share", { kind: "share", title: "Questions", text: "Can I walk further?" })).toEqual({ kind: "share", title: "Questions", text: "Can I walk further?" });
+    expect(await run("handoff.share", { kind: "print", title: "Questions", text: "Can I walk further?" })).toEqual({ kind: "print", title: "Questions", text: "Can I walk further?" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it("refuses a handoff to an address that isn't one", async () => {
+    await expect(run("handoff.share", { kind: "sms", title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
+    await expect(run("handoff.share", { kind: "call", to: "javascript:alert(1)", title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
+    await expect(run("handoff.share", { kind: "email", to: "not an email?x=1", title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
+  });
+
+  it("summarises an action in plain words for the approval card", () => {
+    const t = getTool("handoff.share")!;
+    expect(t.summary!(t.args.parse({ kind: "sms", to: "555 0100", title: "Late", text: "Running late" }))).toBe(
+      'Open a text to 555 0100: "Running late" You press send.',
+    );
+    expect(getTool("phrase.save")!.summary!({ text: "I need a minute." })).toBe('Save "I need a minute." to your phrases.');
+  });
+
+  it("returns a draft that the notes and the person back", async () => {
+    expect(await run("message.draft", { text: "Can I take baclofen before physio?", to: "Physio" })).toEqual({ text: "Can I take baclofen before physio?", to: "Physio" });
+  });
+
+  it("refuses a draft that adds a medication nothing backs", async () => {
+    await expect(run("message.draft", { text: "I take 20 mg of gabapentin." })).rejects.toThrow(/not in the notes/);
+  });
+
+  it("refuses a draft that answers a health question with nothing behind it", async () => {
+    const c = ctx({ notes: [], partnerSaid: "Are you allergic to anything?" });
+    await expect(run("message.draft", { text: "No, nothing at all." }, c)).rejects.toThrow(/Ask the person first/);
+  });
+
+  it("asks the checker about health facts in a health pack", async () => {
+    const checkHealth = vi.fn().mockResolvedValueOnce("invented").mockResolvedValueOnce("ok");
+    const c = ctx({ pack: "physio", checkHealth });
+    await expect(run("message.draft", { text: "My leg feels much worse." }, c)).rejects.toThrow(/health detail/);
+    expect(await run("message.draft", { text: "My leg feels much worse." }, c)).toMatchObject({ text: "My leg feels much worse." });
+    // Outside a health pack the checker isn't asked.
+    const other = vi.fn();
+    await run("message.draft", { text: "Can we talk after lunch?" }, ctx({ pack: "cafe", checkHealth: other }));
+    expect(other).not.toHaveBeenCalled();
+  });
+
+  it("prepares a script of short lines, and refuses a line that is too long to say", async () => {
+    expect(await run("script.prepare", { title: "Physio", lines: ["Please give me time.", "Can I walk further?"] })).toEqual({
+      title: "Physio",
+      lines: ["Please give me time.", "Can I walk further?"],
+    });
+    await expect(run("script.prepare", { title: "Physio", lines: ["one two three four five six seven eight nine ten eleven twelve thirteen"] })).rejects.toThrow(
+      /Line 1:.*12 words or fewer/,
+    );
+  });
+});

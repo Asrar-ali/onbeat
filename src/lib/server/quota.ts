@@ -1,11 +1,11 @@
 /**
  * Quotas for the API routes, counted per session id: a per-minute limit on every route and a daily
- * cap on the two that cost the most. Counts live in Upstash Redis (REST, no SDK) when its two
+ * cap on the three that cost the most. Counts live in Upstash Redis (REST, no SDK) when its two
  * variables are set, so every server instance shares them; otherwise they are kept in this
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -20,10 +20,12 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   assist: 10,
   "notes-from-document": 5,
   warm: 10,
+  agent: 30,
 };
 
-const DAILY_DEFAULTS = { suggest: 1500, speak: 600 } as const;
-const DAILY_ENV = { suggest: "DAILY_SUGGEST_CAP", speak: "DAILY_SPEAK_CAP" } as const;
+const DAILY_DEFAULTS = { suggest: 1500, speak: 600, agent: 200 } as const;
+const DAILY_ENV = { suggest: "DAILY_SUGGEST_CAP", speak: "DAILY_SPEAK_CAP", agent: "DAILY_AGENT_CAP" } as const;
+type CappedRoute = keyof typeof DAILY_DEFAULTS;
 
 const MINUTE_S = 60;
 const DAY_S = 86_400;
@@ -109,10 +111,11 @@ export function counterStore(env: Env, fetchImpl?: typeof fetch): CounterStore {
 
 /** The daily cap for a route, or null when it has none. */
 export function dailyCap(route: QuotaRoute, env: Env = process.env): number | null {
-  if (route !== "suggest" && route !== "speak") return null;
-  const value = env[DAILY_ENV[route]];
+  if (!(route in DAILY_DEFAULTS)) return null;
+  const capped = route as CappedRoute;
+  const value = env[DAILY_ENV[capped]];
   const n = value === undefined || value === "" ? NaN : Number(value);
-  return Number.isInteger(n) && n >= 1 ? n : DAILY_DEFAULTS[route];
+  return Number.isInteger(n) && n >= 1 ? n : DAILY_DEFAULTS[capped];
 }
 
 /** A path as the router reads it (`/api/%73uggest` is `/api/suggest`); null when the encoding is broken. */
@@ -141,6 +144,8 @@ export function quotaRoute(url: URL): QuotaRoute | null {
       return "notes-from-document";
     case "/api/warm":
       return "warm";
+    case "/api/agent":
+      return "agent";
     default:
       return null;
   }

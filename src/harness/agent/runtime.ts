@@ -1,0 +1,146 @@
+import { APICallError } from "ai";
+import { adaptation } from "@/harness/ability/capacity";
+import { DEFAULT_ABILITY } from "@/harness/ability/profile";
+import { checkHealthFacts, HEALTH_PACKS } from "@/harness/policy/hooks";
+import { logRoute } from "@/harness/router";
+import { registerCoreTools } from "@/harness/tools/core";
+import { toolForModelName } from "@/harness/tools/registry";
+import { counterStore } from "@/lib/server/quota";
+import { retryAfterMs } from "@/lib/server/providers";
+import { sessionSecret } from "@/lib/server/session";
+import { handleCall, resolvePending, type TurnState } from "./calls";
+import { appendStep, readHistory, toModelMessages, type PastCall } from "./history";
+import { agentBackends, agentCooldown } from "./models";
+import { buildInstructions } from "./prompt";
+import { modelTools, runStep, StepAborted, type StepOutcome } from "./step";
+import { AGENT_LIMITS, FAILED_MESSAGE, type AgentEvent, type AgentTurnRequest, type StopReason, type ToolContext } from "./types";
+
+export interface TurnOptions {
+  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+  maxSteps?: number;
+  maxOutputTokens?: number;
+}
+
+type Waiting = "needs_approval" | "client_tool";
+
+const TOO_MANY = "Too many things at once, so this wasn't done. Ask again after reading the other results.";
+
+/** Approval outranks a browser tool: the person has to look either way. */
+const merge = (a: Waiting | null, b: Waiting): Waiting => (a === "needs_approval" || b === "needs_approval" ? "needs_approval" : "client_tool");
+
+const stop = (reason: StopReason, message?: string): AgentEvent => (message ? { t: "stop", reason, message } : { t: "stop", reason });
+
+/**
+ * One stateless turn. First the calls left waiting by the last turn are settled (the browser's
+ * results, the person's approvals, or neither); then the model runs step by step, every tool call
+ * going through the gate, until it answers (done), needs the person or the browser, or runs out of
+ * steps, tokens or time. The last event is always a stop. Nothing is logged but the route taken.
+ */
+export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {}): AsyncGenerator<AgentEvent> {
+  const env = opts.env ?? process.env;
+  const signal = opts.signal;
+  const maxSteps = opts.maxSteps ?? AGENT_LIMITS.maxSteps;
+  const maxOutputTokens = opts.maxOutputTokens ?? AGENT_LIMITS.maxOutputTokens;
+  registerCoreTools();
+
+  try {
+    const history = readHistory(req.messages);
+    const health = !!req.pack && HEALTH_PACKS.has(req.pack);
+    const backends = await agentBackends(env, { lowEnergy: req.ability.lowEnergy, privateMode: req.privateMode, health });
+    const sources = { notes: req.notes, userTexts: history.userTexts, partnerSaid: history.partnerSaid };
+    const ctx: ToolContext = {
+      sessionId: req.sessionId,
+      notes: req.notes,
+      userTexts: history.userTexts,
+      untrustedTexts: history.untrustedTexts,
+      partnerSaid: history.partnerSaid,
+      pack: req.pack,
+      maxReplyWords: adaptation(req.ability.mode, DEFAULT_ABILITY).maxReplyWords,
+      signal,
+      checkHealth: (draft) => checkHealthFacts(draft, sources, (messages) => backends.ask(messages, signal)),
+    };
+    const state: TurnState = {
+      req,
+      ctx,
+      trust: { user: history.userTexts, untrusted: history.untrustedTexts },
+      secret: sessionSecret(env),
+      store: counterStore(env),
+      now: Date.now,
+    };
+
+    let waiting: Waiting | null = null;
+    for (const p of history.pending) {
+      const r = yield* resolvePending(p, state);
+      if (r.kind === "waiting") waiting = merge(waiting, r.reason);
+      else p.outcome = r.outcome;
+    }
+    if (waiting) return yield stop(waiting);
+    if (signal?.aborted) return yield stop("aborted");
+    if (!backends.models.length) return yield stop("error", FAILED_MESSAGE);
+
+    const tools = modelTools();
+    const instructions = buildInstructions(req, ctx.maxReplyWords);
+    let model = 0;
+    let fellBack = false;
+    let steps = 0;
+    let used = 0;
+
+    for (;;) {
+      if (signal?.aborted) return yield stop("aborted");
+      if (steps >= maxSteps) return yield stop("max_steps");
+      if (used >= maxOutputTokens) return yield stop("budget");
+
+      const { entry, model: lm } = backends.models[model];
+      const started = Date.now();
+      let outcome: StepOutcome;
+      try {
+        outcome = yield* runStep(lm, { instructions, messages: toModelMessages(history), tools, maxOutputTokens: maxOutputTokens - used, signal });
+      } catch (err) {
+        if (err instanceof StepAborted || signal?.aborted) return yield stop("aborted");
+        if (APICallError.isInstance(err) && err.statusCode === 429) agentCooldown.block(entry.provider, retryAfterMs(err.responseHeaders?.["retry-after"] ?? null));
+        logRoute("agent.plan", entry, Date.now() - started, "fail");
+        // One more model, once per turn; then the person is told.
+        if (!fellBack && model + 1 < backends.models.length) {
+          fellBack = true;
+          model++;
+          continue;
+        }
+        return yield stop("error", FAILED_MESSAGE);
+      }
+      logRoute("agent.plan", entry, Date.now() - started, fellBack ? "fallback" : "ok");
+      steps++;
+      used += outcome.outputTokens;
+
+      if (!outcome.calls.length) return yield stop(outcome.finishReason === "length" ? "budget" : "done");
+
+      // A tool that doesn't exist, or arguments that don't fit: nothing from this step runs.
+      const bad = outcome.calls.find((c) => c.invalid || !toolForModelName(c.modelName));
+      if (bad) {
+        yield { t: "tool_result", id: bad.id, ok: false, error: "OnBeat can't do that." };
+        return yield stop("error", FAILED_MESSAGE);
+      }
+
+      const calls: PastCall[] = [];
+      for (const [i, c] of outcome.calls.entries()) {
+        const call = { id: c.id, tool: toolForModelName(c.modelName)!.name, args: c.input };
+        if (i >= AGENT_LIMITS.callsPerStep) {
+          // Too many at once: the model is told, and can ask again after it reads the others' results.
+          const skipped = { ok: false, error: TOO_MANY };
+          yield { t: "tool_call", ...call };
+          yield { t: "tool_result", id: call.id, ...skipped };
+          calls.push({ ...call, outcome: skipped });
+          continue;
+        }
+        const r = yield* handleCall(call, state, { fresh: true });
+        calls.push({ ...call, outcome: r.kind === "done" ? r.outcome : undefined });
+        if (r.kind === "waiting") waiting = merge(waiting, r.reason);
+      }
+      if (waiting) return yield stop(waiting);
+      appendStep(history, outcome.text, calls);
+    }
+  } catch {
+    // Nothing about the failure is kept: a provider's error can echo the request.
+    yield signal?.aborted ? stop("aborted") : stop("error", FAILED_MESSAGE);
+  }
+}

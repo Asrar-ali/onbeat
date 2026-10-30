@@ -1,0 +1,107 @@
+import type { CounterStore } from "@/lib/server/quota";
+import { gate } from "@/harness/policy/gate";
+import type { Trust } from "@/harness/policy/hooks";
+import { ToolError } from "@/harness/tools/core";
+import { getTool } from "@/harness/tools/registry";
+import type { PastCall } from "./history";
+import type { AgentEvent, AgentTurnRequest, ApprovalGrant, Handoff, ToolContext, ToolDef } from "./types";
+
+/** What a turn knows while it handles calls. */
+export interface TurnState {
+  req: AgentTurnRequest;
+  ctx: ToolContext;
+  trust: Trust;
+  secret: string | null;
+  store: CounterStore;
+  now: () => number;
+}
+
+export type Outcome = { ok: boolean; result?: unknown; error?: string };
+export type CallResult = { kind: "done"; outcome: Outcome } | { kind: "waiting"; reason: "needs_approval" | "client_tool" };
+
+const BAD_ARGS = "Those details didn't fit, so nothing was done.";
+const FAILED = "That didn't work, so nothing was done.";
+const NOT_RUN = "This wasn't done.";
+export const NOT_APPROVED = "The person didn't approve this, so nothing was done.";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyTool = ToolDef<any, any>;
+
+const summaryOf = (def: AnyTool, args: unknown) => def.summary?.(args) ?? `Use ${def.name}.`;
+
+/** The post-hook: a receipt for anything that changed the person's data or left for their apps. */
+function receipt(def: AnyTool, id: string, args: unknown, result: unknown, at: number): AgentEvent | null {
+  if (def.tier !== "local" && def.tier !== "external") return null;
+  const event: AgentEvent = { t: "receipt", actionId: id, tool: def.name, summary: summaryOf(def, args), at };
+  return def.tier === "external" ? { ...event, handoff: result as Handoff } : event;
+}
+
+function* done(id: string, outcome: Outcome): Generator<AgentEvent, CallResult> {
+  yield { t: "tool_result", id, ...outcome };
+  return { kind: "done", outcome };
+}
+
+/**
+ * One tool call through the gate: it runs (a server tool here, a client tool in the browser), waits
+ * for the person's yes, or is refused. `fresh` is a call the model just made (it gets a tool_call
+ * event); an approved one from an earlier turn was already shown to the person.
+ */
+export async function* handleCall(call: { id: string; tool: string; args: unknown }, state: TurnState, opts: { grant?: ApprovalGrant; fresh: boolean }): AsyncGenerator<AgentEvent, CallResult> {
+  const def = getTool(call.tool);
+  const parsed = def?.args.safeParse(call.args);
+  if (!def || !parsed?.success) return yield* done(call.id, { ok: false, error: BAD_ARGS });
+  const args = parsed.data;
+
+  const decision = await gate(
+    { call: { id: call.id, tool: def.name, args }, tier: def.tier, summary: summaryOf(def, args), policy: state.req.policy, sessionId: state.req.sessionId, grant: opts.grant, trust: state.trust },
+    { secret: state.secret, store: state.store, now: state.now },
+  );
+  if (decision.kind === "refuse") return yield* done(call.id, { ok: false, error: decision.reason });
+  if (decision.kind === "ask") {
+    yield { t: "needs_approval", action: decision.action, token: decision.token };
+    return { kind: "waiting", reason: "needs_approval" };
+  }
+  if (def.where === "client") {
+    yield { t: "client_tool", id: call.id, tool: def.name, args };
+    return { kind: "waiting", reason: "client_tool" };
+  }
+
+  if (opts.fresh) yield { t: "tool_call", id: call.id, tool: def.name, args };
+  let result: unknown;
+  try {
+    result = await def.run(args, state.ctx);
+  } catch (err) {
+    return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : FAILED });
+  }
+  const out = yield* done(call.id, { ok: true, result });
+  const r = receipt(def, call.id, args, result, state.now());
+  if (r) yield r;
+  return out;
+}
+
+/**
+ * A call from an earlier turn that had no result: the browser's result for a client tool, the
+ * person's yes for an action (run through the gate again), or neither, which the model is told.
+ */
+export async function* resolvePending(p: PastCall, state: TurnState): AsyncGenerator<AgentEvent, CallResult> {
+  const def = getTool(p.tool);
+  if (!def) return yield* done(p.id, { ok: false, error: BAD_ARGS });
+
+  const fromClient = state.req.clientResults.find((r) => r.id === p.id);
+  if (def.where === "client" && fromClient) {
+    const outcome: Outcome = fromClient.ok
+      ? { ok: true, result: fromClient.result }
+      : { ok: false, error: typeof fromClient.result === "string" ? fromClient.result.slice(0, 300) : FAILED };
+    const out = yield* done(p.id, outcome);
+    const parsed = def.args.safeParse(p.args);
+    const r = fromClient.ok && parsed.success ? receipt(def, p.id, parsed.data, fromClient.result, state.now()) : null;
+    if (r) yield r;
+    return out;
+  }
+
+  const grant = state.req.approvals.find((a) => a.actionId === p.id);
+  if (grant) return yield* handleCall(p, state, { grant, fresh: false });
+
+  const neededYes = def.tier === "external" || state.req.policy[def.tier] === "ask";
+  return yield* done(p.id, { ok: false, error: neededYes ? NOT_APPROVED : NOT_RUN });
+}

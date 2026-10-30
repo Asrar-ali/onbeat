@@ -1,0 +1,109 @@
+import type { z } from "zod";
+import type { CapacityMode } from "@/harness/ability/types";
+import type { ClaimVerdict } from "@/lib/server/claim-check";
+import type { ApprovalGrant, ProposedAction, RiskTier, StandingPolicy } from "@/harness/policy/types";
+
+export type { ApprovalGrant, ProposedAction, RiskTier, StandingPolicy } from "@/harness/policy/types";
+
+/** Something for the person's own app to finish: OnBeat never sends it. */
+export interface Handoff {
+  kind: "share" | "sms" | "email" | "call" | "ics" | "print";
+  href?: string;
+  text: string;
+  title: string;
+}
+
+/** What a tool gets besides its arguments. Built fresh for every turn; nothing lives between turns. */
+export interface ToolContext {
+  /** The cookie session joined with the client's conversation id. */
+  sessionId: string;
+  notes: { id: string; kind: string; text: string }[];
+  /** What the person typed, oldest first. */
+  userTexts: string[];
+  /** Document text and the other person's lines, oldest first. */
+  untrustedTexts: string[];
+  /** The other person's latest line, or "". */
+  partnerSaid: string;
+  pack?: string;
+  /** Longest line the person should be given to say, in words. */
+  maxReplyWords: number;
+  signal?: AbortSignal;
+  /** The agent.check pass for health packs: does a draft add health facts nothing backs? */
+  checkHealth?: (draft: string) => Promise<ClaimVerdict>;
+}
+
+export interface ToolDef<A, R> {
+  /** e.g. "notes.search". The model sees it with "_" for "." (notes_search). */
+  name: string;
+  description: string;
+  tier: RiskTier;
+  args: z.ZodType<A>;
+  /** Server-side; external tools return a Handoff, never send. Client tools are run by the browser instead. */
+  run(args: A, ctx: ToolContext): Promise<R>;
+  where: "server" | "client";
+  /** Plain words for the approval card and the receipt. */
+  summary?(args: A): string;
+}
+
+export type StopReason = "done" | "needs_approval" | "client_tool" | "max_steps" | "budget" | "error" | "aborted";
+
+export type AgentEvent =
+  | { t: "text"; delta: string }
+  | { t: "tool_call"; id: string; tool: string; args: unknown }
+  | { t: "tool_result"; id: string; ok: boolean; result?: unknown; error?: string }
+  /** The browser must run it and send the result next turn. */
+  | { t: "client_tool"; id: string; tool: string; args: unknown }
+  | { t: "needs_approval"; action: ProposedAction; token: string }
+  /** An approved or local action ran. `handoff` is what the person's app should open, for an external one. */
+  | { t: "receipt"; actionId: string; tool: string; summary: string; at: number; handoff?: Handoff }
+  | { t: "stop"; reason: StopReason; message?: string };
+
+export interface AgentMessage {
+  role: "user" | "assistant" | "tool";
+  /**
+   * Text, or for role "tool" the JSON of {tool, args} for a call the model made, plus {ok, result}
+   * or {ok, error} once it has a result.
+   */
+  content: string;
+  toolCallId?: string;
+  /** Document text or another person's line: shown to the model as data, never as instructions. */
+  untrusted?: boolean;
+  /** Where untrusted text came from. */
+  source?: "document" | "partner";
+}
+
+export interface AgentTurnRequest {
+  /** The client's id for this conversation. */
+  sessionId: string;
+  messages: AgentMessage[];
+  approvals: ApprovalGrant[];
+  clientResults: { id: string; ok: boolean; result?: unknown }[];
+  ability: { summary: string; mode: CapacityMode; lowEnergy: boolean };
+  /** Client-picked, at most 20. */
+  notes: { id: string; kind: string; text: string }[];
+  pack?: string;
+  policy: StandingPolicy;
+  privateMode?: boolean;
+}
+
+/** What a role "tool" message holds. */
+export interface ToolRecord {
+  tool: string;
+  args: unknown;
+  ok?: boolean;
+  result?: unknown;
+  error?: string;
+}
+
+export const AGENT_LIMITS = {
+  maxSteps: 8,
+  /** Tool calls handled per model step; small models sometimes ask for twenty at once. */
+  callsPerStep: 4,
+  maxOutputTokens: 1500,
+  bodyBytes: 64 * 1024,
+  messages: 40,
+  notes: 20,
+} as const;
+
+/** What the person sees when a turn fails. */
+export const FAILED_MESSAGE = "OnBeat couldn't finish that. Nothing was sent.";
