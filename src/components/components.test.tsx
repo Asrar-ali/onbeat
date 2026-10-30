@@ -11,6 +11,7 @@ import { ResponseGap } from "./response-gap";
 import { SettingsPanel } from "./settings-panel";
 import { SettingsButton, SettingsDrawer } from "./settings-drawer";
 import type { Reply } from "@/lib/types";
+import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 
 const replies: Reply[] = [
   { text: "Large, please.", noteIds: [], source: "model" },
@@ -232,7 +233,6 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   floorTone: "polite",
   autoHold: false,
   captionSize: "m",
-  simpleLanguage: false,
   metricsLog: false,
   stats: null,
   gaps: [],
@@ -244,7 +244,6 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   onFloorTone: () => {},
   onAutoHold: () => {},
   onCaptionSize: () => {},
-  onSimpleLanguage: () => {},
   onMetricsLog: () => {},
   onClearStats: () => {},
   ...over,
@@ -327,14 +326,37 @@ describe("SettingsPanel", () => {
     expect(onCaptionSize).toHaveBeenCalledWith("xl");
   });
 
-  it("turns on fewer, simpler replies, saying what it does", async () => {
-    const onSimpleLanguage = vi.fn();
-    render(<SettingsPanel {...panelProps({ onSimpleLanguage })} />);
-    const box = screen.getByRole("checkbox", { name: "Fewer, simpler replies" });
+  it("has no Abilities section without a profile's abilities (a demo)", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    expect(screen.queryByRole("region", { name: "Abilities" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Fewer, simpler replies" })).not.toBeInTheDocument();
+  });
+
+  it("turns on fewer, simpler replies in the Abilities section: it sets short reading, saying what it does", async () => {
+    const onAbility = vi.fn();
+    render(<SettingsPanel {...panelProps({ ability: DEFAULT_ABILITY, onAbility })} />);
+    const section = within(screen.getByRole("region", { name: "Abilities" }));
+    const box = section.getByRole("checkbox", { name: "Fewer, simpler replies" });
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(/fewer words/);
     await userEvent.click(box);
-    expect(onSimpleLanguage).toHaveBeenCalledWith(true);
+    expect(onAbility).toHaveBeenCalledWith({ ...DEFAULT_ABILITY, reading: "short" });
+  });
+
+  it("turns fewer, simpler replies back off to full reading, and shows it on for short reading", async () => {
+    const onAbility = vi.fn();
+    render(<SettingsPanel {...panelProps({ ability: { ...DEFAULT_ABILITY, reading: "short" }, onAbility })} />);
+    const box = screen.getByRole("checkbox", { name: "Fewer, simpler replies" });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    expect(onAbility).toHaveBeenCalledWith({ ...DEFAULT_ABILITY, reading: "full" });
+  });
+
+  it("changes any ability from Settings", async () => {
+    const onAbility = vi.fn();
+    render(<SettingsPanel {...panelProps({ ability: DEFAULT_ABILITY, onAbility })} />);
+    await userEvent.click(within(screen.getByRole("group", { name: "Which hand do you use?" })).getByRole("radio", { name: "Right hand only" }));
+    expect(onAbility).toHaveBeenCalledWith({ ...DEFAULT_ABILITY, hands: "right" });
   });
 
   it("lists what leaves the device, feature by feature, next to the toggles", () => {

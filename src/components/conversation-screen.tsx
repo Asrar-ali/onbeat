@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { personas, type Persona } from "@/data/personas";
+import { CapacityProvider } from "@/harness/ability/capacity-context";
+import { saveAbility } from "@/harness/ability/store";
+import type { AbilityProfile } from "@/harness/ability/types";
+import { useAbilityState } from "@/harness/ability/use-ability-state";
 import { ASSISTANT_ENABLED } from "@/lib/assist/enabled";
 import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
@@ -41,7 +45,6 @@ import {
   setLearning,
   setMetricsLog,
   setOffTheRecord,
-  setSimpleLanguage,
   setTheme,
   subscribeSettings,
 } from "@/lib/settings";
@@ -56,6 +59,7 @@ import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
 import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
 import { DemoChip } from "./demo-chip";
+import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
@@ -255,10 +259,22 @@ function Screen() {
     };
   }, [hearing, gapTimer, shown]);
 
-  // Read at each request, so turning "Fewer, simpler replies" on or off applies to the next one.
-  const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en, simpleLanguage: () => getSettings().simpleLanguage }) : null), [memory]);
+  // Read at each request, so a change of capacity mode applies to the next one.
+  const [replyLimit] = useState(() => {
+    let words: number | undefined;
+    return { get: () => words, set: (n: number) => void (words = n) };
+  });
+  const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en, maxWords: replyLimit.get }) : null), [memory, replyLimit]);
 
   const activeProfileId = demo ? null : (registry?.active()?.id ?? null);
+
+  // What the person can do today: their abilities, today's energy, and the mode they give.
+  const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
+  const capacityValue = useMemo(() => ({ profile: capacity.profile, mode: capacity.mode, adaptation: capacity.adaptation }), [capacity.profile, capacity.mode, capacity.adaptation]);
+  const replies = useMemo(() => state.replies.slice(0, capacity.adaptation.options), [state.replies, capacity.adaptation.options]);
+  useEffect(() => {
+    replyLimit.set(capacity.adaptation.maxReplyWords);
+  }, [replyLimit, capacity.adaptation.maxReplyWords]);
 
   // Every spoken line uses the open profile's (or demo's) voice.
   const currentChoice = demo ? demo.voice : profileVoice(registry?.active());
@@ -307,9 +323,9 @@ function Screen() {
 
   useEffect(() => {
     if (!voice) return;
-    voice.prepareReplies(state.replies.map((r) => r.text));
+    voice.prepareReplies(replies.map((r) => r.text));
     // A changed voice makes the prepared clips the wrong ones: prepare them again (after the current-voice effect above).
-  }, [voice, state.replies, voiceKey]);
+  }, [voice, replies, voiceKey]);
 
   // One replies_shown for each request, however many updates stream in for it.
   const showingAsk = useRef<number | null | undefined>(undefined);
@@ -345,9 +361,9 @@ function Screen() {
 
   // Every new set of replies on screen is announced; queued updates collapse to the latest.
   useEffect(() => {
-    const n = state.replies.length;
+    const n = replies.length;
     if (n) announce(n === 1 ? "1 reply ready" : `${n} replies ready`, "replies");
-  }, [state.replies, announce]);
+  }, [replies, announce]);
 
   // Notices are read out here, so their Dismiss buttons aren't read with them.
   const unsavedNotice = registry && !registry.durable && !unsavedDismissed ? UNSAVED_NOTICE : null;
@@ -460,9 +476,9 @@ function Screen() {
   useReplyShortcuts({
     enabled: !conversationHidden && !settingsOpen,
     digitKeys: settings.digitKeys,
-    replyCount: state.replies.length,
+    replyCount: replies.length,
     reactionCount: reactions.length,
-    onReply: (i) => speak(state.replies[i]?.text ?? ""),
+    onReply: (i) => speak(replies[i]?.text ?? ""),
     onReaction: (i) => speak(reactions[i]?.text ?? "", { isReaction: true }),
     onEscape: () => {
       if (state.speaking) {
@@ -540,11 +556,12 @@ function Screen() {
     resetFocusToTop();
   };
 
-  const finishSetup = async (name: string, made: Note[], voiceChoice: VoiceChoice) => {
+  const finishSetup = async (name: string, made: Note[], voiceChoice: VoiceChoice, ability?: AbilityProfile) => {
     if (!registry) return;
     let store: MemoryStore;
     try {
       const profile = await registry.create(name, voiceChoice);
+      if (ability) await saveAbility(profile.id, ability, registry.keyValue);
       store = await openProfileMemory(registry, profile.id);
       await store.replaceAll(made, []);
     } catch {
@@ -745,6 +762,7 @@ function Screen() {
   const openTheySaid = () => setTheySaidOpen(true);
 
   return (
+    <CapacityProvider value={capacityValue}>
     <div className={inConversation ? "flex h-dvh flex-col" : undefined}>
       <TopBar
         start={
@@ -805,6 +823,15 @@ function Screen() {
       >
         <h1 className="sr-only">{view === "conversation" ? "Conversation" : "OnBeat"}</h1>
         <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "px-4 pt-3" : "pb-4"}`}>
+          {inConversation && capacity.needsCheckIn && (
+            <EnergyCheckIn
+              onPick={(energy) => {
+                void capacity.chooseEnergy(energy);
+                announce("Saved for today.");
+              }}
+              onSkip={capacity.skipCheckIn}
+            />
+          )}
           {unsavedNotice && <Notice text={unsavedNotice} onDismiss={() => setUnsavedDismissed(true)} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
           {replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
@@ -926,7 +953,9 @@ function Screen() {
           <Tray>
             <ReplyList
               ref={replyListRef}
-              replies={state.replies}
+              replies={replies}
+              slots={capacity.adaptation.options}
+              targetPx={capacity.adaptation.targetPx}
               reserve={conversationStarted}
               speaking={state.speaking}
               status={state.status}
@@ -977,7 +1006,8 @@ function Screen() {
         floorTone={settings.floorTone}
         autoHold={settings.autoHold}
         captionSize={settings.captionSize}
-        simpleLanguage={settings.simpleLanguage}
+        ability={activeProfileId && capacity.ready ? capacity.profile : undefined}
+        onAbility={(next) => void capacity.changeProfile(next)}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceBasic={voiceMode === "basic"}
         onVoice={
@@ -996,7 +1026,6 @@ function Screen() {
         onFloorTone={setFloorTone}
         onAutoHold={setAutoHold}
         onCaptionSize={setCaptionSize}
-        onSimpleLanguage={setSimpleLanguage}
         metricsLog={settings.metricsLog}
         onMetricsLog={setMetricsLog}
         stats={metrics.summary}
@@ -1008,5 +1037,6 @@ function Screen() {
         }}
       />
     </div>
+    </CapacityProvider>
   );
 }

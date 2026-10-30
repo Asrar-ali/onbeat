@@ -46,7 +46,8 @@ interface Deps {
   pack: LanguagePack;
   fetchImpl?: typeof fetch;
   endpoint?: string;
-  simpleLanguage?: () => boolean;
+  /** The longest reply allowed right now, read at each request (see the capacity mode). */
+  maxWords?: () => number | undefined;
   budget?: RequestBudget;
 }
 
@@ -85,7 +86,7 @@ export class SuggestClient {
   async request(input: SuggestInput, onUpdate: (u: SuggestUpdate) => void): Promise<SuggestUpdate | null> {
     const clamped = clampInput(input);
     const { memory, pack } = this.deps;
-    const simple = this.deps.simpleLanguage?.() ?? false;
+    const maxWords = this.deps.maxWords?.();
     const line = contextLine(clamped.context, (id) => memory.getNote(id));
     const key = JSON.stringify([
       clamped.mode,
@@ -93,7 +94,7 @@ export class SuggestClient {
       normalize(clamped.partnerSaid.trim()),
       clamped.context.placeId ?? "",
       clamped.context.partnerId ?? "",
-      simple,
+      maxWords ?? null,
       line,
       clampHistory(input.history).map((t) => [t.speaker, normalize(t.text.trim())]),
     ]);
@@ -115,7 +116,7 @@ export class SuggestClient {
     const generation = this.generation;
     const isCurrent = () => generation === this.generation && !controller.signal.aborted;
 
-    const { body, sources } = await buildSuggestRequest({ memory, pack, input: clamped, simple });
+    const { body, sources } = await buildSuggestRequest({ memory, pack, input: clamped, simple: false, maxWords });
     if (!isCurrent()) return null;
 
     let outcome = await this.stream(body, sources, controller, isCurrent, onUpdate);

@@ -66,6 +66,7 @@ async function setUpTom(page: Page) {
   await page.getByLabel("What's your name?").fill("Tom");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("radio", { name: "Male", exact: true }).check();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Finish" }).click();

@@ -40,3 +40,25 @@ describe("ReplyList prefetch", () => {
     await userEvent.tab();
   });
 });
+
+describe("ReplyList capacity sizes", () => {
+  it("keeps the usual size by default", () => {
+    render(<ReplyList replies={replies} speaking={null} status="ready" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Large, please." })).not.toHaveAttribute("style");
+  });
+
+  it("makes each reply as tall as the target plus its padding, and keeps room for the options shown", () => {
+    const { container } = render(<ReplyList replies={replies.slice(0, 1)} slots={2} targetPx={72} speaking={null} status="ready" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Large, please." })).toHaveStyle({ minHeight: "92px" });
+    // One reply and one empty place, both the same height.
+    const items = container.querySelectorAll("ol > li");
+    expect(items).toHaveLength(2);
+    expect(items[1]).toHaveStyle({ minHeight: "92px" });
+  });
+
+  it("reserves room for the options shown before any reply comes", () => {
+    render(<ReplyList replies={[]} reserve slots={2} targetPx={72} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    // Two 92 px rows and the 12 px gap between them.
+    expect(screen.getByText(/Replies show up here/)).toHaveStyle({ minHeight: "196px" });
+  });
+});

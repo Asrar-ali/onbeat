@@ -1,6 +1,8 @@
 "use client";
 
+import type { AbilityProfile } from "@/harness/ability/types";
 import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import { AbilityFields } from "./ability-setup";
 import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
@@ -44,7 +46,8 @@ interface Props {
   floorTone: FloorTone;
   autoHold: boolean;
   captionSize: CaptionSize;
-  simpleLanguage: boolean;
+  /** The open profile's abilities. The Abilities section shows only when this and onAbility are given (not in a demo). */
+  ability?: AbilityProfile;
   metricsLog: boolean;
   /** The last 7 days of the timing log; null until it has been read. */
   stats: MetricsSummary | null;
@@ -61,7 +64,7 @@ interface Props {
   onFloorTone: (tone: FloorTone) => void;
   onAutoHold: (on: boolean) => void;
   onCaptionSize: (size: CaptionSize) => void;
-  onSimpleLanguage: (on: boolean) => void;
+  onAbility?: (next: AbilityProfile) => void;
   onMetricsLog: (on: boolean) => void;
   onClearStats: () => void;
 }
@@ -75,7 +78,7 @@ export function SettingsPanel({
   floorTone,
   autoHold,
   captionSize,
-  simpleLanguage,
+  ability,
   metricsLog,
   stats,
   gaps,
@@ -90,7 +93,7 @@ export function SettingsPanel({
   onFloorTone,
   onAutoHold,
   onCaptionSize,
-  onSimpleLanguage,
+  onAbility,
   onMetricsLog,
   onClearStats,
 }: Props) {
@@ -198,21 +201,30 @@ export function SettingsPanel({
           If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
         </p>
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-          <input
-            type="checkbox"
-            checked={simpleLanguage}
-            onChange={(e) => onSimpleLanguage(e.target.checked)}
-            aria-describedby="simple-language-hint"
-            className="size-6 shrink-0 accent-ink"
-          />
-          Fewer, simpler replies
-        </label>
-        <p id="simple-language-hint" className="text-label text-muted">
-          Replies are kept to fewer words, so there is less to read.
-        </p>
-      </div>
+      {ability && onAbility && (
+        <section aria-labelledby="abilities-heading" className="flex flex-col gap-4">
+          <h2 id="abilities-heading" className="text-label font-bold">
+            Abilities
+          </h2>
+          <div className="flex flex-col gap-1">
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+              <input
+                type="checkbox"
+                checked={ability.reading !== "full"}
+                onChange={(e) => onAbility({ ...ability, reading: e.target.checked ? "short" : "full" })}
+                aria-describedby="simple-language-hint"
+                className="size-6 shrink-0 accent-ink"
+              />
+              Fewer, simpler replies
+            </label>
+            <p id="simple-language-hint" className="text-label text-muted">
+              Replies are kept to fewer words, so there is less to read.
+            </p>
+          </div>
+          <p className="text-label text-muted">OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
+          <AbilityFields value={ability} onChange={onAbility} idPrefix="settings-ability" />
+        </section>
+      )}
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input

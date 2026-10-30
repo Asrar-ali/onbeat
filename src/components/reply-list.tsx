@@ -8,6 +8,9 @@ import { CueLight } from "./cue-light";
 
 /** Room kept for this many replies, so the list doesn't change height as they come and go. */
 const SLOTS = 3;
+/** A reply row is the tap target plus its padding: 44 px gives the usual 4rem (64 px). */
+const ROW_PADDING = 20;
+const ROW_GAP = 12;
 
 interface Props {
   replies: Reply[];
@@ -23,9 +26,17 @@ interface Props {
   aside?: ReactNode;
   /** Shown under the cue row (your phrases). */
   below?: ReactNode;
+  /** How many replies there is room for (the capacity mode's option count). */
+  slots?: number;
+  /** The smallest tap target, in px (the capacity mode's target size). */
+  targetPx?: number;
 }
 
-export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, onSpeak, onStop, onPrefetch, aside, below }, ref) {
+export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, onSpeak, onStop, onPrefetch, aside, below, slots = SLOTS, targetPx = 44 }, ref) {
+  const rowPx = targetPx + ROW_PADDING;
+  // The usual size is left to the classes, so the layout is exactly what it was.
+  const sized = slots !== SLOTS || targetPx !== 44;
+  const rowStyle = targetPx !== 44 ? { minHeight: rowPx } : undefined;
   return (
     <section ref={ref} id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3 outline-none">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3">
@@ -38,7 +49,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
       {below}
       {replies.length === 0 ? (
         // min-h: three 4rem slots and the gaps between them.
-        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem]" : ""}`}>Replies show up here when someone talks to you, or as you type.</p>
+        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem]" : ""}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
       ) : (
         <ol className="flex flex-col gap-3">
           {replies.map((reply, i) => {
@@ -53,6 +64,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   // A touch also comes first as a pointer, a moment before the tap.
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}
+                  style={rowStyle}
                   className={`reply-in flex min-h-16 w-full items-center gap-4 rounded-2xl border-2 px-4 py-3 text-left transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}
@@ -74,8 +86,8 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
               </li>
             );
           })}
-          {Array.from({ length: Math.max(0, SLOTS - replies.length) }, (_, i) => (
-            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16" />
+          {Array.from({ length: Math.max(0, slots - replies.length) }, (_, i) => (
+            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16" style={rowStyle} />
           ))}
         </ol>
       )}

@@ -10,6 +10,7 @@ async function setUp(page: Page, name: string, pick: (page: Page) => Promise<voi
   await page.getByLabel("What's your name?").fill(name);
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
   await pick(page);
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Finish" }).click();

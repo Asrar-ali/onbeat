@@ -14,7 +14,7 @@ import {
   setJoinLines,
   setLearning,
   setOffTheRecord,
-  setSimpleLanguage,
+  legacySimpleLanguage,
   setTheme,
   subscribeSettings,
 } from "./settings";
@@ -36,7 +36,6 @@ describe("settings", () => {
       captionSize: "m",
       floorTone: "polite",
       autoHold: false,
-      simpleLanguage: false,
       metricsLog: false,
       privacyChoicesAsked: false,
       offTheRecord: false,
@@ -60,7 +59,6 @@ describe("settings", () => {
       captionSize: "m",
       floorTone: "polite",
       autoHold: false,
-      simpleLanguage: false,
       metricsLog: false,
       privacyChoicesAsked: false,
       offTheRecord: false,
@@ -114,21 +112,26 @@ describe("settings", () => {
     expect(getSettings().learning).toBe(false);
   });
 
-  it("saves the caption size, the floor tone, auto-hold and simple mode, and forgets a choice that matches the default", () => {
+  it("saves the caption size, the floor tone and auto-hold, and forgets a choice that matches the default", () => {
     setCaptionSize("xl");
     setFloorTone("casual");
     setAutoHold(true);
-    setSimpleLanguage(true);
     forgetSettings();
-    expect(getSettings()).toMatchObject({ captionSize: "xl", floorTone: "casual", autoHold: true, simpleLanguage: true });
+    expect(getSettings()).toMatchObject({ captionSize: "xl", floorTone: "casual", autoHold: true });
     setCaptionSize("m");
     setFloorTone("polite");
     setAutoHold(false);
-    setSimpleLanguage(false);
     expect(localStorage.getItem("onbeat:caption-size")).toBeNull();
     expect(localStorage.getItem("onbeat:floor-tone")).toBeNull();
     expect(localStorage.getItem("onbeat:auto-hold")).toBeNull();
-    expect(localStorage.getItem("onbeat:simple-language")).toBeNull();
+  });
+
+  it("only reads the old Fewer, simpler replies choice, which now lives in the ability profile", () => {
+    expect(legacySimpleLanguage()).toBe(false);
+    localStorage.setItem("onbeat:simple-language", "on");
+    expect(legacySimpleLanguage()).toBe(true);
+    expect(getSettings()).not.toHaveProperty("simpleLanguage");
+    expect(localStorage.getItem("onbeat:simple-language")).toBe("on");
   });
 
   it("ignores an unknown saved caption size or floor tone", () => {

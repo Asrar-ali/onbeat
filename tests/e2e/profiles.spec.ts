@@ -9,6 +9,7 @@ async function setUp(page: Page, name: string, withSam = true) {
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("About you", { exact: true }).fill("I type to talk. I can hear fine.");
   await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   if (withSam) {
     await page.locator("#person-name").fill("Sam");
@@ -146,3 +147,63 @@ for (const fontSize of ["100%", "200%"]) {
     expect(await overflow()).toBeLessThanOrEqual(0);
   });
 }
+
+test("abilities are asked in setup and kept after a reload; the energy question comes once", async ({ page }) => {
+  await prepare(page);
+  await page.goto("/");
+  await page.getByLabel("What's your name?").fill("Priya");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "How do you use your phone or computer?" })).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.getByRole("radio", { name: "Left hand only" }).check();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+
+  const question = page.getByRole("group", { name: "How is your energy today?" });
+  await expect(question).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await question.getByRole("button", { name: "Low" }).click();
+  await expect(question).toBeHidden();
+
+  await page.reload();
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await expect(question).toBeHidden();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("radio", { name: "Left hand only" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Fewer, simpler replies" }).check();
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("checkbox", { name: "Fewer, simpler replies" })).toBeChecked();
+});
+
+test("skipping the energy question keeps it away for the rest of the day", async ({ page }) => {
+  await prepare(page);
+  await page.goto("/");
+  await setUp(page, "Priya");
+  const question = page.getByRole("group", { name: "How is your energy today?" });
+  await question.getByRole("button", { name: "Skip" }).click();
+  await expect(question).toBeHidden();
+  await page.reload();
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await expect(question).toBeHidden();
+});
+
+test("the abilities step and the energy question have no sideways scroll at 320 px", async ({ page }) => {
+  await prepare(page);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/");
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  await page.getByLabel("What's your name?").fill("Priya");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "How do you use your phone or computer?" })).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("group", { name: "How is your energy today?" })).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+});

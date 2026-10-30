@@ -46,6 +46,8 @@ export async function buildSuggestRequest(args: {
   pack: LanguagePack;
   input: RequestInput;
   simple: boolean;
+  /** The longest reply the person can take in today. It can shorten the language pack's limit, never lengthen it. */
+  maxWords?: number;
 }): Promise<{ body: SuggestRequestBody; sources: ValidationSources }> {
   const { memory, pack, simple } = args;
   const { mode, typed, partnerSaid, context } = clampInput(args.input);
@@ -61,7 +63,7 @@ export async function buildSuggestRequest(args: {
     notes: notes.map((n) => ({ id: n.id, text: n.text.slice(0, 300) })),
     examples: memory.styleExamples(query, 5).map((e) => e.slice(0, 200)),
     reactions: pack.reactions,
-    maxWords: simple ? pack.simpleMaxWords : pack.maxWords,
+    maxWords: Math.min(args.maxWords ?? Infinity, simple ? pack.simpleMaxWords : pack.maxWords),
     history,
   };
   const sources: ValidationSources = {
