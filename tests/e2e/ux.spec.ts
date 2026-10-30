@@ -248,6 +248,7 @@ test("on a short screen the thread stays readable and the reply panel scrolls on
   expect(section!.height).toBeGreaterThanOrEqual(550 * 0.3 - 1);
   const tray = page.locator(".tray");
   expect(await tray.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
+  expect(await tray.evaluate((el) => el.scrollHeight > el.clientHeight), "the panel scrolls inside itself").toBe(true);
   expect((await tray.boundingBox())!.height).toBeLessThanOrEqual(550 * 0.6 + 1);
 });
 

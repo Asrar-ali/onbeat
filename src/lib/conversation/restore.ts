@@ -51,7 +51,10 @@ export function loadSession(now: number): SessionSnapshot | null {
     const s = JSON.parse(raw) as Record<string, unknown>;
     if (s.v !== 1) return null;
     if (typeof s.savedAt !== "number" || typeof s.profileId !== "string" || !Array.isArray(s.lines) || !s.lines.every(isLine)) throw new Error("shape");
-    if (now - s.savedAt > RESTORE_TTL_MS) return null;
+    if (now - s.savedAt > RESTORE_TTL_MS) {
+      clearSession();
+      return null;
+    }
     return {
       v: 1,
       savedAt: s.savedAt,

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
-import { forgetSettings } from "@/lib/settings";
+import { forgetSettings, setOffTheRecord } from "@/lib/settings";
 import type { SuggestInput, SuggestUpdate } from "@/lib/suggest/client";
 import type { Reply } from "@/lib/types";
 import { DEFAULT_VOICE } from "@/lib/voice/choices";
@@ -469,9 +469,9 @@ describe("ConversationScreen new conversation", () => {
     await startWithMaya();
     await partnerSays("What size?");
     await userEvent.click(newConversation()!);
-    expect(screen.getByText("Clear this conversation? It isn't saved anywhere.")).toBeInTheDocument();
+    expect(screen.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByText("Clear this conversation? It isn't saved anywhere.")).toBeNull();
+    expect(screen.queryByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeNull();
     expect(screen.getByText("What size?")).toBeInTheDocument();
     expect(newConversation()).toHaveFocus();
   });
@@ -1695,5 +1695,45 @@ describe("ConversationScreen restore after a reload", () => {
     await reloadInto(/^Maya/);
     expect(screen.queryByText("What size?")).toBeNull();
     expect(screen.getByLabelText("Place")).toHaveValue("m-home");
+  });
+
+  it("keeps the words of a line as they were on the record when off-the-record speech carries it on", async () => {
+    const piece = (text: string, startedAt: number, endedAt: number) => act(() => h.hear("turnEnd", { text, startedAt, endedAt }));
+    await startWithMaya();
+    piece("So the physio", 1_000, 2_000);
+    await waitForSave(1);
+    await userEvent.click(screen.getByRole("button", { name: "Off the record" }));
+    piece("moved to Thursdays", 3_000, 4_000);
+    expect(screen.getByText("So the physio moved to Thursdays")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    // Back on the record: the joined line is still saved as it was said on the record.
+    await userEvent.click(screen.getByRole("button", { name: "Off the record" }));
+    await waitFor(() => expect(stored()?.lines.map((l) => l.text)).toEqual(["So the physio"]), { timeout: 2000 });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(stored()!.lines.map((l) => l.text)).toEqual(["So the physio"]);
+  });
+
+  it("never files one profile's lines under another when switching inside the save delay", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    await userEvent.click(screen.getByRole("button", { name: "Demo: Maya" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try another demo" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Tom/ }));
+    await screen.findByRole("heading", { name: "Replies" });
+    await new Promise((r) => setTimeout(r, 700));
+    const snap = stored();
+    expect(snap?.lines ?? []).toHaveLength(0);
+    expect(snap?.profileId ?? "demo:tom").toBe("demo:tom");
+  });
+
+  it("reads off the record at mount: nothing is put back and what was saved is removed", async () => {
+    await startWithMaya();
+    await partnerSays("What size?");
+    await waitForSave(1);
+    setOffTheRecord(true);
+    await reloadInto(/^Maya/);
+    expect(screen.queryByText("What size?")).toBeNull();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 });

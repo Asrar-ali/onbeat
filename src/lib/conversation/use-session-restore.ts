@@ -50,19 +50,25 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
     restoredFor.current = profileId;
   }, [profileId, dispatch]);
 
-  // Ids of lines said off the record, which are never written, even after going back on the record.
-  // A line is judged when it first shows, so one said on the record stays on it.
-  const seen = useRef(new Set<string>());
+  // What each line said while on the record. A line first shown off the record is never written; one said on
+  // the record keeps its on-the-record text if off-the-record speech then carries it on (partner lines can grow).
+  const onRecordText = useRef(new Map<string, string>());
   const offRecord = useRef(new Set<string>());
+  const lastSeen = useRef(new Map<string, string>());
   useEffect(() => {
     if (state.turns.length === 0) {
-      seen.current.clear();
+      onRecordText.current.clear();
       offRecord.current.clear();
+      lastSeen.current.clear();
     }
     for (const t of state.turns) {
-      if (seen.current.has(t.id)) continue;
-      seen.current.add(t.id);
-      if (offTheRecord) offRecord.current.add(t.id);
+      // Only a change is judged, by the setting as it was when the change came: going back on the record
+      // does not make words said off it count.
+      if (lastSeen.current.get(t.id) === t.text) continue;
+      lastSeen.current.set(t.id, t.text);
+      if (offRecord.current.has(t.id)) continue;
+      if (!offTheRecord) onRecordText.current.set(t.id, t.text);
+      else if (!onRecordText.current.has(t.id)) offRecord.current.add(t.id);
     }
   }, [state.turns, offTheRecord]);
 
@@ -76,7 +82,9 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
   useEffect(() => {
     write.current = () => {
       if (profileId === null || restoredFor.current !== profileId || offTheRecord) return;
-      const lines = state.turns.filter((t) => !offRecord.current.has(t.id)).map((t) => ({ who: t.speaker, text: t.text, at: t.at }));
+      const lines = state.turns
+        .filter((t) => onRecordText.current.has(t.id))
+        .map((t) => ({ who: t.speaker, text: onRecordText.current.get(t.id)!, at: t.at }));
       // Nothing worth keeping (a cleared conversation, no place or person): leave nothing behind.
       if (lines.length === 0 && !state.placeId && !state.partnerId) clearSession();
       else saveSession({ v: 1, savedAt: 0, profileId, placeId: state.placeId, partnerId: state.partnerId, lines }, Date.now());

@@ -131,7 +131,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       </div>
       {confirming && hasLines && (
         <div className="flex flex-col gap-3">
-          <p className="text-body font-bold break-words">Clear this conversation? It isn&apos;t saved anywhere.</p>
+          <p className="text-body font-bold break-words">Clear this conversation? It&apos;s only kept in this tab for 15 minutes, in case the page reloads.</p>
           <div className="flex flex-wrap gap-3">
             <button
               type="button"

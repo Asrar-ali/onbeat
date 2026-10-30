@@ -25,6 +25,8 @@ describe("conversation restore", () => {
     saveSession(snap, 1000);
     expect(loadSession(1000 + RESTORE_TTL_MS)).not.toBeNull();
     expect(loadSession(1000 + RESTORE_TTL_MS + 1)).toBeNull();
+    // An expired snapshot is removed, not left behind.
+    expect(sessionStorage.getItem("onbeat.session")).toBeNull();
   });
 
   it("ignores a snapshot of another version", () => {

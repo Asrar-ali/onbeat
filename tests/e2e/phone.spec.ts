@@ -120,7 +120,7 @@ test("on a phone New conversation is in the menu, and asks first", async ({ page
   await page.getByRole("button", { name: "Demo: Maya" }).click();
   const sheet = page.getByRole("dialog", { name: "Demo: Maya" });
   await sheet.getByRole("button", { name: "New conversation" }).click();
-  await expect(sheet.getByText("Clear this conversation? It isn't saved anywhere.")).toBeVisible();
+  await expect(sheet.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeVisible();
   await sheet.getByRole("button", { name: "Cancel" }).click();
   await expect(sheet.getByRole("button", { name: "New conversation" })).toBeFocused();
   await sheet.getByRole("button", { name: "New conversation" }).click();

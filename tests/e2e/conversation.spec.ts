@@ -28,7 +28,7 @@ test("New conversation clears the screen after asking", async ({ page }) => {
   await expect(page.getByRole("list", { name: "Conversation lines" }).getByRole("listitem").last()).toContainText("Large, please.");
 
   await page.getByRole("button", { name: "New conversation" }).click();
-  await expect(page.getByText("Clear this conversation? It isn't saved anywhere.")).toBeVisible();
+  await expect(page.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeVisible();
   await settle(page);
   const asking = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(asking.violations).toEqual([]);
