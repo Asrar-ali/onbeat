@@ -24,7 +24,7 @@ interface Options {
  * and puts it back when the same profile opens again. Never writes while off the record, and lines
  * said off the record are left out even after going back on the record.
  */
-export function useSessionRestore({ profileId, state, dispatch, offTheRecord, hasNote, onRestored }: Options): void {
+export function useSessionRestore({ profileId, state, dispatch, offTheRecord, hasNote, onRestored }: Options): { discard: () => void } {
   // The latest values, read by the effects below that must not run again when only these change.
   const latest = useRef({ offTheRecord, hasNote, onRestored });
   useEffect(() => {
@@ -54,11 +54,14 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
   // the record keeps its on-the-record text if off-the-record speech then carries it on (partner lines can grow).
   const onRecordText = useRef(new Map<string, string>());
   const offRecord = useRef(new Set<string>());
+  /** Lines carried on off the record after being said on it: they keep their last on-the-record text for good. */
+  const tainted = useRef(new Set<string>());
   const lastSeen = useRef(new Map<string, string>());
   useEffect(() => {
     if (state.turns.length === 0) {
       onRecordText.current.clear();
       offRecord.current.clear();
+      tainted.current.clear();
       lastSeen.current.clear();
     }
     for (const t of state.turns) {
@@ -66,9 +69,10 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
       // does not make words said off it count.
       if (lastSeen.current.get(t.id) === t.text) continue;
       lastSeen.current.set(t.id, t.text);
-      if (offRecord.current.has(t.id)) continue;
+      if (offRecord.current.has(t.id) || tainted.current.has(t.id)) continue;
       if (!offTheRecord) onRecordText.current.set(t.id, t.text);
-      else if (!onRecordText.current.has(t.id)) offRecord.current.add(t.id);
+      else if (onRecordText.current.has(t.id)) tainted.current.add(t.id);
+      else offRecord.current.add(t.id);
     }
   }, [state.turns, offTheRecord]);
 
@@ -78,10 +82,13 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
 
   // Called when a save fires, and it uses the latest render, so a save started before the restore landed
   // still writes what is on screen now. Nothing is written before the saved conversation was looked for.
+  /** The profile whose conversation was thrown away (deleted): nothing more is written for it. */
+  const discarded = useRef<string | null>(null);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const write = useRef(() => {});
   useEffect(() => {
     write.current = () => {
-      if (profileId === null || restoredFor.current !== profileId || offTheRecord) return;
+      if (profileId === null || restoredFor.current !== profileId || discarded.current === profileId || offTheRecord) return;
       const lines = state.turns
         .filter((t) => onRecordText.current.has(t.id))
         .map((t) => ({ who: t.speaker, text: onRecordText.current.get(t.id)!, at: t.at }));
@@ -94,6 +101,7 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
   useEffect(() => {
     if (profileId === null || offTheRecord) return;
     const timer = setTimeout(() => write.current(), SAVE_DEBOUNCE_MS);
+    pending.current = timer;
     return () => clearTimeout(timer);
   }, [profileId, offTheRecord, state.turns, state.placeId, state.partnerId]);
 
@@ -103,4 +111,13 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
   }, []);
+
+  return {
+    /** Throws the saved conversation away and stops saving this profile's, including a write already waiting. */
+    discard: () => {
+      clearTimeout(pending.current);
+      discarded.current = profileId;
+      clearSession();
+    },
+  };
 }

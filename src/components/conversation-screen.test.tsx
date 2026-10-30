@@ -1712,6 +1712,11 @@ describe("ConversationScreen restore after a reload", () => {
     await waitFor(() => expect(stored()?.lines.map((l) => l.text)).toEqual(["So the physio"]), { timeout: 2000 });
     await new Promise((r) => setTimeout(r, 600));
     expect(stored()!.lines.map((l) => l.text)).toEqual(["So the physio"]);
+    // Carried on again on the record: the words said off it still stay out.
+    piece("next week", 5_000, 6_000);
+    expect(screen.getByText("So the physio moved to Thursdays next week")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(stored()!.lines.map((l) => l.text)).toEqual(["So the physio"]);
   });
 
   it("never files one profile's lines under another when switching inside the save delay", async () => {

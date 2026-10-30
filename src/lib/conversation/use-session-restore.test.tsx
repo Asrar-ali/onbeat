@@ -32,13 +32,36 @@ describe("useSessionRestore", () => {
     expect(loadSession(Date.now())?.lines.map((l) => l.text)).toEqual(["Hello"]);
   });
 
-  it("drops a pending save when the profile changes, so the old lines are never filed under the new profile", () => {
+  it("drops a pending save when the profile changes: nothing is written at the old save time, and none under the old profile", () => {
     const { rerender } = setup({ profileId: "a", turns: [turn("1", "Hello from A")] });
     act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS - 50));
-    rerender({ profileId: "b", turns: [] });
-    act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 3));
+    rerender({ profileId: "b", turns: [turn("2", "Hello from B")] });
+    // Where A's own timer would have fired: without the cancel, B's lines would already be written.
+    act(() => void vi.advanceTimersByTime(60));
+    expect(sessionStorage.getItem("onbeat.session")).toBeNull();
+    act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS));
     const snap = loadSession(Date.now());
+    expect(snap?.profileId).toBe("b");
     expect(JSON.stringify(snap)).not.toContain("Hello from A");
+  });
+
+  it("discard throws the conversation away, cancels a waiting write and stops later ones for that profile", () => {
+    const { result, rerender } = setup({ profileId: "a", turns: [turn("1", "Hello")] });
+    act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS - 50));
+    act(() => result.current.discard());
+    act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 2));
+    expect(sessionStorage.getItem("onbeat.session")).toBeNull();
+    rerender({ profileId: "a", turns: [turn("1", "Hello"), turn("2", "More")] });
+    act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 2));
+    expect(sessionStorage.getItem("onbeat.session")).toBeNull();
+  });
+
+  it("keeps a line's last on-the-record text once off-the-record words were added to it", () => {
+    const { rerender } = setup({ profileId: "a", turns: [turn("1", "So the physio")] });
+    rerender({ profileId: "a", turns: [turn("1", "So the physio moved to Thursdays")], offTheRecord: true });
+    rerender({ profileId: "a", turns: [turn("1", "So the physio moved to Thursdays next week")], offTheRecord: false });
+    act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 2));
+    expect(loadSession(Date.now())?.lines.map((l) => l.text)).toEqual(["So the physio"]);
   });
 
   it("writes on pagehide without waiting for the debounce", () => {

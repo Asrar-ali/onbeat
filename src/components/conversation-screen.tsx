@@ -463,7 +463,7 @@ function Screen() {
   }, [state.turns, learning.session, lineContext]);
 
   // A reload brings the conversation back for a few minutes. Lines put back were learned from before.
-  useSessionRestore({
+  const { discard: discardSession } = useSessionRestore({
     profileId: memory ? memoryOwner : null,
     state,
     dispatch,
@@ -704,7 +704,7 @@ function Screen() {
     const active = registry?.active();
     if (!registry || !active) return;
     await registry.remove(active.id);
-    clearSession();
+    discardSession();
     bumpProfiles();
     const next = registry.active();
     announce(`Deleted ${active.name}`);
