@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { memoryStore } from "@/lib/server/quota";
+import { memoryUsedTokens } from "./used-tokens";
 import { gate, type GateInput } from "./gate";
 import { DEFAULT_POLICY, type StandingPolicy } from "./types";
 
@@ -13,6 +13,7 @@ function input(over: Partial<GateInput> = {}): GateInput {
     call: { id: "c1", tool: "handoff.share", args: { kind: "share", title: "Questions", text: "Can I start walking practice?" } },
     tier: "external",
     summary: "Share your questions for the physio.",
+    preview: "Can I start walking practice?",
     policy: DEFAULT_POLICY,
     sessionId: "s1:chat",
     trust: { user: ["Help me ask: can I start walking practice?"], untrusted: [] },
@@ -20,7 +21,7 @@ function input(over: Partial<GateInput> = {}): GateInput {
   };
 }
 
-const opts = () => ({ secret: SECRET, store: memoryStore(() => NOW), now: () => NOW });
+const opts = () => ({ secret: SECRET, store: memoryUsedTokens(() => NOW), now: () => NOW });
 
 describe("gate", () => {
   it("runs read and draft tools without asking", async () => {
@@ -101,6 +102,17 @@ describe("gate", () => {
       opts(),
     );
     expect(d).toMatchObject({ kind: "ask", warning: false });
+  });
+
+  it("refuses an approved action when it can't tell whether the yes was already used", async () => {
+    const o = opts();
+    const asked = await gate(input(), o);
+    if (asked.kind !== "ask") throw new Error("expected ask");
+    const broken = { markUsed: async () => Promise.reject(new Error("upstash 500")) };
+    expect(await gate(input({ grant: { actionId: "c1", token: asked.token } }), { ...o, store: broken })).toEqual({
+      kind: "refuse",
+      reason: "Approvals can't be checked right now, so nothing was done. Try again in a moment.",
+    });
   });
 
   it("refuses everything that needs a yes when there is no secret to sign with", async () => {

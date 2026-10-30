@@ -2,10 +2,10 @@ import { APICallError } from "ai";
 import { adaptation } from "@/harness/ability/capacity";
 import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 import { checkHealthFacts, HEALTH_PACKS } from "@/harness/policy/hooks";
+import { usedTokens } from "@/harness/policy/used-tokens";
 import { logRoute } from "@/harness/router";
 import { registerCoreTools } from "@/harness/tools/core";
 import { toolForModelName } from "@/harness/tools/registry";
-import { counterStore } from "@/lib/server/quota";
 import { retryAfterMs } from "@/lib/server/providers";
 import { sessionSecret } from "@/lib/server/session";
 import { handleCall, resolvePending, type TurnState } from "./calls";
@@ -30,6 +30,8 @@ const TOO_MANY = "Too many things at once, so this wasn't done. Ask again after 
 const merge = (a: Waiting | null, b: Waiting): Waiting => (a === "needs_approval" || b === "needs_approval" ? "needs_approval" : "client_tool");
 
 const stop = (reason: StopReason, message?: string): AgentEvent => (message ? { t: "stop", reason, message } : { t: "stop", reason });
+/** A stop the browser continues from carries the steps used so far, which it sends back. */
+const pause = (reason: Waiting, steps: number): AgentEvent => ({ t: "stop", reason, steps });
 
 /**
  * One stateless turn. First the calls left waiting by the last turn are settled (the browser's
@@ -43,6 +45,8 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
   const maxSteps = opts.maxSteps ?? AGENT_LIMITS.maxSteps;
   const maxOutputTokens = opts.maxOutputTokens ?? AGENT_LIMITS.maxOutputTokens;
   registerCoreTools();
+  // Steps count across the turns of one request (browser tools, approvals), from what the browser says.
+  let steps = Math.min(maxSteps, Math.max(0, Math.floor(req.continuation?.steps ?? 0)));
 
   try {
     const history = readHistory(req.messages);
@@ -63,9 +67,9 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
     const state: TurnState = {
       req,
       ctx,
-      trust: { user: history.userTexts, untrusted: history.untrustedTexts },
+      trust: { user: history.userTexts, untrusted: history.untrustedTexts, known: req.notes.map((n) => n.text) },
       secret: sessionSecret(env),
-      store: counterStore(env),
+      store: usedTokens(env),
       now: Date.now,
     };
 
@@ -75,7 +79,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
       if (r.kind === "waiting") waiting = merge(waiting, r.reason);
       else p.outcome = r.outcome;
     }
-    if (waiting) return yield stop(waiting);
+    if (waiting) return yield pause(waiting, steps);
     if (signal?.aborted) return yield stop("aborted");
     if (!backends.models.length) return yield stop("error", FAILED_MESSAGE);
 
@@ -83,7 +87,6 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
     const instructions = buildInstructions(req, ctx.maxReplyWords);
     let model = 0;
     let fellBack = false;
-    let steps = 0;
     let used = 0;
 
     for (;;) {
@@ -136,7 +139,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
         calls.push({ ...call, outcome: r.kind === "done" ? r.outcome : undefined });
         if (r.kind === "waiting") waiting = merge(waiting, r.reason);
       }
-      if (waiting) return yield stop(waiting);
+      if (waiting) return yield pause(waiting, steps);
       appendStep(history, outcome.text, calls);
     }
   } catch {

@@ -1,6 +1,6 @@
-import type { CounterStore } from "@/lib/server/quota";
 import { gate } from "@/harness/policy/gate";
 import type { Trust } from "@/harness/policy/hooks";
+import type { UsedTokens } from "@/harness/policy/used-tokens";
 import { ToolError } from "@/harness/tools/core";
 import { getTool } from "@/harness/tools/registry";
 import type { PastCall } from "./history";
@@ -12,7 +12,7 @@ export interface TurnState {
   ctx: ToolContext;
   trust: Trust;
   secret: string | null;
-  store: CounterStore;
+  store: UsedTokens;
   now: () => number;
 }
 
@@ -28,6 +28,7 @@ export const NOT_APPROVED = "The person didn't approve this, so nothing was done
 type AnyTool = ToolDef<any, any>;
 
 const summaryOf = (def: AnyTool, args: unknown) => def.summary?.(args) ?? `Use ${def.name}.`;
+const previewOf = (def: AnyTool, args: unknown) => def.preview?.(args) ?? JSON.stringify(args, null, 2);
 
 /** The post-hook: a receipt for anything that changed the person's data or left for their apps. */
 function receipt(def: AnyTool, id: string, args: unknown, result: unknown, at: number): AgentEvent | null {
@@ -52,8 +53,17 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   if (!def || !parsed?.success) return yield* done(call.id, { ok: false, error: BAD_ARGS });
   const args = parsed.data;
 
+  // Pre-hooks (the reply guard, the health check): what fails them is never put to the person.
+  if (def.precheck) {
+    try {
+      await def.precheck(args, state.ctx);
+    } catch (err) {
+      return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : FAILED });
+    }
+  }
+
   const decision = await gate(
-    { call: { id: call.id, tool: def.name, args }, tier: def.tier, summary: summaryOf(def, args), policy: state.req.policy, sessionId: state.req.sessionId, grant: opts.grant, trust: state.trust },
+    { call: { id: call.id, tool: def.name, args }, tier: def.tier, summary: summaryOf(def, args), preview: previewOf(def, args), policy: state.req.policy, sessionId: state.req.sessionId, grant: opts.grant, trust: state.trust },
     { secret: state.secret, store: state.store, now: state.now },
   );
   if (decision.kind === "refuse") return yield* done(call.id, { ok: false, error: decision.reason });

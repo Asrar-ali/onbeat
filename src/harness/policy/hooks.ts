@@ -30,14 +30,34 @@ function strings(value: unknown, out: string[] = []): string[] {
 export interface Trust {
   user: string[];
   untrusted: string[];
+  /** The person's notes: a phone number in them is theirs to use. */
+  known?: string[];
+}
+
+/** The digits of each phone-like run in `text` ("+1 (555) 010-0100" is "15550100100"). */
+function phoneDigits(texts: string[]): string[] {
+  return texts.flatMap((t) => [...t.matchAll(/\+?\d[\d\s().-]*\d|\d/g)].map((m) => m[0].replace(/\D/g, "")));
+}
+
+/** True when the recipient's number appears in untrusted text but not in what the person typed or their notes. */
+function untrustedRecipient(args: unknown, trust: Trust): boolean {
+  const to = args && typeof args === "object" ? (args as { to?: unknown }).to : undefined;
+  const digits = typeof to === "string" ? to.replace(/\D/g, "") : "";
+  if (digits.length < 3) return false;
+  // The same number, give or take a country code in front.
+  const same = (r: string) => r === digits || (Math.min(r.length, digits.length) >= 7 && (r.endsWith(digits) || digits.endsWith(r)));
+  const has = (runs: string[]) => runs.some(same);
+  return has(phoneDigits(trust.untrusted)) && !has(phoneDigits([...trust.user, ...(trust.known ?? [])]));
 }
 
 /**
  * True when any string in `args` shares a run of 12 or more characters (any case, spaces folded) with
- * untrusted text that the person did not also type themselves.
+ * untrusted text that the person did not also type themselves, or when the recipient's phone number
+ * (`to`, digits only) comes from untrusted text and not from the person or their notes.
  */
 export function untrustedOrigin(args: unknown, trust: Trust): boolean {
   if (!trust.untrusted.length) return false;
+  if (untrustedRecipient(args, trust)) return true;
   const outside = new Set<string>();
   for (const t of trust.untrusted) windows(t, outside);
   const own = new Set<string>();

@@ -70,6 +70,9 @@ describe("core tools", () => {
     await expect(run("handoff.share", { kind: "sms", title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
     await expect(run("handoff.share", { kind: "call", to: "javascript:alert(1)", title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
     await expect(run("handoff.share", { kind: "email", to: "not an email?x=1", title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
+    for (const to of ["a,b@x.example", "a;b@x.example", "a@x.example,c@y.example"]) {
+      await expect(run("handoff.share", { kind: "email", to, title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
+    }
   });
 
   it("summarises an action in plain words for the approval card", () => {

@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const action: ProposedAction = { id: "c9", tool: "handoff.share", args: { kind: "share", title: "Q", text: "Can I walk further?" }, tier: "external", summary: 'Share "Q" from your device.' };
+const action: ProposedAction = { id: "c9", tool: "handoff.share", args: { kind: "share", title: "Q", text: "Can I walk further?" }, tier: "external", summary: 'Share "Q" from your device.', preview: "Title: Q\n\nCan I walk further?" };
 
 describe("useAgentSession", () => {
   it("runs notes.search against the profile's memory and sends the result back", async () => {
@@ -173,6 +173,79 @@ describe("useAgentSession", () => {
     act(() => result.current.send("Try again"));
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
     expect(bodies[2].approvals).toEqual([{ actionId: "c9", token: "tok" }]);
+  });
+
+  it("stops going back on its own after 8 steps in total, and starts counting again on a new message", async () => {
+    // A server whose model always asks for notes.search, and reports the steps it was told plus one.
+    let n = 0;
+    const loop = async () => {
+      const steps = (bodies.at(-1)?.continuation?.steps ?? 0) + 1;
+      return ndjson([{ t: "client_tool", id: `c${++n}`, tool: "notes.search", args: { query: "physio" } }, { t: "stop", reason: "client_tool", steps }]);
+    };
+    replies = Array.from({ length: 30 }, () => loop);
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Who is my physio?"));
+    await waitFor(() => expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "max_steps" }));
+    expect(fetchImpl).toHaveBeenCalledTimes(8);
+    expect(bodies.map((b) => b.continuation?.steps ?? 0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(result.current.status).toBe("idle");
+
+    act(() => result.current.send("Again"));
+    await waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThanOrEqual(9));
+    expect(bodies[8].continuation).toBeUndefined();
+    act(() => result.current.stop());
+  });
+
+  it("counts a step for every round trip even if the server reports fewer", async () => {
+    let n = 0;
+    replies = Array.from({ length: 30 }, () => async () => ndjson([{ t: "client_tool", id: `c${++n}`, tool: "notes.search", args: { query: "x" } }, { t: "stop", reason: "client_tool", steps: 0 }]));
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Loop"));
+    await waitFor(() => expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "max_steps" }));
+    expect(fetchImpl).toHaveBeenCalledTimes(8);
+  });
+
+  it("cuts a message over 16,000 characters, and says so for a document", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("a".repeat(20_000), { untrusted: true }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    expect(bodies[0].messages[0].content).toBe(`${"a".repeat(16_000)}\n[…cut: the rest was too long]`);
+    act(() => result.current.send("b".repeat(20_000)));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[1].messages.at(-1)!.content).toBe("b".repeat(16_000));
+  });
+
+  it("clear() forgets the kept conversation and any pending approval", async () => {
+    replies = [
+      async () => ndjson([{ t: "needs_approval", action, token: "tok" }, { t: "stop", reason: "needs_approval", steps: 1 }]),
+      async () => ndjson([{ t: "stop", reason: "done" }]),
+    ];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Share it"));
+    await waitFor(() => expect(result.current.status).toBe("waiting_approval"));
+    await waitFor(async () => expect(await d.kv.get("agent-session:p1")).toBeDefined());
+
+    act(() => result.current.clear());
+    expect(result.current.events).toEqual([]);
+    expect(result.current.status).toBe("idle");
+    await waitFor(async () => expect(await d.kv.get("agent-session:p1")).toBeUndefined());
+    act(() => result.current.approve(action, "tok"));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.send("New start"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[1].messages).toEqual([{ role: "user", content: "New start" }]);
+    expect(bodies[1].sessionId).not.toBe(bodies[0].sessionId);
   });
 
   it("keeps the conversation for the profile across a remount", async () => {

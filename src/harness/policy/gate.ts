@@ -1,13 +1,15 @@
-import type { CounterStore } from "@/lib/server/quota";
 import { consumeApproval, signApproval, verifyApproval } from "./approval";
 import { untrustedOrigin, UNTRUSTED_WARNING, type Trust } from "./hooks";
 import type { ApprovalGrant, ProposedAction, RiskTier, StandingPolicy } from "./types";
+import type { UsedTokens } from "./used-tokens";
 
 export interface GateInput {
   call: { id: string; tool: string; args: unknown };
   tier: RiskTier;
   /** Plain words for the approval card. */
   summary: string;
+  /** The full outbound body, for the approval card. */
+  preview: string;
   policy: StandingPolicy;
   /** The cookie session joined with the client's conversation id. */
   sessionId: string;
@@ -25,11 +27,12 @@ export interface GateOptions {
   /** SESSION_SECRET; null when it is not set, and then nothing that needs a yes can run. */
   secret: string | null;
   /** Remembers used tokens. */
-  store: CounterStore;
+  store: UsedTokens;
   now?: () => number;
 }
 
 const REFUSED = "That approval doesn't match this action, or was already used. Nothing was done.";
+const UNCHECKABLE = "Approvals can't be checked right now, so nothing was done. Try again in a moment.";
 
 /**
  * Decides whether a tool call runs now, waits for the person's yes, or is refused. `read`, `draft`
@@ -47,7 +50,7 @@ export async function gate(input: GateInput, opts: GateOptions): Promise<GateDec
   const warning = tier === "external" && untrustedOrigin(call.args, input.trust);
   const ask = (): GateDecision => ({
     kind: "ask",
-    action: { id: call.id, tool: call.tool, args: call.args, tier, summary: warning ? `${UNTRUSTED_WARNING} ${input.summary}` : input.summary },
+    action: { id: call.id, tool: call.tool, args: call.args, tier, summary: warning ? `${UNTRUSTED_WARNING} ${input.summary}` : input.summary, preview: input.preview },
     token: signApproval({ ...signed, warned: warning }, opts.secret!, now),
     warning,
   });
@@ -58,6 +61,13 @@ export async function gate(input: GateInput, opts: GateOptions): Promise<GateDec
   if (!verified.ok) return { kind: "refuse", reason: REFUSED };
   // The person said yes to a card that didn't warn them: show them the warning first.
   if (warning && !verified.warned) return ask();
-  if (!(await consumeApproval(input.grant.token, verified.expires, opts.store, now))) return { kind: "refuse", reason: REFUSED };
+  let first: boolean;
+  try {
+    first = await consumeApproval(input.grant.token, verified.expires, opts.store, now);
+  } catch {
+    // Fail closed: if the store can't say the yes is unused, it isn't used.
+    return { kind: "refuse", reason: UNCHECKABLE };
+  }
+  if (!first) return { kind: "refuse", reason: REFUSED };
   return { kind: "run" };
 }

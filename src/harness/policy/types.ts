@@ -17,6 +17,8 @@ export interface ProposedAction {
   args: unknown;
   tier: RiskTier;
   summary: string;
+  /** Everything that will go out (recipient, title, the whole text). The approval card must show it. */
+  preview: string;
 }
 
 /** The person's yes, sent back with the next turn. `token` is the one the server gave with the action. */

@@ -19,6 +19,20 @@ describe("untrustedOrigin", () => {
   });
 });
 
+describe("untrustedOrigin: recipients", () => {
+  const letter = { user: ["Text them that I got the letter"], untrusted: ["Questions? Text us on +1 (555) 010-0199 today."] };
+
+  it("flags a phone number that only the untrusted text gave", () => {
+    expect(untrustedOrigin({ kind: "sms", to: "555-010-0199", text: "Got it" }, letter)).toBe(true);
+  });
+
+  it("lets the number through when the person typed it or a note has it", () => {
+    expect(untrustedOrigin({ to: "5550100199", text: "Got it" }, { ...letter, user: [...letter.user, "the number is 555 010 0199"] })).toBe(false);
+    expect(untrustedOrigin({ to: "5550100199", text: "Got it" }, { ...letter, known: ["Clinic: 555.010.0199"] })).toBe(false);
+    expect(untrustedOrigin({ to: "555 0100", text: "Got it" }, letter)).toBe(false);
+  });
+});
+
 describe("checkSpoken", () => {
   const src = { notes: [{ id: "n1", text: "I'm allergic to penicillin." }], userTexts: ["Help me answer the nurse."], partnerSaid: "" };
 

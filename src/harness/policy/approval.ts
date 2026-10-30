@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { CounterStore } from "@/lib/server/quota";
+import type { UsedTokens } from "./used-tokens";
 
 /** How long the person has to say yes. Slow is fine; a yes from yesterday is not. */
 export const APPROVAL_TTL_MS = 2 * 60 * 60_000;
@@ -57,11 +57,11 @@ export function verifyApproval(token: string, a: SignedAction, secret: string, n
 }
 
 /**
- * True the first time a token is used, false after. Counted in the quota store (Upstash when it is
- * set up, so every server instance agrees), kept until the token would have expired anyway.
+ * True the first time a token is used, false after. Kept in the used-token store (see used-tokens.ts)
+ * until the token would have expired anyway. Throws when the store can't answer.
  */
-export async function consumeApproval(token: string, expires: number, store: CounterStore, now: number = Date.now()): Promise<boolean> {
+export async function consumeApproval(token: string, expires: number, store: UsedTokens, now: number = Date.now()): Promise<boolean> {
   const ttl = Math.max(1, Math.ceil((expires - now) / 1000));
   const key = `onbeat:approval:${createHash("sha256").update(token).digest("base64url")}`;
-  return (await store.incr(key, ttl)) === 1;
+  return store.markUsed(key, ttl);
 }

@@ -100,7 +100,7 @@ describe("runAgentTurn", () => {
     const events = await collect(request());
     expect(events).toEqual([
       { t: "client_tool", id: "c1", tool: "notes.search", args: { query: "physio" } },
-      { t: "stop", reason: "client_tool" },
+      { t: "stop", reason: "client_tool", steps: 1 },
     ]);
   });
 
@@ -132,7 +132,33 @@ describe("runAgentTurn", () => {
     expect(kinds(events)).toEqual(["needs_approval", "stop"]);
     const ask = events.find((e) => e.t === "needs_approval")!;
     expect(ask).toMatchObject({ action: { id: "c1", tool: "handoff.share", tier: "external", args: share, summary: expect.stringContaining("Physio questions") } });
-    expect(stopOf(events)).toEqual({ t: "stop", reason: "needs_approval" });
+    expect(stopOf(events)).toEqual({ t: "stop", reason: "needs_approval", steps: 1 });
+  });
+
+  it("never asks the person to share a message that adds a medication nothing backs", async () => {
+    const bad = { kind: "share", title: "For Priya", text: "I take 20 mg of gabapentin for the pain." };
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", bad), finish("tool-calls")], [...text("I'll ask you first."), finish()]]) });
+    const events = await collect(request({ pack: "physio" }));
+    expect(events.some((e) => e.t === "needs_approval")).toBe(false);
+    expect(events.find((e) => e.t === "tool_result")).toMatchObject({ id: "c1", ok: false, error: expect.stringMatching(/^The message: /) });
+    expect(stopOf(events)).toEqual({ t: "stop", reason: "done" });
+  });
+
+  it("asks the health checker about a share in a health pack before the card is shown", async () => {
+    checkAnswer.mockResolvedValue("invented");
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", { kind: "share", title: "Update", text: "My leg feels much worse." }), finish("tool-calls")], [...text("OK."), finish()]]) });
+    const events = await collect(request({ pack: "physio" }));
+    expect(events.some((e) => e.t === "needs_approval")).toBe(false);
+    expect(events.find((e) => e.t === "tool_result")).toMatchObject({ ok: false, error: expect.stringMatching(/health detail/) });
+  });
+
+  it("puts the whole outgoing message on the approval card", async () => {
+    const long = { kind: "sms", to: "555 0100", title: "Physio questions", text: "Can I start walking practice? Can we try the stairs with the rail? Can you write the plan down for me, please?" };
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", long), finish("tool-calls")]]) });
+    const ask = (await collect(request())).find((e) => e.t === "needs_approval");
+    if (ask?.t !== "needs_approval") throw new Error("expected approval");
+    expect(ask.action.preview).toBe(`Text message to 555 0100\nTitle: Physio questions\n\n${long.text}`);
+    expect(ask.action.summary.length).toBeLessThan(long.text.length + 40);
   });
 
   async function approvalTurn() {
@@ -190,6 +216,39 @@ describe("runAgentTurn", () => {
     expect(stopOf(events)).toEqual({ t: "stop", reason: "max_steps" });
     expect(model.doStreamCalls).toHaveLength(8);
     expect(events.filter((e) => e.t === "tool_result" && e.ok)).toHaveLength(8);
+  });
+
+  it("stops with max_steps after 8 steps in total across round trips to the browser", async () => {
+    let n = 0;
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({ chunks: [call(`s${++n}`, "notes_search", { query: "physio" }), finish("tool-calls")] as never[] }),
+      }),
+    });
+    models.push({ entry: entry("a"), model });
+    let req = request();
+    let last: AgentEvent | undefined;
+    for (let trip = 0; trip < 20; trip++) {
+      const events = await collect(req);
+      last = stopOf(events);
+      if (last?.t !== "stop" || last.reason !== "client_tool") break;
+      const asked = events.find((e) => e.t === "client_tool");
+      if (asked?.t !== "client_tool") throw new Error("expected a browser tool");
+      req = {
+        ...req,
+        messages: [...req.messages, { role: "tool", toolCallId: asked.id, content: JSON.stringify({ tool: asked.tool, args: asked.args }) }],
+        clientResults: [{ id: asked.id, ok: true, result: [] }],
+        continuation: { steps: last.steps ?? 0 },
+      };
+    }
+    expect(last).toEqual({ t: "stop", reason: "max_steps" });
+    expect(model.doStreamCalls).toHaveLength(8);
+  });
+
+  it("doesn't let a continuation claim more steps than the limit, or fewer than none", async () => {
+    models.push({ entry: entry("a"), model: scripted([[...text("Hi."), finish()]]) });
+    expect(stopOf(await collect(request({ continuation: { steps: 99 } })))).toEqual({ t: "stop", reason: "max_steps" });
+    expect(stopOf(await collect(request({ continuation: { steps: -3 } })))).toEqual({ t: "stop", reason: "done" });
   });
 
   it("handles at most 4 tool calls from one step and tells the model about the rest", async () => {
@@ -279,7 +338,7 @@ describe("runAgentTurn", () => {
     });
     expect(approved).toEqual([
       { t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Please give me time." } },
-      { t: "stop", reason: "client_tool" },
+      { t: "stop", reason: "client_tool", steps: 0 },
     ]);
   });
 });

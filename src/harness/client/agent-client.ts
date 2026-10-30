@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { readEvents } from "@/harness/agent/events";
-import { AGENT_LIMITS, FAILED_MESSAGE, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
+import { AGENT_LIMITS, CUT_NOTE, FAILED_MESSAGE, MESSAGE_MAX_CHARS, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
 import { DEFAULT_POLICY } from "@/harness/policy/types";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
@@ -30,6 +30,8 @@ export interface AgentSessionApi {
   approve(a: ProposedAction, token: string): void;
   deny(actionId: string): void;
   stop(): void;
+  /** Forgets the conversation: what is kept on this device and any pending approvals. */
+  clear(): void;
   status: AgentStatus;
 }
 
@@ -68,6 +70,8 @@ export class AgentSession {
   /** Actions shown to the person and not yet answered. */
   private pending = new Map<string, ProposedAction>();
   private controller: AbortController | null = null;
+  /** Model steps used on the current request, across its automatic follow-up turns. */
+  private steps = 0;
   /** Bumped by stop(): anything still arriving from an older turn is ignored. */
   private generation = 0;
   private listeners = new Set<() => void>();
@@ -108,9 +112,13 @@ export class AgentSession {
   }
 
   send = (text: string, opts: { untrusted?: boolean } = {}): void => {
-    const content = text.trim();
-    if (!content) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    // The server takes 16,000 characters a message. A document says it was cut; typing just stops there.
+    const long = trimmed.length > MESSAGE_MAX_CHARS;
+    const content = long ? (opts.untrusted ? `${trimmed.slice(0, MESSAGE_MAX_CHARS)}\n${CUT_NOTE}` : trimmed.slice(0, MESSAGE_MAX_CHARS)) : trimmed;
     this.messages.push(opts.untrusted ? { role: "user", content, untrusted: true, source: "document" } : { role: "user", content });
+    this.steps = 0;
     void this.turn();
   };
 
@@ -123,6 +131,19 @@ export class AgentSession {
   deny = (actionId: string): void => {
     if (!this.pending.delete(actionId)) return;
     if (!this.pending.size) void this.turn();
+  };
+
+  clear = (): void => {
+    this.dispose();
+    this.pending.clear();
+    this.grants = [];
+    this.results = [];
+    this.messages = [];
+    this.events = [];
+    this.steps = 0;
+    this.sessionId = crypto.randomUUID();
+    this.setStatus("idle");
+    void this.deps.kv.del(sessionKey(this.profileId)).catch(() => {});
   };
 
   stop = (): void => {
@@ -164,7 +185,9 @@ export class AgentSession {
       const m = this.messages.find((x) => x.role === "tool" && x.toolCallId === e.id);
       if (!m) return;
       const record = JSON.parse(m.content) as ToolRecord;
-      m.content = JSON.stringify(e.ok ? { tool: record.tool, args: record.args, ok: true, result: e.result } : { tool: record.tool, args: record.args, ok: false, error: e.error });
+      const full = JSON.stringify(e.ok ? { tool: record.tool, args: record.args, ok: true, result: e.result } : { tool: record.tool, args: record.args, ok: false, error: e.error });
+      // A result too long to send again is kept as a note that it was cut.
+      m.content = full.length <= MESSAGE_MAX_CHARS ? full : JSON.stringify({ tool: record.tool, args: record.args, ok: e.ok, result: CUT_NOTE });
     }
   }
 
@@ -187,6 +210,7 @@ export class AgentSession {
       policy: this.deps.policy ?? DEFAULT_POLICY,
       ...(this.deps.pack ? { pack: this.deps.pack } : {}),
       ...(this.deps.privateMode ? { privateMode: true } : {}),
+      ...(this.steps > 0 ? { continuation: { steps: this.steps } } : {}),
     };
     // The oldest lines go first when the conversation is too big to send.
     while (body.messages.length > 1 && new TextEncoder().encode(JSON.stringify(body)).length > BODY_BUDGET) body.messages = body.messages.slice(1);
@@ -203,6 +227,7 @@ export class AgentSession {
     this.setStatus("running");
 
     let reason: string | null = null;
+    let reported = 0;
     const toRun: { id: string; tool: string; args: unknown }[] = [];
     const sent = { grants: this.grants, results: this.results };
     let reached = false;
@@ -228,7 +253,10 @@ export class AgentSession {
         this.push(e);
         if (e.t === "client_tool") toRun.push(e);
         if (e.t === "needs_approval") this.pending.set(e.action.id, e.action);
-        if (e.t === "stop") reason = e.reason;
+        if (e.t === "stop") {
+          reason = e.reason;
+          reported = e.steps ?? 0;
+        }
       }
     } catch (err) {
       if (!current()) return;
@@ -248,7 +276,16 @@ export class AgentSession {
       if (!current()) return;
     }
     void this.persist();
+    // The count only goes up: a turn that hands back a browser tool used at least one step,
+    // whatever the server says.
+    if (reason === "client_tool" || reason === "needs_approval") this.steps = Math.max(this.steps + (reason === "client_tool" ? 1 : 0), reported);
     if (this.pending.size) return this.setStatus("waiting_approval");
+    if (this.results.length && this.steps >= AGENT_LIMITS.maxSteps) {
+      // Out of steps: the browser stops going back on its own.
+      this.results = [];
+      this.push({ t: "stop", reason: "max_steps" });
+      return this.setStatus("idle");
+    }
     if (this.results.length) return this.turn();
     if (reason === null) {
       this.push({ t: "stop", reason: "error", message: FAILED_MESSAGE });
@@ -272,7 +309,7 @@ function browserDeps(profileId: string): AgentSessionDeps {
   let memory: Promise<MemoryStore> | null = null;
   return {
     fetchImpl: (input, init) => fetchWithSession(input, init),
-    // Prefer passing the app's open store: two open copies of one profile would each save their own.
+    // The same store the rest of the app has open for this profile (openProfileMemory shares it).
     memory: () =>
       (memory ??= import("@/lib/memory/browser").then(async ({ getBrowserRegistry, openProfileMemory }) => openProfileMemory(await getBrowserRegistry(), profileId))),
     async ability() {
@@ -308,5 +345,5 @@ export function useAgentSession(profileId: string, deps?: Partial<AgentSessionDe
   }, [session]);
 
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
-  return { events: snapshot.events, status: snapshot.status, send: session.send, approve: session.approve, deny: session.deny, stop: session.stop };
+  return { events: snapshot.events, status: snapshot.status, send: session.send, approve: session.approve, deny: session.deny, stop: session.stop, clear: session.clear };
 }

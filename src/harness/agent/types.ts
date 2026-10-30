@@ -41,8 +41,12 @@ export interface ToolDef<A, R> {
   /** Server-side; external tools return a Handoff, never send. Client tools are run by the browser instead. */
   run(args: A, ctx: ToolContext): Promise<R>;
   where: "server" | "client";
-  /** Plain words for the approval card and the receipt. */
+  /** Plain words for the approval card and the receipt. Short. */
   summary?(args: A): string;
+  /** Everything the action would send or save, in full, for the approval card. */
+  preview?(args: A): string;
+  /** A pre-hook run before the gate: throws a ToolError for something that must never be put to the person. */
+  precheck?(args: A, ctx: ToolContext): Promise<void>;
 }
 
 export type StopReason = "done" | "needs_approval" | "client_tool" | "max_steps" | "budget" | "error" | "aborted";
@@ -56,7 +60,8 @@ export type AgentEvent =
   | { t: "needs_approval"; action: ProposedAction; token: string }
   /** An approved or local action ran. `handoff` is what the person's app should open, for an external one. */
   | { t: "receipt"; actionId: string; tool: string; summary: string; at: number; handoff?: Handoff }
-  | { t: "stop"; reason: StopReason; message?: string };
+  /** `steps`: the model steps used so far for this request, on stops the browser continues from. */
+  | { t: "stop"; reason: StopReason; message?: string; steps?: number };
 
 export interface AgentMessage {
   role: "user" | "assistant" | "tool";
@@ -84,6 +89,8 @@ export interface AgentTurnRequest {
   pack?: string;
   policy: StandingPolicy;
   privateMode?: boolean;
+  /** Steps already used on this request by earlier turns (browser tools, approvals). Reset on each new message. */
+  continuation?: { steps: number };
 }
 
 /** What a role "tool" message holds. */
@@ -104,6 +111,10 @@ export const AGENT_LIMITS = {
   messages: 40,
   notes: 20,
 } as const;
+
+/** Longest message, in characters; longer ones are cut and marked. */
+export const MESSAGE_MAX_CHARS = 16_000;
+export const CUT_NOTE = "[…cut: the rest was too long]";
 
 /** What the person sees when a turn fails. */
 export const FAILED_MESSAGE = "OnBeat couldn't finish that. Nothing was sent.";

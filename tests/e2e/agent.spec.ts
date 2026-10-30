@@ -88,7 +88,7 @@ test("hands notes.search to the browser", async ({ page }) => {
   const api = await withCookie(page);
   const { events } = await post(api, turn({ messages: [{ role: "user", content: "/search physio" }] }));
   expect(events[0]).toMatchObject({ t: "client_tool", tool: "notes.search", args: { query: "physio" } });
-  expect(events.at(-1)).toEqual({ t: "stop", reason: "client_tool" });
+  expect(events.at(-1)).toEqual({ t: "stop", reason: "client_tool", steps: 1 });
 });
 
 test("shares only after approval, once, and gives a receipt with the handoff", async ({ page }) => {
@@ -99,7 +99,7 @@ test("shares only after approval, once, and gives a receipt with the handoff", a
   if (ask?.t !== "needs_approval") throw new Error("expected an approval card");
   expect(ask.action).toMatchObject({ tool: "handoff.share", tier: "external", args: { kind: "share", title: "From OnBeat", text: "Can I walk further?" } });
   expect(asked.events.some((e) => e.t === "receipt" || e.t === "tool_result")).toBe(false);
-  expect(asked.events.at(-1)).toEqual({ t: "stop", reason: "needs_approval" });
+  expect(asked.events.at(-1)).toEqual({ t: "stop", reason: "needs_approval", steps: 1 });
 
   const approved = turn({
     messages: [...first.messages, { role: "tool", toolCallId: ask.action.id, content: JSON.stringify({ tool: ask.action.tool, args: ask.action.args }) }],

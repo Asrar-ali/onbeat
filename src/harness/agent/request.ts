@@ -1,5 +1,21 @@
 import { z } from "zod";
-import { AGENT_LIMITS, type AgentTurnRequest } from "./types";
+import { AGENT_LIMITS, CUT_NOTE, MESSAGE_MAX_CHARS, type AgentTurnRequest } from "./types";
+
+/**
+ * A message over 16,000 characters is cut, not refused, so one long paste can't break the
+ * conversation. A tool record keeps its JSON: only its result is replaced by the note.
+ */
+export function fitMessage(role: "user" | "assistant" | "tool", content: string): string {
+  if (content.length <= MESSAGE_MAX_CHARS) return content;
+  if (role === "tool") {
+    try {
+      const record = JSON.parse(content) as { tool?: unknown; args?: unknown; ok?: unknown };
+      const cut = JSON.stringify({ tool: record.tool, args: record.args, ...(typeof record.ok === "boolean" ? { ok: record.ok, result: CUT_NOTE } : {}) });
+      if (cut.length <= MESSAGE_MAX_CHARS) return cut;
+    } catch {}
+  }
+  return `${content.slice(0, MESSAGE_MAX_CHARS)}\n${CUT_NOTE}`;
+}
 
 const Tier = z.enum(["auto", "ask"]);
 const Id = z.string().min(1).max(100);
@@ -9,13 +25,16 @@ export const AgentTurnRequestSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
   messages: z
     .array(
-      z.object({
-        role: z.enum(["user", "assistant", "tool"]),
-        content: z.string().max(16_000),
-        toolCallId: Id.optional(),
-        untrusted: z.boolean().optional(),
-        source: z.enum(["document", "partner"]).optional(),
-      }),
+      z
+        .object({
+          role: z.enum(["user", "assistant", "tool"]),
+          // The 64 KB body limit bounds it; anything over 16,000 characters is cut below.
+          content: z.string(),
+          toolCallId: Id.optional(),
+          untrusted: z.boolean().optional(),
+          source: z.enum(["document", "partner"]).optional(),
+        })
+        .transform((m) => ({ ...m, content: fitMessage(m.role, m.content) })),
     )
     .min(1)
     .max(AGENT_LIMITS.messages),
@@ -30,4 +49,5 @@ export const AgentTurnRequestSchema = z.object({
   // `external` can't be set: it always asks, so an extra key is dropped.
   policy: z.object({ read: Tier, draft: Tier, local: Tier }),
   privateMode: z.boolean().optional(),
+  continuation: z.object({ steps: z.number().int().min(0).max(100) }).optional(),
 }) satisfies z.ZodType<AgentTurnRequest>;

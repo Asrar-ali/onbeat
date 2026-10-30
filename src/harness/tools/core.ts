@@ -52,6 +52,7 @@ const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
   args: NotesProposeArgs,
   run: inBrowser("notes.propose"),
   summary: (a) => `Add a note: "${short(a.text)}"`,
+  preview: (a) => a.text,
 };
 
 const phraseSave: ToolDef<z.infer<typeof PhraseSaveArgs>, never> = {
@@ -62,6 +63,7 @@ const phraseSave: ToolDef<z.infer<typeof PhraseSaveArgs>, never> = {
   args: PhraseSaveArgs,
   run: inBrowser("phrase.save"),
   summary: (a) => `Save "${short(a.text)}" to your phrases.`,
+  preview: (a) => a.text,
 };
 
 const skillLoad: ToolDef<z.infer<typeof SkillLoadArgs>, { name: string; text: string }> = {
@@ -102,7 +104,7 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, { title: string;
 };
 
 const PHONE = /^\+?[\d\s().-]{2,30}$/;
-const EMAIL = /^[^\s@?&#/:]+@[^\s@?&#/:]+\.[^\s@?&#/:]+$/;
+const EMAIL = /^[^\s@?&#/:,;]+@[^\s@?&#/:,;]+\.[^\s@?&#/:,;]+$/;
 
 /** The link the person's device opens. Only phone numbers and email addresses are let into it. */
 function handoffHref(a: z.infer<typeof HandoffShareArgs>): string | undefined {
@@ -132,6 +134,19 @@ const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: HandoffShareArgs,
+  // The words leave the device, so they get the same checks as words the person says (no word limit).
+  async precheck(args, ctx) {
+    // A title is a label in title case, not a sentence, so its capitals aren't read as names;
+    // medications, doses and body parts in it are still checked.
+    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
+    await checkDraft(args.text, ctx, undefined, "The message");
+    handoffHref(args);
+  },
+  preview(a) {
+    const to = { sms: "Text message to", email: "Email to", call: "Call", share: "", print: "" }[a.kind];
+    const lines = [`Title: ${a.title}`, "", a.text];
+    return (to && a.to ? [`${to} ${a.to}`, ...lines] : lines).join("\n");
+  },
   async run(args) {
     const href = handoffHref(args);
     return href ? { kind: args.kind, href, title: args.title, text: args.text } : { kind: args.kind, title: args.title, text: args.text };

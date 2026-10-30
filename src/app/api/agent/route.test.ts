@@ -77,6 +77,18 @@ describe("POST /api/agent", () => {
     expect(turn).toHaveBeenCalledTimes(1);
   });
 
+  it("cuts a single message over 16,000 characters instead of refusing it", async () => {
+    const res = await post({ ...body, messages: [{ role: "user", content: "x".repeat(20_000) }] });
+    expect(res.status).toBe(200);
+    expect(turn.mock.calls[0][0].messages[0].content).toBe(`${"x".repeat(16_000)}\n[…cut: the rest was too long]`);
+  });
+
+  it("keeps a cut tool record readable", async () => {
+    const content = JSON.stringify({ tool: "notes.search", args: { query: "x" }, ok: true, result: ["y".repeat(20_000)] });
+    await post({ ...body, messages: [body.messages[0], { role: "tool", toolCallId: "c1", content }] });
+    expect(JSON.parse(turn.mock.calls[0][0].messages[1].content)).toEqual({ tool: "notes.search", args: { query: "x" }, ok: true, result: "[…cut: the rest was too long]" });
+  });
+
   it("passes the request's abort signal to the turn", async () => {
     await post(body);
     expect(turn.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);

@@ -16,7 +16,7 @@ export async function runClientTool(id: string, tool: string, args: unknown, mem
       case "notes.search": {
         const { query } = parsed.data as { query: string };
         const notes = await memory.searchNotes(query, { now: new Date() }, 8);
-        return { id, ok: true, result: notes.map((n) => ({ id: n.id, kind: n.kind, text: n.text })) };
+        return { id, ok: true, result: notes.map((n) => ({ id: n.id, kind: n.kind, text: n.text.slice(0, 1000) })) };
       }
       case "phrase.save": {
         const { text } = parsed.data as { text: string };

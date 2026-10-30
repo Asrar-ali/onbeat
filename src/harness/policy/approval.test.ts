@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { memoryStore } from "@/lib/server/quota";
+import { memoryUsedTokens } from "./used-tokens";
 import { APPROVAL_TTL_MS, canonicalJSON, consumeApproval, signApproval, verifyApproval } from "./approval";
 
 const SECRET = "test-secret-0123456789abcdef";
@@ -43,7 +43,7 @@ describe("approval tokens", () => {
   });
 
   it("lets each token be used once", async () => {
-    const store = memoryStore(() => NOW);
+    const store = memoryUsedTokens(() => NOW);
     const token = signApproval(action, SECRET, NOW);
     expect(await consumeApproval(token, NOW + APPROVAL_TTL_MS, store, NOW)).toBe(true);
     expect(await consumeApproval(token, NOW + APPROVAL_TTL_MS, store, NOW)).toBe(false);
