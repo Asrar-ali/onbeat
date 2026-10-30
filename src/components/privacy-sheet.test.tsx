@@ -23,6 +23,16 @@ describe("PrivacySheet", () => {
     expect(screen.getByText(/What leaves this device/)).toBeInTheDocument();
   });
 
+  it("says whether the voice leaves the device, by where it is made", () => {
+    const { rerender } = render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText(/Your voice also goes through OnBeat's server/)).toBeInTheDocument();
+    rerender(<PrivacySheet open voiceEngine="device" cloudCaptions={false} learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByText(/goes through OnBeat's server/)).toBeNull();
+    expect(screen.getByText(/Your voice is made by this device, so nothing is sent for it/)).toBeInTheDocument();
+    rerender(<PrivacySheet open voiceEngine="on-device-ai" cloudCaptions={false} learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText(/Your voice is made on this device, so nothing is sent for it/)).toBeInTheDocument();
+  });
+
   it("preselects the choices already saved", () => {
     render(<PrivacySheet open cloudCaptions learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
     expect(captions()).toBeChecked();

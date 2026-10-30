@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ACCENTS, GENDERS, SPEEDS, normalizeChoice, sampleText, speedValue, stylesFor, voiceId, type VoiceChoice } from "@/lib/voice/choices";
+import { ACCENTS, ENGINES, GENDERS, ON_DEVICE_AI_SIZE_NOTICE, SPEEDS, engineOf, normalizeChoice, sampleText, speedValue, stylesFor, voiceId, withEngine, type VoiceChoice, type EngineChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import { hint, primaryButton, screenCard, secondaryButton } from "./ui";
 
@@ -30,11 +30,51 @@ function Choice<T extends string>({ legend, name, options, value, onPick }: { le
   );
 }
 
+/** Where the voice is made. Each option says what it is; the on-device AI voice says how big its download is. */
+function EngineChoices({ name, value, onPick }: { name: string; value: EngineChoice; onPick: (v: EngineChoice) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-label font-bold">Where your voice comes from</legend>
+      {ENGINES.map((o) => (
+        <div key={o.value} className="flex flex-col">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+            <input
+              type="radio"
+              name={name}
+              value={o.value}
+              checked={value === o.value}
+              onChange={() => onPick(o.value)}
+              aria-describedby={`${name}-${o.value}`}
+              className="size-6 shrink-0 accent-ink"
+            />
+            {o.label}
+          </label>
+          <p id={`${name}-${o.value}`} className={`${hint} ml-9`}>
+            {o.hint}
+            {o.value === "on-device-ai" && (
+              <>
+                {" "}
+                <span>{ON_DEVICE_AI_SIZE_NOTICE}</span>
+              </>
+            )}
+          </p>
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Voice, accent, style and speed, with a sample to hear the choice before keeping it. */
 export function VoicePicker({ value, onChange, name, voice, mode, progress }: PickerProps) {
   const id = useId();
   const set = (patch: Partial<VoiceChoice>) => onChange(normalizeChoice({ ...value, ...patch }));
   const loading = mode === "loading";
+  const engine = engineOf(value);
+  const pickEngine = (next: EngineChoice) => {
+    // Chosen now, so the sample is in that voice, and the on-device AI voice starts its one-time download.
+    voice?.setEngine(next);
+    onChange(withEngine(value, next));
+  };
   // A voice's first sample downloads its file, which can take a few seconds.
   const [preparing, setPreparing] = useState(false);
   const playSample = async () => {
@@ -48,9 +88,16 @@ export function VoicePicker({ value, onChange, name, voice, mode, progress }: Pi
   };
   return (
     <div className="flex flex-col gap-5">
-      <Choice legend="Voice" name={`${id}-gender`} options={GENDERS} value={value.gender} onPick={(gender) => set({ gender })} />
-      <Choice legend="Accent" name={`${id}-accent`} options={ACCENTS} value={value.accent} onPick={(accent) => set({ accent })} />
-      <Choice legend="Style" name={`${id}-style`} options={stylesFor(value.gender, value.accent)} value={value.style} onPick={(style) => set({ style })} />
+      <EngineChoices name={`${id}-engine`} value={engine} onPick={pickEngine} />
+      {engine === "device" ? (
+        <p className={hint}>Your device chooses how it sounds. Gender, accent and style are not used.</p>
+      ) : (
+        <>
+          <Choice legend="Voice" name={`${id}-gender`} options={GENDERS} value={value.gender} onPick={(gender) => set({ gender })} />
+          <Choice legend="Accent" name={`${id}-accent`} options={ACCENTS} value={value.accent} onPick={(accent) => set({ accent })} />
+          <Choice legend="Style" name={`${id}-style`} options={stylesFor(value.gender, value.accent)} value={value.style} onPick={(style) => set({ style })} />
+        </>
+      )}
       <Choice legend="Speed" name={`${id}-speed`} options={SPEEDS} value={value.speed} onPick={(speed) => set({ speed })} />
       <div className="flex flex-col gap-2">
         <button
@@ -63,7 +110,7 @@ export function VoicePicker({ value, onChange, name, voice, mode, progress }: Pi
         >
           {loading ? `Voice loading, ${progress}%` : preparing ? "Preparing sample" : "Play a sample"}
         </button>
-        {mode === "basic" && <p className={hint}>Your device&apos;s voice will be used, and it may not match this choice.</p>}
+        {mode === "basic" && engine !== "device" && <p className={hint}>Your device&apos;s voice will be used, and it may not match this choice.</p>}
       </div>
     </div>
   );

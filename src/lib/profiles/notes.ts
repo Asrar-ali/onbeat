@@ -73,6 +73,18 @@ export function noteFields(note: Note): { name: string; text: string } {
 }
 
 /**
+ * What a note is listed as: a person or place by its name and what it is ("Clinic: Monthly ALS clinic
+ * visits"). Text that already starts with the name, or that is a "Name: " label, is shown as it is.
+ */
+export function displayText(note: Note): string {
+  if (!hasName(note.kind)) return note.text;
+  const name = note.entities[0]?.trim() ?? "";
+  if (!name) return note.text;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped}(?![\\p{L}\\p{N}])`, "iu").test(note.text.trim()) ? note.text : `${name}: ${note.text}`;
+}
+
+/**
  * The name an edit of a person or place note is saved with. A name the edit gives that isn't
  * the stored one is used as given. The stored name stays when the note held it as a "Name: "
  * label, when the new text still mentions it, when the new text is a fragment ("moving to

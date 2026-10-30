@@ -45,6 +45,19 @@ describe("NotesEditor", () => {
     expect(within(screen.getByRole("region", { name: "People" })).getByText("Sam: my barista")).toBeInTheDocument();
   });
 
+  it("lists a place by its name and what it is, like a person", () => {
+    const withPlace: Note[] = [...notes, { id: "clinic", kind: "place", text: "Monthly ALS clinic visits", entities: ["Clinic"], updatedAt: 1 }];
+    render(<NotesEditor notes={withPlace} onSave={vi.fn()} onRemove={vi.fn()} onDone={vi.fn()} />);
+    expect(within(screen.getByRole("region", { name: "Places" })).getByText("Clinic: Monthly ALS clinic visits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit: Clinic: Monthly ALS clinic visits" })).toBeInTheDocument();
+  });
+
+  it("does not repeat a name the text already starts with", () => {
+    const home: Note[] = [{ id: "home", kind: "place", text: "Home is my flat on Oak Road.", entities: ["Home"], updatedAt: 1 }];
+    render(<NotesEditor notes={home} onSave={vi.fn()} onRemove={vi.fn()} onDone={vi.fn()} />);
+    expect(screen.getByText("Home is my flat on Oak Road.")).toBeInTheDocument();
+  });
+
   it("edits a note in place, keeping its id and pin", async () => {
     const onSave = vi.fn();
     render(<NotesEditor notes={notes} onSave={onSave} onRemove={vi.fn()} onDone={vi.fn()} />);

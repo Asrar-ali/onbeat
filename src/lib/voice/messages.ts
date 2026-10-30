@@ -1,8 +1,12 @@
+import type { EngineChoice } from "./choices";
+
 /** Where spoken lines come from: Chatterbox waking up, Chatterbox ready, or Chatterbox unavailable (the backup speaks). */
 export type VoiceSource = "waking" | "awake" | "down";
 
 export type VoiceWorkerRequest =
   | { type: "load" }
+  /** Which engine makes the lines: the router only reaches for the voice server or the in-browser voice when it is chosen. */
+  | { type: "engine"; engine: EngineChoice }
   | { type: "generate"; id: number; text: string; voice: string; speed: number; urgent?: boolean }
   /** A line sent earlier as prepared is now the line being said. Only the router acts on it. */
   | { type: "urgent"; id: number };

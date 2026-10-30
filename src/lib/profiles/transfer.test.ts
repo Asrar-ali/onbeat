@@ -98,6 +98,15 @@ describe("voice in export files", () => {
     expect(parseImport(exportProfile("Tom", [], [], now, [], male))!.voice).toEqual(male);
   });
 
+  it("carries the engine through export and import, and drops one it doesn't know", () => {
+    for (const engine of ["device", "on-device-ai"] as const) {
+      expect(parseImport(exportProfile("Tom", [], [], now, [], { ...male, engine }))!.voice).toEqual({ ...male, engine });
+    }
+    const file = JSON.parse(exportProfile("Tom", [], [], now, [], male));
+    file.profile.voice = { ...male, engine: "cloud" };
+    expect(parseImport(JSON.stringify(file))!.voice).toStrictEqual(male);
+  });
+
   it("moves a Kokoro voice in an older file to the nearest Chatterbox voice", () => {
     const file = JSON.parse(exportProfile("Tom", [], [], now));
     file.profile.voice = { gender: "female", accent: "british", style: "clear", speed: "normal" };

@@ -49,7 +49,7 @@ import { SuggestClient } from "@/lib/suggest/client";
 import { guardReactions } from "@/lib/suggest/guard";
 import type { Note } from "@/lib/types";
 import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } from "@/lib/voice/browser";
-import { describeVoice, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
+import { describeVoice, engineOf, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
@@ -199,7 +199,6 @@ function Screen() {
       voice.on("fallback", (text) => dispatch({ type: "lineNote", text, note: voice.capped ? VOICE_FALLBACK_USED_UP : VOICE_FALLBACK })),
       voice.on("backup", (text) => dispatch({ type: "lineNote", text, note: voice.capped ? VOICE_BACKUP_USED_UP : VOICE_BACKUP })),
     ];
-    voice.load();
     return () => offs.forEach((off) => off());
   }, [voice]);
 
@@ -265,7 +264,13 @@ function Screen() {
   const voiceKey = `${voiceId(currentChoice)}|${speedValue(currentChoice)}`;
   useEffect(() => {
     setCurrentVoice(demo ? demo.voice : profileVoice(registry?.active()));
-  }, [demo, activeProfileId, profilesVersion, registry]);
+    // `view`: the voice pickers try an engine out as it is picked; leaving one puts the saved choice back.
+  }, [demo, activeProfileId, profilesVersion, registry, view]);
+  // The voice starts once the profile is known, so that a device voice never wakes the voice server
+  // (this effect runs after the one above, which gives the engine its choice).
+  useEffect(() => {
+    if (voice && registry) voice.load();
+  }, [voice, registry]);
   const learning = useLearningSession({
     kv: registry?.keyValue ?? null,
     profileId: activeProfileId,
@@ -963,6 +968,7 @@ function Screen() {
         open={privacyOpen}
         onClose={() => setPrivacyOpen(false)}
         onConfirm={confirmPrivacy}
+        voiceEngine={engineOf(currentChoice)}
         cloudCaptions={settings.cloudCaptions}
         learning={settings.learning}
       />
@@ -979,6 +985,7 @@ function Screen() {
         captionSize={settings.captionSize}
         simpleLanguage={settings.simpleLanguage}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
+        voiceEngine={engineOf(currentChoice)}
         voiceBasic={voiceMode === "basic"}
         onVoice={
           settingsVoice

@@ -1,5 +1,5 @@
 import type { WorkerLike } from "@/lib/worker-like";
-import { backupVoice } from "./choices";
+import { backupVoice, type EngineChoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage, VoiceWorkerRequest } from "./messages";
 import { decodeWav, type Pcm } from "./wav";
 
@@ -93,6 +93,8 @@ export class VoiceRouter implements WorkerLike {
   /** Chatterbox has had a real outage (not a refusal) in this session: the backup is worth its download. */
   private outageSeen = false;
   private stopped = false;
+  /** Where lines are made. "device" never reaches the router (the engine speaks those itself). */
+  private pick: EngineChoice = "server";
   private readySent = false;
   private failures = 0;
   private lastLineAt = 0;
@@ -127,9 +129,10 @@ export class VoiceRouter implements WorkerLike {
 
   postMessage(message: unknown): void {
     const msg = message as VoiceWorkerRequest;
+    if (msg.type === "engine") return this.useEngine(msg.engine);
     if (msg.type === "load") {
-      // Only the voice server wakes up now. Kokoro waits until Chatterbox has let a line down.
-      void this.wake();
+      // Only the voice server wakes up now. Kokoro waits until Chatterbox has let a line down, or until the person picks it.
+      if (this.pick === "server") void this.wake();
       return;
     }
     if (msg.type === "urgent") return this.nowUrgent(msg.id);
@@ -147,6 +150,35 @@ export class VoiceRouter implements WorkerLike {
     this.queued = [];
     this.kokoroQueue = [];
     this.deps.kokoro?.terminate();
+  }
+
+  /**
+   * The person's choice of engine. "on-device-ai": Kokoro downloads now (the person asked for it, so
+   * the data saver doesn't stop it) and makes every line; the voice server is left alone. "server":
+   * as always, and the engine is told the state again. "device": nothing here is used.
+   */
+  private useEngine(engine: EngineChoice): void {
+    if (this.pick === engine) return;
+    this.pick = engine;
+    // Lines waiting for the voice server belong to the engine that was chosen when they were asked for.
+    this.held = [];
+    this.queued = [];
+    this.kokoroQueue = [];
+    this.readySent = false;
+    if (engine === "on-device-ai") {
+      // Nothing is waking: the status line has nothing to say, and the picker shows the download's progress.
+      this.post({ type: "source", source: "awake" });
+      this.loadKokoro();
+      if (!this.deps.kokoro || this.kokoroFailed) this.noVoiceLeft();
+      else if (this.kokoroReady) this.sendReady();
+    } else if (engine === "server") {
+      if (this.source === null) return void this.wake();
+      this.post({ type: "source", source: this.source });
+      if (this.source === "awake" || (this.source === "down" && this.kokoroReady)) this.sendReady();
+      else if (this.source === "down") this.noVoiceLeft();
+      // Down while another engine was chosen: the retries paused, so try now.
+      if (this.source === "down") void this.wake();
+    }
   }
 
   /** The voice server answered a keep-warm ping: it is awake, so the next line needn't wake it again. */
@@ -222,6 +254,12 @@ export class VoiceRouter implements WorkerLike {
         return false;
       });
       this.waking = null;
+      // The person picked another voice while the server was being asked: its answer is no longer wanted,
+      // and must not start a download. Picking the server again wakes it afresh.
+      if (this.pick !== "server") {
+        this.source = null;
+        return;
+      }
       if (ok) this.setAwake();
       else this.setDown(outage);
     })();
@@ -251,21 +289,26 @@ export class VoiceRouter implements WorkerLike {
     if (!this.retryTimer)
       this.retryTimer = setTimeout(() => {
         this.retryTimer = null;
-        void this.wake();
+        if (this.pick === "server") void this.wake();
       }, this.deps.retryMs ?? 60_000);
     this.noVoiceLeft();
   }
 
   /** Chatterbox really failed (a 5xx, a network error or a timeout): from now on the backup is worth its download. */
   private noteOutage(): void {
+    // Only the voice server's failures count, and only while it is the voice in use.
+    if (this.pick !== "server") return;
     this.outageSeen = true;
     this.loadKokoro();
   }
 
-  /** Starts Kokoro's download, once. It is only worth ~90 MB after a real outage, and not on a data saver. */
+  /** Starts Kokoro's download, once. It is only worth ~90 MB after a real outage, and not on a data saver; unless the person picked it. */
   private loadKokoro(): void {
-    if (this.stopped || !this.outageSeen || this.kokoroRequested || !this.deps.kokoro || this.kokoroFailed) return;
-    if (this.deps.canDownload && !this.deps.canDownload()) return;
+    const chosen = this.pick === "on-device-ai";
+    // The device voice downloads nothing, whatever the voice server did.
+    if (this.pick === "device") return;
+    if (this.stopped || !(this.outageSeen || chosen) || this.kokoroRequested || !this.deps.kokoro || this.kokoroFailed) return;
+    if (!chosen && this.deps.canDownload && !this.deps.canDownload()) return;
     this.kokoroRequested = true;
     try {
       this.deps.kokoro.postMessage({ type: "load" });
@@ -279,13 +322,19 @@ export class VoiceRouter implements WorkerLike {
 
   /** Kokoro can't be had (failed, absent, or not allowed to download) and Chatterbox is down: the engine falls back to the device voice. */
   private noVoiceLeft(): void {
-    if (this.source !== "down") return;
+    if (this.pick !== "on-device-ai" && this.source !== "down") return;
     if (this.deps.kokoro && !this.kokoroFailed && this.kokoroRequested) return;
     this.readySent = false;
     this.post({ type: "error", message: "No natural voice is available" });
   }
 
   private route(job: Generate): void {
+    if (this.pick === "on-device-ai") return this.viaKokoro(job);
+    // The engine speaks "device" lines itself, so none arrive.
+    if (this.pick === "device") {
+      this.post({ type: "error", id: job.id, message: "The device voice was chosen" });
+      return;
+    }
     if (this.source === "awake" && Date.now() - this.lastLineAt > (this.deps.idleMs ?? 300_000)) void this.wake();
     if (this.source === "awake") return this.toChatterbox(job);
     if (this.source === "down") return this.viaKokoro(job);
@@ -342,7 +391,7 @@ export class VoiceRouter implements WorkerLike {
       // Kokoro makes only the rest.
       if (sent === 0) this.viaKokoro(f.job);
       else this.viaKokoro({ ...f.job, text: parts.slice(sent).join(" ") }, { from: sent, to: parts.length, of: parts.length });
-      if (down) this.setDown();
+      if (down && this.pick === "server") this.setDown();
     } finally {
       clearTimeout(f.timer);
       this.inFlight.delete(job.id);
@@ -398,12 +447,14 @@ export class VoiceRouter implements WorkerLike {
         this.kokoroBusy = null;
         const part = this.rests.get(msg.id);
         this.rests.delete(msg.id);
-        this.post({ ...msg, backup: true, ...(part ? { part } : {}) });
+        // The backup voice is only "the backup" when the voice server was the choice.
+        this.post({ ...msg, ...(this.pick === "server" ? { backup: true } : {}), ...(part ? { part } : {}) });
         this.nextKokoro();
         return;
       case "error":
         if (msg.id === undefined) {
           this.kokoroFailed = true;
+          if (this.pick === "on-device-ai") this.readySent = false;
           const lost = [...(this.kokoroBusy ? [this.kokoroBusy] : []), ...this.kokoroQueue];
           this.kokoroBusy = null;
           this.kokoroQueue = [];
