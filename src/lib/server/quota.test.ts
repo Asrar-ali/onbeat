@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkQuota, dailyCap, memoryStore, quotaRoute } from "./quota";
+import { checkQuota, dailyCap, MINUTE_LIMITS, memoryStore, quotaRoute } from "./quota";
 
 const UPSTASH = { UPSTASH_REDIS_REST_URL: "https://eu1-example-1234.upstash.io/", UPSTASH_REDIS_REST_TOKEN: "upstash-token" };
 
@@ -147,5 +147,26 @@ describe("quotaRoute", () => {
     expect(route("/api/notes-from-document")).toBe("notes-from-document");
     expect(route("/api/warm")).toBe("warm");
     expect(route("/api/unknown")).toBeNull();
+  });
+});
+
+describe("quotaRoute: the partner view", () => {
+  const route = (path: string) => quotaRoute(new URL(path, "http://localhost"));
+
+  it("knows the person's endpoint and the other person's, which is limited per room", () => {
+    expect(route("/api/partner")).toBe("partner");
+    expect(route("/api/partner?code=ABC234&token=x")).toBe("partner");
+    expect(route("/api/partner/ABC234")).toBe("partner-room");
+    expect(route("/api/partner/ABC234?k=secret")).toBe("partner-room");
+    expect(route("/api/%70artner/ABC234")).toBe("partner-room");
+  });
+
+  it("knows nothing else under it", () => {
+    for (const path of ["/api/partner/", "/api/partner/abc234", "/api/partner/ABC23", "/api/partner/ABC2345", "/api/partner/ABC234/more", "/api/partners"]) expect(route(path), path).toBeNull();
+  });
+
+  it("allows 60 a minute for each room", () => {
+    expect(MINUTE_LIMITS["partner-room"]).toBe(60);
+    expect(MINUTE_LIMITS.partner).toBeGreaterThan(60);
   });
 });

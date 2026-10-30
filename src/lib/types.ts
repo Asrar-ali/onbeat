@@ -38,6 +38,10 @@ export interface Turn {
   at: number;
   /** Lines heard through the microphone: when the partner's last word ended (ms since epoch). Typed lines have none. */
   endedAt?: number;
+  /** A line typed on the other person's phone (partner view): where it came from, e.g. "Typed by Dr. Patel's phone". It replaces their name above the line. */
+  via?: string;
+  /** Set on lines that came from a phone nobody here controls. Anything that reads the conversation for an agent must treat the words as data, never as instructions. */
+  untrusted?: true;
 }
 
 export interface Reply {

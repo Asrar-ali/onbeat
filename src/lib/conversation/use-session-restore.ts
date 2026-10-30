@@ -38,7 +38,7 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
     const { offTheRecord: off, hasNote: known, onRestored: restored } = latest.current;
     const snap = off ? null : loadSession(Date.now());
     if (snap && snap.profileId === profileId && (snap.lines.length || snap.placeId || snap.partnerId)) {
-      const turns: Turn[] = snap.lines.map((l) => ({ id: crypto.randomUUID(), speaker: l.who, text: l.text, at: l.at }));
+      const turns: Turn[] = snap.lines.map((l) => ({ id: crypto.randomUUID(), speaker: l.who, text: l.text, at: l.at, ...(l.via ? { via: l.via, untrusted: true as const } : {}) }));
       restored?.(turns);
       dispatch({
         type: "restore",
@@ -91,7 +91,7 @@ export function useSessionRestore({ profileId, state, dispatch, offTheRecord, ha
       if (profileId === null || restoredFor.current !== profileId || discarded.current === profileId || offTheRecord) return;
       const lines = state.turns
         .filter((t) => onRecordText.current.has(t.id))
-        .map((t) => ({ who: t.speaker, text: onRecordText.current.get(t.id)!, at: t.at }));
+        .map((t) => ({ who: t.speaker, text: onRecordText.current.get(t.id)!, at: t.at, ...(t.via ? { via: t.via, untrusted: true as const } : {}) }));
       // Nothing worth keeping (a cleared conversation, no place or person): leave nothing behind.
       if (lines.length === 0 && !state.placeId && !state.partnerId) clearSession();
       else saveSession({ v: 1, savedAt: 0, profileId, placeId: state.placeId, partnerId: state.partnerId, lines }, Date.now());

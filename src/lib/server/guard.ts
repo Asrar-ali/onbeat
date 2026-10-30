@@ -1,4 +1,4 @@
-import { checkQuota, quotaRoute, type QuotaRoute } from "./quota";
+import { checkQuota, partnerRoomCode, quotaRoute, type QuotaRoute } from "./quota";
 import { readSessionCookie, refreshSession, sessionCookie, verifySession } from "./session";
 
 /**
@@ -45,6 +45,7 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
   // Warming the local model is part of making replies, so the replies' switch stops it too.
   if (route === "suggest" || route === "warm") return env.SUGGEST_DISABLED === "1";
   if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
+  if (route === "partner" || route === "partner-room") return env.PARTNER_DISABLED === "1";
   return false;
 }
 
@@ -56,6 +57,15 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
  */
 export async function guard(request: Request): Promise<GuardResult> {
   if (!fromThisSite(request)) return { ok: false, response: json({ error: "forbidden" }, 403) };
+
+  // The other person's phone in the partner view has no session. It is let in by the room's own key
+  // (checked by the route), from this site only, at a limit counted for the room.
+  const roomCode = partnerRoomCode(new URL(request.url));
+  if (roomCode !== null) {
+    if (paused("partner-room", process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
+    const verdict = await checkQuota("partner-room", roomCode);
+    return verdict === "ok" ? { ok: true } : { ok: false, response: json({ error: verdict }, 429) };
+  }
 
   const token = readSessionCookie(request.headers.get("cookie"));
   const session = verifySession(token);
