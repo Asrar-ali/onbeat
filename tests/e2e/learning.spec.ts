@@ -9,6 +9,7 @@ async function setUp(page: Page) {
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("About you", { exact: true }).fill("I type to talk.");
   await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("OnBeat can suggest notes from your conversations, but only if you turn that on.")).toBeVisible();
   await page.getByRole("button", { name: "Finish" }).click();

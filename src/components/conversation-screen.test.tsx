@@ -54,7 +54,7 @@ const h = vi.hoisted(() => {
   };
   const requests: { input: SuggestInput; onUpdate: (u: SuggestUpdate) => void }[] = [];
   /** What each SuggestClient was built with. */
-  const clientDeps: { simpleLanguage?: () => boolean }[] = [];
+  const clientDeps: { maxWords?: () => number | undefined }[] = [];
   const hearingListeners: Record<string, Set<Listener>> = {
     status: new Set(),
     progress: new Set(),
@@ -138,7 +138,7 @@ vi.mock("@/lib/suggest/client", async (importOriginal) => {
     // update for a request issued before the cancel is dropped when it
     // finally answers instead of applying to whatever is on screen now.
     private generation = 0;
-    constructor(deps: { simpleLanguage?: () => boolean }) {
+    constructor(deps: { maxWords?: () => number | undefined }) {
       h.clientDeps.push(deps);
     }
     cancel() {
@@ -188,6 +188,8 @@ async function startWithMaya() {
 async function fillSetup(name: string, male = false) {
   await userEvent.type(await screen.findByLabelText("What's your name?"), `${name}{Enter}`);
   await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  // The abilities step is skipped: the defaults apply.
+  await userEvent.click(screen.getByRole("button", { name: "Skip" }));
   if (male) await userEvent.click(screen.getByRole("radio", { name: "Male" }));
   await userEvent.click(screen.getByRole("button", { name: "Next" }));
   await userEvent.click(screen.getByRole("button", { name: "Finish" }));
@@ -400,6 +402,7 @@ describe("ConversationScreen", () => {
     await userEvent.type(await screen.findByLabelText("What's your name?"), "Priya{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
     await userEvent.type(screen.getByLabelText("Who they are to you"), "my barista");
     await userEvent.click(screen.getByRole("button", { name: "Add person" }));
@@ -435,6 +438,7 @@ describe("ConversationScreen", () => {
     await userEvent.click(screen.getByRole("button", { name: "Demo: Maya" }));
     await userEvent.click(screen.getByRole("button", { name: "Set up your own profile" }));
     await userEvent.type(screen.getByLabelText("What's your name?"), "Priya{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
@@ -1283,23 +1287,96 @@ describe("ConversationScreen caption size", () => {
   });
 });
 
-describe("ConversationScreen simple mode", () => {
-  const simple = () => h.clientDeps.at(-1)!.simpleLanguage!();
+describe("ConversationScreen capacity", () => {
+  const maxWords = () => h.clientDeps.at(-1)!.maxWords!();
+  const checkIn = () => screen.queryByRole("group", { name: "How is your energy today?" });
+  const replyButtons = () => within(document.getElementById("replies")!).getAllByRole("listitem").flatMap((li) => within(li).queryAllByRole("button"));
 
-  it("passes the Fewer, simpler replies setting to the reply client, read each time it asks", async () => {
-    await startWithMaya();
-    expect(simple()).toBe(false);
+  it("asks the reply client for the longest reply the open profile can take, read each time it asks", async () => {
+    await setUpPriya();
+    expect(maxWords()).toBe(25);
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
-    expect(simple()).toBe(true);
+    expect(maxWords()).toBe(12);
     await userEvent.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
-    expect(simple()).toBe(false);
+    expect(maxWords()).toBe(25);
   });
 
-  it("starts in simple mode when that was chosen before", async () => {
+  it("starts with short reading when Fewer, simpler replies was on before abilities existed", async () => {
     saved({ "onbeat:simple-language": "on" });
+    await setUpPriya();
+    await waitFor(() => expect(maxWords()).toBe(12));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("checkbox", { name: "Fewer, simpler replies" })).toBeChecked();
+  });
+
+  it("saves what the setup step chose and applies it", async () => {
+    render(<ConversationScreen />);
+    await userEvent.type(await screen.findByLabelText("What's your name?"), "Priya{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "How do you use your phone or computer?" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("radio", { name: "Short sentences" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await screen.findByRole("heading", { name: "Replies" });
+    await waitFor(() => expect(maxWords()).toBe(12));
+  });
+
+  it("asks about energy once, and a demo is never asked", async () => {
     await startWithMaya();
-    expect(simple()).toBe(true);
+    expect(checkIn()).toBeNull();
+  });
+
+  it("shows the energy question after setup: three big buttons and Skip", async () => {
+    await setUpPriya();
+    const group = within(await screen.findByRole("group", { name: "How is your energy today?" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Good", "Okay", "Low", "Skip"]);
+  });
+
+  it("Skip stores nothing and the question does not come back", async () => {
+    await setUpPriya();
+    await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    expect(checkIn()).toBeNull();
+    expect(maxWords()).toBe(25);
+    await partnerSays("What size?");
+    answer("Large.", "Medium.", "Small.");
+    expect(checkIn()).toBeNull();
+    expect(replyButtons()).toHaveLength(3);
+  });
+
+  it("Low shows two replies at a time, in bigger buttons, and keys 1 and 2 only", async () => {
+    await setUpPriya();
+    await userEvent.click(await screen.findByRole("button", { name: "Low" }));
+    expect(checkIn()).toBeNull();
+    await partnerSays("What size?");
+    answer("Large.", "Medium.", "Small.");
+    expect(replyButtons().map((b) => b.textContent)).toEqual([expect.stringContaining("Large."), expect.stringContaining("Medium.")]);
+    expect(screen.queryByRole("button", { name: /Small\./ })).not.toBeInTheDocument();
+    for (const b of replyButtons()) expect(b).toHaveStyle({ minHeight: "92px" });
+    // The third reply is not on screen, so its key does nothing.
+    const speak = vi.spyOn(h.voice, "speak");
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "3", code: "Digit3" }));
+    });
+    expect(speak).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", code: "Digit2" }));
+    });
+    expect(speak).toHaveBeenCalledWith("Medium.");
+    speak.mockRestore();
+    expect(maxWords()).toBe(8);
+  });
+
+  it("Good changes nothing", async () => {
+    await setUpPriya();
+    await userEvent.click(await screen.findByRole("button", { name: "Good" }));
+    await partnerSays("What size?");
+    answer("Large.", "Medium.", "Small.");
+    expect(replyButtons()).toHaveLength(3);
+    expect(maxWords()).toBe(25);
   });
 });
 

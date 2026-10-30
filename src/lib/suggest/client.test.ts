@@ -92,12 +92,12 @@ describe("SuggestClient", () => {
 
   it("sends the context, notes and limits in the body", async () => {
     const fetchImpl = vi.fn(async () => streamResponse([]));
-    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, simpleLanguage: () => true });
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, maxWords: () => 10 });
     await client.request(input, () => {});
     const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(body.contextLine).toContain("Place: Blue Door Café. Talking with: Sam.");
     expect(body.notes.map((n: { id: string }) => n.id).slice(0, 2).sort()).toEqual(["cafe", "sam"]);
-    expect(body.maxWords).toBe(en.simpleMaxWords);
+    expect(body.maxWords).toBe(10);
   });
 
   it("drops invented details and duplicates", async () => {
@@ -266,12 +266,12 @@ describe("SuggestClient", () => {
     expect(body.history).toEqual(history);
   });
 
-  it("misses the cache when simpleLanguage toggles", async () => {
+  it("misses the cache when the longest reply changes", async () => {
     const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Large, please."}']));
-    let simple = false;
-    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, simpleLanguage: () => simple });
+    let limit: number | undefined = undefined;
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, maxWords: () => limit });
     await client.request(input, () => {});
-    simple = true;
+    limit = 8;
     await client.request(input, () => {});
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });

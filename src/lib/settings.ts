@@ -28,8 +28,6 @@ export interface Settings {
   floorTone: FloorTone;
   /** Say the floor bar's hold line when the user starts typing while the other person is still talking. */
   autoHold: boolean;
-  /** Shorter replies in plainer words. */
-  simpleLanguage: boolean;
   /** Keep a content-free log of timings on this device, for the stats in Settings. Off until the user turns it on. */
   metricsLog: boolean;
   /** The first-Listen sheet about what leaves the device has been answered. */
@@ -47,6 +45,7 @@ const JOIN_LINES_KEY = "onbeat:join-lines";
 const CAPTION_SIZE_KEY = "onbeat:caption-size";
 const FLOOR_TONE_KEY = "onbeat:floor-tone";
 const AUTO_HOLD_KEY = "onbeat:auto-hold";
+/** No longer written; see legacySimpleLanguage. */
 const SIMPLE_LANGUAGE_KEY = "onbeat:simple-language";
 const PRIVACY_ASKED_KEY = "onbeat:privacy-asked";
 const METRICS_KEY = "onbeat:metrics";
@@ -86,7 +85,6 @@ export function getSettings(): Settings {
       captionSize: CAPTION_SIZES.includes(size as CaptionSize) ? (size as CaptionSize) : "m",
       floorTone: FLOOR_TONES.includes(tone as FloorTone) ? (tone as FloorTone) : "polite",
       autoHold: read(AUTO_HOLD_KEY) === "on",
-      simpleLanguage: read(SIMPLE_LANGUAGE_KEY) === "on",
       metricsLog: read(METRICS_KEY) === "on",
       privacyChoicesAsked: read(PRIVACY_ASKED_KEY) === "yes",
       offTheRecord: false,
@@ -104,7 +102,6 @@ const SERVER_SETTINGS: Settings = {
   captionSize: "m",
   floorTone: "polite",
   autoHold: false,
-  simpleLanguage: false,
   metricsLog: false,
   privacyChoicesAsked: false,
   offTheRecord: false,
@@ -170,9 +167,12 @@ export function setAutoHold(on: boolean) {
   update({ autoHold: on });
 }
 
-export function setSimpleLanguage(on: boolean) {
-  write(SIMPLE_LANGUAGE_KEY, on ? "on" : null);
-  update({ simpleLanguage: on });
+/**
+ * "Fewer, simpler replies" was a setting of its own before abilities. It is now `reading: "short"` in
+ * the ability profile; this only reads what an earlier version saved, so that choice carries over.
+ */
+export function legacySimpleLanguage(): boolean {
+  return read(SIMPLE_LANGUAGE_KEY) === "on";
 }
 
 export function setMetricsLog(on: boolean) {
