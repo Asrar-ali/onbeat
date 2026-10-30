@@ -2,6 +2,8 @@
 
 import { Stop } from "@phosphor-icons/react";
 import { forwardRef, type ReactNode } from "react";
+import { useCapacity } from "@/harness/ability/capacity-context";
+import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import type { SuggestStatus } from "@/lib/conversation/reducer";
 import type { Reply } from "@/lib/types";
 import { CueLight } from "./cue-light";
@@ -37,6 +39,8 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
   // The usual size is left to the classes, so the layout is exactly what it was.
   const sized = slots !== SLOTS || targetPx !== 44;
   const rowStyle = targetPx !== 44 ? { minHeight: rowPx } : undefined;
+  // One hand: the replies are in the half of the screen that hand reaches.
+  const hand = useCapacity().adaptation.oneHand;
   return (
     <section ref={ref} id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3 outline-none">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3">
@@ -44,28 +48,36 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
           Replies
         </h2>
         <CueLight status={status} />
-        <div className="ml-auto">{aside}</div>
+        <div className="ml-auto">
+          <ScanRegion group="replies" order={100}>
+            {aside}
+          </ScanRegion>
+        </div>
       </div>
-      {below}
+      <ScanRegion group="replies" order={101}>
+        {below}
+      </ScanRegion>
       {replies.length === 0 ? (
         // min-h: three 4rem slots and the gaps between them.
         <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem]" : ""}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
       ) : (
-        <ol className="flex flex-col gap-3">
+        <ol data-one-hand={hand ?? undefined} className={`flex flex-col gap-3 ${hand ? `w-1/2 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}>
           {replies.map((reply, i) => {
             const isSpeaking = speaking === reply.text;
             return (
               <li key={`${i}-${reply.text}`}>
-                <button
-                  type="button"
+                <Selectable
+                  group="replies"
+                  order={i}
+                  label={reply.text}
                   aria-keyshortcuts={String(i + 1)}
                   aria-label={isSpeaking ? `Stop saying: ${reply.text}` : undefined}
-                  onClick={() => (isSpeaking ? onStop() : onSpeak(reply.text))}
+                  onSelect={() => (isSpeaking ? onStop() : onSpeak(reply.text))}
                   // A touch also comes first as a pointer, a moment before the tap.
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}
                   style={rowStyle}
-                  className={`reply-in flex min-h-16 w-full items-center gap-4 rounded-2xl border-2 px-4 py-3 text-left transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
+                  className={`reply-in flex min-h-16 w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-2xl border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}
                 >
@@ -82,7 +94,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                     {reply.source === "phrase" && !isSpeaking && <span className="text-label text-muted">From your phrases</span>}
                     {isSpeaking && <span className="text-label font-bold">Speaking. Tap to stop.</span>}
                   </span>
-                </button>
+                </Selectable>
               </li>
             );
           })}

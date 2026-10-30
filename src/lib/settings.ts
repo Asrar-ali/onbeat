@@ -14,6 +14,14 @@ export const CAPTION_SCALE: Record<CaptionSize, number> = { s: 0.875, m: 1, l: 1
 export const FLOOR_TONES = ["polite", "casual"] as const;
 export type FloorTone = (typeof FLOOR_TONES)[number];
 
+export const SCAN_MODES = ["auto", "step"] as const;
+/** Auto moves the highlight by itself; step moves it one choice per press. */
+export type ScanMode = (typeof SCAN_MODES)[number];
+/** How long the highlight stays on a choice in auto scan, in ms. */
+export const SCAN_MS = { min: 600, max: 3000, default: 1500 } as const;
+/** How long to hold still on a choice to pick it, in ms. */
+export const DWELL_MS = { min: 500, max: 2000, default: 800 } as const;
+
 export interface Settings {
   theme: ThemeChoice;
   digitKeys: boolean;
@@ -32,6 +40,12 @@ export interface Settings {
   metricsLog: boolean;
   /** The first-Listen sheet about what leaves the device has been answered. */
   privacyChoicesAsked: boolean;
+  /** Switch scanning: whether the highlight moves by itself or one press at a time. */
+  scanMode: ScanMode;
+  /** Switch scanning: how long auto scan stays on a choice, in ms. */
+  scanMs: number;
+  /** Dwell: how long to hold still on a choice to pick it, in ms. */
+  dwellMs: number;
   /** For this page only, never saved: nothing is queued for suggested notes and Clearer captions are off. */
   offTheRecord: boolean;
 }
@@ -49,6 +63,15 @@ const AUTO_HOLD_KEY = "onbeat:auto-hold";
 const SIMPLE_LANGUAGE_KEY = "onbeat:simple-language";
 const PRIVACY_ASKED_KEY = "onbeat:privacy-asked";
 const METRICS_KEY = "onbeat:metrics";
+const SCAN_MODE_KEY = "onbeat:scan-mode";
+const SCAN_MS_KEY = "onbeat:scan-ms";
+const DWELL_MS_KEY = "onbeat:dwell-ms";
+
+/** A saved number inside its range, or the default. */
+function inRange(raw: string | null, range: { min: number; max: number; default: number }): number {
+  const n = Number(raw);
+  return raw !== null && Number.isFinite(n) ? Math.min(range.max, Math.max(range.min, Math.round(n))) : range.default;
+}
 
 let current: Settings | null = null;
 const listeners = new Set<() => void>();
@@ -87,6 +110,9 @@ export function getSettings(): Settings {
       autoHold: read(AUTO_HOLD_KEY) === "on",
       metricsLog: read(METRICS_KEY) === "on",
       privacyChoicesAsked: read(PRIVACY_ASKED_KEY) === "yes",
+      scanMode: read(SCAN_MODE_KEY) === "step" ? "step" : "auto",
+      scanMs: inRange(read(SCAN_MS_KEY), SCAN_MS),
+      dwellMs: inRange(read(DWELL_MS_KEY), DWELL_MS),
       offTheRecord: false,
     };
   }
@@ -104,6 +130,9 @@ const SERVER_SETTINGS: Settings = {
   autoHold: false,
   metricsLog: false,
   privacyChoicesAsked: false,
+  scanMode: "auto",
+  scanMs: SCAN_MS.default,
+  dwellMs: DWELL_MS.default,
   offTheRecord: false,
 };
 export const getServerSettings = (): Settings => SERVER_SETTINGS;
@@ -160,6 +189,23 @@ export function setCaptionSize(size: CaptionSize) {
 export function setFloorTone(tone: FloorTone) {
   write(FLOOR_TONE_KEY, tone === "polite" ? null : tone);
   update({ floorTone: tone });
+}
+
+export function setScanMode(mode: ScanMode) {
+  write(SCAN_MODE_KEY, mode === "auto" ? null : mode);
+  update({ scanMode: mode });
+}
+
+export function setScanMs(ms: number) {
+  const next = inRange(String(ms), SCAN_MS);
+  write(SCAN_MS_KEY, next === SCAN_MS.default ? null : String(next));
+  update({ scanMs: next });
+}
+
+export function setDwellMs(ms: number) {
+  const next = inRange(String(ms), DWELL_MS);
+  write(DWELL_MS_KEY, next === DWELL_MS.default ? null : String(next));
+  update({ dwellMs: next });
 }
 
 export function setAutoHold(on: boolean) {

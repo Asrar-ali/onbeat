@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { Selectable } from "@/harness/input/selectable";
 import type { FloorTone } from "@/lib/settings";
 
 /**
@@ -23,15 +24,16 @@ export function FloorBar({ tone, onSay }: { tone: FloorTone; onSay: (text: strin
   return (
     // The padding and negative margin leave room for the focus ring, which the scrolling row would clip.
     <div role="group" aria-label="Say right away" className="-m-1.5 flex gap-2 overflow-x-auto p-1.5 sm:flex-wrap sm:overflow-visible lg:gap-1.5">
-      {FLOOR_LINES[tone].map((line) => (
-        <button
+      {FLOOR_LINES[tone].map((line, i) => (
+        <Selectable
           key={line}
-          type="button"
-          onClick={() => onSay(line)}
+          group="floor"
+          order={i}
+          onSelect={() => onSay(line)}
           className="min-h-12 shrink-0 rounded-full border-2 border-edge bg-raised px-4 lg:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
         >
           {line}
-        </button>
+        </Selectable>
       ))}
     </div>
   );

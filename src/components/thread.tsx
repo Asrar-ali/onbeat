@@ -2,6 +2,7 @@
 
 import { ArrowDown, Info, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useScanRegion } from "@/harness/input/selectable";
 import { CAPTION_SCALE, type CaptionSize } from "@/lib/settings";
 import type { Turn } from "@/lib/types";
 import { primaryButton, quietButton, secondaryButton } from "./ui";
@@ -30,6 +31,8 @@ interface Props {
 
 export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, onStop, onNewConversation, captionSize = "m" }: Props) {
   const list = useRef<HTMLOListElement>(null);
+  // Stop speaking, New conversation and Newest can be scanned and dwelt on like the rest.
+  const region = useScanRegion<HTMLElement>("top", 50);
   const [confirming, setConfirming] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -113,6 +116,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
 
   return (
     <section
+      ref={region}
       aria-labelledby="conversation-heading"
       // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
