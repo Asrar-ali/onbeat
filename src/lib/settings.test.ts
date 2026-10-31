@@ -38,6 +38,9 @@ describe("settings", () => {
       autoHold: false,
       metricsLog: false,
       privacyChoicesAsked: false,
+      scanMode: "auto",
+      scanMs: 1500,
+      dwellMs: 800,
       offTheRecord: false,
     });
   });
@@ -61,6 +64,9 @@ describe("settings", () => {
       autoHold: false,
       metricsLog: false,
       privacyChoicesAsked: false,
+      scanMode: "auto",
+      scanMs: 1500,
+      dwellMs: 800,
       offTheRecord: false,
     });
     expect(learningTold()).toBe(true);

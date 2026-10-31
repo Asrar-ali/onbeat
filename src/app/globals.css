@@ -304,3 +304,57 @@ body {
     white-space: nowrap;
   }
 }
+
+/*
+ * Switch scanning and dwell (src/harness/input). The group being scanned has a dashed outline; the choice
+ * a switch would press has a thick one in the cue colour with an ink ring, so it shows in every theme.
+ * While a pointer dwells on a control it fills from the left over the dwell time.
+ */
+[data-scan="group"] {
+  outline: 4px dashed var(--ink);
+  outline-offset: 3px;
+}
+[data-scan="item"] {
+  outline: 6px solid var(--cue);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--ink);
+}
+[data-dwell] {
+  background-image: linear-gradient(var(--cue), var(--cue));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  animation: dwell-fill var(--dwell-ms, 800ms) linear forwards;
+}
+@keyframes dwell-fill {
+  to {
+    background-size: 100% 100%;
+  }
+}
+/* A region's own controls grow to the person's target size. */
+.big-targets :is(button, a[href], select, input:not([type="checkbox"], [type="radio"]), [role="button"]) {
+  min-height: var(--target-px);
+  min-width: var(--target-px);
+}
+/* The Select bar sits along the bottom edge, so the screen gives up its room. */
+html[data-scan-bar] {
+  --scan-bar-h: calc(5.5rem + env(safe-area-inset-bottom));
+}
+html[data-scan-bar] body {
+  padding-bottom: var(--scan-bar-h);
+}
+/* In a panel the bar is inside it, so the panel keeps its content clear of the bar. */
+html[data-scan-bar] .sheet {
+  padding-bottom: var(--scan-bar-h);
+}
+html[data-scan-bar] .h-dvh {
+  height: calc(100dvh - var(--scan-bar-h));
+}
+.scan-bar {
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+}
+/* The fill is the only sign that holding still is doing something, so reduced motion keeps it. */
+@media (prefers-reduced-motion: reduce) {
+  [data-dwell] {
+    animation-duration: var(--dwell-ms, 800ms) !important;
+  }
+}

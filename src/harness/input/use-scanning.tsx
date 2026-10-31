@@ -1,0 +1,373 @@
+"use client";
+
+import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { getServerSettings, getSettings, subscribeSettings } from "@/lib/settings";
+import { useCapacity } from "@/harness/ability/capacity-context";
+import { useDwell } from "./dwell";
+import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
+import { buildLayout, clampPos, describePos, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
+import { ScanContext, type ScanApi, type ScanEntry } from "./scan-context";
+import { Selectable } from "./selectable";
+
+interface Scan {
+  pos: ScanPos | null;
+  layout: ScanLayout;
+  /** What each choice in the layout is called, for the status line. */
+  labels: Record<string, string>;
+  /** Something is speaking or running, so there is a Stop to reach. */
+  stop: boolean;
+}
+
+const NONE: Scan = { pos: null, layout: [], labels: {}, stop: false };
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"]);
+
+let nextId = 0;
+const ids = new WeakMap<HTMLElement, string>();
+const idOf = (el: HTMLElement) => {
+  let id = ids.get(el);
+  if (!id) ids.set(el, (id = `scan-${++nextId}`));
+  return id;
+};
+
+const sameScan = (a: Scan, b: Scan) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Everything a person can press on the screen registers here. Depending on their ability profile it
+ * then steps a highlight through them for a switch, presses what the pointer holds still on, and asks
+ * "Did you mean …?" when a tap was close to two controls. For full capacity with touch it does
+ * nothing at all.
+ */
+export function ScanProvider({ children }: { children: ReactNode }) {
+  const { adaptation } = useCapacity();
+  const settings = useSyncExternalStore(subscribeSettings, getSettings, getServerSettings);
+  const { scanning, dwell, confirmAmbiguous, targetPx } = adaptation;
+
+  const entries = useRef(new Map<HTMLElement, ScanEntry>());
+  const [scan, setScan] = useState<Scan>(NONE);
+  const latest = useRef<Scan>(NONE);
+  const scanningRef = useRef(scanning);
+  /** The panel that is open, if any: the switch bar goes inside it, as the page behind is inert. */
+  const [dialog, setDialog] = useState<HTMLElement | null>(null);
+  /** The controls a tap could have meant, when asking. */
+  const [question, setQuestion] = useState<{ el: HTMLElement; label: string }[] | null>(null);
+
+  /**
+   * The text box the person went into on purpose (by choosing it, or by touching it). Only there do keys
+   * type; a box the screen focused by itself, such as the reply box after a turn, must not swallow a switch.
+   */
+  const entered = useRef<Element | null>(null);
+  const choose = useCallback((el: HTMLElement) => {
+    if (isTextEntry(el)) entered.current = el;
+    press(el);
+  }, []);
+
+  const commit = useCallback((next: Scan | ((prev: Scan) => Scan)) => {
+    const value = typeof next === "function" ? next(latest.current) : next;
+    if (sameScan(value, latest.current)) return;
+    latest.current = value;
+    setScan(value);
+  }, []);
+
+  /** The controls that can be chosen right now, in page order. */
+  const live = useCallback(() => {
+    return [...entries.current.values()]
+      .filter((e) => !isInactive(e.el))
+      .toSorted((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  }, []);
+
+  const layoutNow = useCallback(() => {
+    const list = live();
+    return {
+      layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: e.group, order: e.order, priority: e.priority }))),
+      stop: list.some((e) => e.priority === "stop"),
+      byId: new Map(list.map((e) => [idOf(e.el), e])),
+      labels: Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])),
+    };
+  }, [live]);
+
+  const refresh = useCallback(() => {
+    if (!scanningRef.current) return;
+    const { layout, labels, stop } = layoutNow();
+    commit((prev) => {
+      // When Stop or a card appears or goes, the highlight starts again from the first group.
+      const lead = (l: typeof layout) => (isUrgent(l[0]?.group) ? l[0].group : null);
+      const pos = lead(layout) !== lead(prev.layout) ? startPos(layout) : clampPos(prev.pos, layout);
+      return { layout, labels, stop, pos };
+    });
+  }, [commit, layoutNow]);
+
+  const api = useMemo<ScanApi>(
+    () => ({
+      register: (entry) => {
+        entries.current.set(entry.el, entry);
+        refresh();
+        return () => {
+          // Only if nothing has taken its place since.
+          if (entries.current.get(entry.el) === entry) {
+            entries.current.delete(entry.el);
+            refresh();
+          }
+        };
+      },
+      has: (el) => entries.current.has(el),
+      active: scanning || dwell || confirmAmbiguous,
+      targetPx,
+    }),
+    [refresh, targetPx, scanning, dwell, confirmAmbiguous],
+  );
+
+  useEffect(() => {
+    scanningRef.current = scanning;
+    if (scanning) refresh();
+    else commit(NONE);
+  }, [scanning, refresh, commit]);
+
+  /** Moves the highlight, and presses what it chooses. */
+  const step = useCallback(
+    (event: ScanEvent): boolean => {
+      const { layout, byId, labels, stop } = layoutNow();
+      const result = stepScan(latest.current.pos, event, layout);
+      commit({ layout, labels, stop, pos: result.pos });
+      const chosen = result.activate ? byId.get(result.activate) : undefined;
+      if (chosen) choose(chosen.el);
+      return result.consumed;
+    },
+    [commit, layoutNow, choose],
+  );
+
+  // An open panel (Settings, a menu sheet) is scanned on its own, so a switch can use it too.
+  useEffect(() => {
+    if (!api.active) return;
+    let stop: (() => void) | null = null;
+    let watching: Element | null = null;
+    const sync = () => {
+      const dialog = document.querySelector<HTMLElement>("dialog[open]");
+      if (dialog === watching) return;
+      stop?.();
+      watching = dialog;
+      stop = dialog ? watchRegion(dialog, "dialog", 0, api) : null;
+      setDialog(dialog);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+    return () => {
+      observer.disconnect();
+      stop?.();
+      setDialog(null);
+    };
+  }, [api]);
+
+  /** Stops whatever is speaking or running. */
+  const stopNow = useCallback(() => {
+    const target = live().find((e) => e.priority === "stop");
+    if (target) choose(target.el);
+  }, [live, choose]);
+
+  // The highlight itself is drawn by the stylesheet from data-scan (see globals.css).
+  useEffect(() => {
+    if (!scanning || !scan.pos) return;
+    const { layout } = scan;
+    const g = layout[scan.pos.g];
+    if (!g) return;
+    const byId = new Map([...entries.current.values()].map((e) => [idOf(e.el), e.el]));
+    const marked: HTMLElement[] = [];
+    g.ids.forEach((id, i) => {
+      const el = byId.get(id);
+      if (!el) return;
+      const item = scan.pos?.level === "item" && scan.pos.i === i;
+      if (scan.pos?.level === "group" || item) {
+        el.setAttribute("data-scan", item ? "item" : "group");
+        marked.push(el);
+        if (item) el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      }
+    });
+    return () => marked.forEach((el) => el.removeAttribute("data-scan"));
+  }, [scanning, scan]);
+
+  // Keys: in auto mode any key chooses; in step mode Space moves on and Enter chooses. Escape backs out.
+  const mode = settings.scanMode;
+  useEffect(() => {
+    if (!scanning) return;
+    const swallowed = new Set<string>();
+    const swallow = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      swallowed.add(e.code);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const typing = e.target === entered.current;
+      if (e.key === "Escape") {
+        // Out of a text box first, then out of an open question, then out of a group.
+        if (typing) {
+          (e.target as HTMLElement).blur();
+          swallow(e);
+        } else if (question) {
+          setQuestion(null);
+          swallow(e);
+        } else if (step("back")) swallow(e);
+        return;
+      }
+      if (typing || e.ctrlKey || e.metaKey || e.altKey || MODIFIER_KEYS.has(e.key)) return;
+      const event: ScanEvent | null = mode === "auto" ? "select" : e.key === " " ? "next" : e.key === "Enter" ? "select" : null;
+      if (!event) return;
+      swallow(e);
+      // A held switch repeats: it counts once.
+      if (!e.repeat) step(event);
+    };
+    // Space presses a focused button when it is let go, so that is stopped too.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (swallowed.delete(e.code)) e.preventDefault();
+    };
+    const onPointerDown = (e: Event) => {
+      if (e.target instanceof Element && isTextEntry(e.target)) entered.current = e.target;
+    };
+    const onFocusOut = (e: Event) => {
+      if (e.target === entered.current) entered.current = null;
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusout", onFocusOut, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusout", onFocusOut, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+    };
+  }, [scanning, mode, step, question]);
+
+  // Auto scan: the highlight moves on by itself. It waits while a text box is being typed in.
+  const [waited, setWaited] = useState(0);
+  useEffect(() => {
+    if (!scanning || mode !== "auto" || !scan.layout.length) return;
+    const timer = setTimeout(() => {
+      if (document.activeElement === entered.current) setWaited((n) => n + 1);
+      else step("next");
+    }, settings.scanMs);
+    return () => clearTimeout(timer);
+  }, [scanning, mode, settings.scanMs, scan, waited, step]);
+
+  const controlAt = useCallback((target: Element): HTMLElement | null => {
+    for (let n: Element | null = target; n; n = n.parentElement) if (n instanceof HTMLElement && entries.current.has(n) && !isInactive(n)) return n;
+    return null;
+  }, []);
+
+  useDwell({ enabled: dwell, dwellMs: settings.dwellMs, controlAt, press: choose });
+
+  // A tap within 8 px of a second control: ask which, instead of guessing.
+  useEffect(() => {
+    if (!confirmAmbiguous) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.detail === 0 || !(e.target instanceof Element)) return;
+      const tapped = controlAt(e.target);
+      const entry = tapped && entries.current.get(tapped);
+      if (!tapped || !entry || entry.group === "confirm" || isTextEntry(tapped) || tapped instanceof HTMLSelectElement) return;
+      // Only controls that take up room on the screen.
+      const boxes = live()
+        .filter((o) => o.group !== "confirm")
+        .map((o) => ({ o, r: o.el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 || r.height > 0);
+      const others = boxes.map(({ o }) => o);
+      const near = nearTargets(
+        e.clientX,
+        e.clientY,
+        idOf(tapped),
+        boxes.map(({ o, r }) => ({ id: idOf(o.el), box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } })),
+      );
+      if (!near.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const choices = [entry, ...near.map((id) => others.find((o) => idOf(o.el) === id)!)].slice(0, 3);
+      setQuestion(choices.map((c) => ({ el: c.el, label: labelOf(c) })));
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [confirmAmbiguous, controlAt, live]);
+
+  // The screen gives up the bar's room, so nothing it covers is out of reach.
+  useEffect(() => {
+    if (!scanning) return;
+    document.documentElement.dataset.scanBar = "on";
+    return () => {
+      delete document.documentElement.dataset.scanBar;
+    };
+  }, [scanning]);
+
+  // The page behind an open panel is inert, so what must stay usable is put inside the panel.
+  const put = (node: ReactNode) => (dialog ? createPortal(node, dialog) : node);
+
+  return (
+    <ScanContext.Provider value={api}>
+      {children}
+      {scanning &&
+        put(
+        <div role="group" aria-label="Switch controls" data-scan-skip className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">
+          <p role="status" className="flex min-w-0 flex-1 items-center text-body font-bold break-words">
+            {describePos(scan.pos, scan.layout, (id) => scan.labels[id] ?? "")}
+          </p>
+          {mode === "step" && (
+            <button
+              type="button"
+              onClick={() => {
+                (document.activeElement as HTMLElement | null)?.blur?.();
+                step("next");
+              }}
+              className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-raised px-5 text-body font-bold"
+            >
+              Next
+            </button>
+          )}
+          {scan.stop && (
+            <button
+              type="button"
+              onClick={stopNow}
+              className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-cue px-5 text-body font-bold text-on-cue"
+            >
+              Stop
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              (document.activeElement as HTMLElement | null)?.blur?.();
+              step("select");
+            }}
+            className="min-h-18 min-w-36 shrink-0 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground"
+          >
+            Select
+          </button>
+        </div>,
+        )}
+      {question &&
+        put(
+        <div role="alertdialog" aria-label="Did you mean?" className="fixed inset-x-3 top-1/4 z-50 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl border-2 border-ink bg-surface p-4 shadow-tray">
+          <p className="text-reply font-bold break-words">
+            Did you mean {question.map((q) => `“${q.label}”`).join(" or ")}?
+          </p>
+          <div className="flex flex-col gap-3">
+            {question.map(({ el, label }, i) => (
+              <Selectable
+                key={idOf(el)}
+                group="confirm"
+                order={i}
+                autoFocus={i === 0}
+                onSelect={() => {
+                  setQuestion(null);
+                  choose(el);
+                }}
+                className="min-h-14 rounded-control border-2 border-ink bg-raised px-5 text-left text-body font-bold break-words"
+              >
+                {label}
+              </Selectable>
+            ))}
+            <Selectable group="confirm" order={question.length} onSelect={() => setQuestion(null)} className="min-h-14 rounded-control border-2 border-edge bg-raised px-5 text-body font-bold">
+              Neither
+            </Selectable>
+          </div>
+        </div>,
+        )}
+    </ScanContext.Provider>
+  );
+}

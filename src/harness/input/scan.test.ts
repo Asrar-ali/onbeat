@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import { buildLayout, clampPos, describePos, distanceToBox, nearTargets, startPos, stepScan, type ScanItem, type ScanLayout } from "./scan";
+
+const items: ScanItem[] = [
+  { id: "top1", group: "top", order: 0 },
+  { id: "r2", group: "replies", order: 1 },
+  { id: "r1", group: "replies", order: 0 },
+  { id: "card", group: "cards", order: 0 },
+  { id: "f1", group: "floor", order: 0 },
+];
+
+describe("buildLayout", () => {
+  it("scans replies, then floor, composer, top, and leaves out empty groups; a waiting card goes first", () => {
+    expect(buildLayout(items).map((g) => g.group)).toEqual(["cards", "replies", "floor", "top"]);
+    expect(buildLayout(items.filter((i) => i.group !== "cards")).map((g) => g.group)).toEqual(["replies", "floor", "top"]);
+  });
+
+  it("orders choices inside a group by order, then by page order", () => {
+    expect(buildLayout(items)[1].ids).toEqual(["r1", "r2"]);
+    const tie = buildLayout([
+      { id: "b", group: "floor", order: 0 },
+      { id: "a", group: "floor", order: 0 },
+    ]);
+    expect(tie[0].ids).toEqual(["b", "a"]);
+  });
+
+  it("scans only the question when it is open, and only a panel when one is open", () => {
+    expect(buildLayout([...items, { id: "q", group: "confirm", order: 0 }]).map((g) => g.group)).toEqual(["confirm"]);
+    expect(buildLayout([...items, { id: "d", group: "dialog", order: 0 }]).map((g) => g.group)).toEqual(["dialog"]);
+  });
+});
+
+describe("Stop and waiting cards", () => {
+  const base: ScanItem[] = [
+    { id: "r1", group: "replies", order: 0 },
+    { id: "f1", group: "floor", order: 0 },
+    { id: "top1", group: "top", order: 0 },
+  ];
+
+  it("puts the stop controls first while something is running, Stop first in it", () => {
+    const layout = buildLayout([...base, { id: "stop", group: "top", order: 5, priority: "stop" }, { id: "card", group: "cards", order: 0 }]);
+    expect(layout.map((g) => g.group)).toEqual(["stop", "replies", "floor", "top"]);
+    expect(layout[0].ids).toEqual(["stop", "card"]);
+    // It is in the first group only.
+    expect(layout[3].ids).toEqual(["top1"]);
+  });
+
+  it("puts a waiting card first when there is nothing to stop", () => {
+    const layout = buildLayout([...base, { id: "card", group: "cards", order: 0 }]);
+    expect(layout.map((g) => g.group)).toEqual(["cards", "replies", "floor", "top"]);
+  });
+
+  it("leaves the order alone with nothing to stop and no card", () => {
+    expect(buildLayout(base).map((g) => g.group)).toEqual(["replies", "floor", "top"]);
+  });
+
+  it("is one press from stopping: a lone Stop is pressed by the first select", () => {
+    const layout = buildLayout([...base, { id: "stop", group: "top", order: 0, priority: "stop" }]);
+    expect(stepScan(startPos(layout), "select", layout).activate).toBe("stop");
+  });
+
+  it("a panel or a question still comes before everything", () => {
+    const layout = buildLayout([...base, { id: "stop", group: "top", order: 0, priority: "stop" }, { id: "q", group: "confirm", order: 0 }]);
+    expect(layout.map((g) => g.group)).toEqual(["confirm"]);
+  });
+});
+
+describe("stepScan", () => {
+  const layout: ScanLayout = [
+    { group: "replies", ids: ["r1", "r2", "r3"] },
+    { group: "cards", ids: ["stop"] },
+  ];
+
+  it("starts on the first group, and nothing when there is nothing", () => {
+    expect(startPos(layout)).toEqual({ level: "group", g: 0 });
+    expect(startPos([])).toBeNull();
+    expect(stepScan(null, "next", [])).toEqual({ pos: null, consumed: false });
+  });
+
+  it("moves between groups and wraps", () => {
+    const a = stepScan(startPos(layout), "next", layout);
+    expect(a.pos).toEqual({ level: "group", g: 1 });
+    expect(stepScan(a.pos, "next", layout).pos).toEqual({ level: "group", g: 0 });
+  });
+
+  it("selecting a group steps into it; next moves between its choices and wraps", () => {
+    const inside = stepScan(startPos(layout), "select", layout);
+    expect(inside.pos).toEqual({ level: "item", g: 0, i: 0 });
+    expect(inside.activate).toBeUndefined();
+    const second = stepScan(inside.pos, "next", layout).pos;
+    expect(second).toEqual({ level: "item", g: 0, i: 1 });
+    expect(stepScan({ level: "item", g: 0, i: 2 }, "next", layout).pos).toEqual({ level: "item", g: 0, i: 0 });
+  });
+
+  it("selecting a choice presses it and starts again from the first group", () => {
+    const step = stepScan({ level: "item", g: 0, i: 1 }, "select", layout);
+    expect(step.activate).toBe("r2");
+    expect(step.pos).toEqual({ level: "group", g: 0 });
+  });
+
+  it("a group with one choice presses it straight away", () => {
+    expect(stepScan({ level: "group", g: 1 }, "select", layout).activate).toBe("stop");
+  });
+
+  it("back leaves a group, and has nothing to do at the top", () => {
+    expect(stepScan({ level: "item", g: 0, i: 2 }, "back", layout)).toEqual({ pos: { level: "group", g: 0 }, consumed: true });
+    expect(stepScan({ level: "group", g: 1 }, "back", layout).consumed).toBe(false);
+  });
+
+  it("keeps the position valid when choices go away", () => {
+    expect(clampPos({ level: "item", g: 1, i: 0 }, layout.slice(0, 1))).toEqual({ level: "group", g: 0 });
+    expect(clampPos({ level: "item", g: 0, i: 2 }, [{ group: "replies", ids: ["r1"] }])).toEqual({ level: "item", g: 0, i: 0 });
+  });
+
+  it("says where the highlight is", () => {
+    expect(describePos({ level: "group", g: 0 }, layout, (id) => id)).toBe("Replies");
+    expect(describePos({ level: "item", g: 0, i: 1 }, layout, (id) => `label ${id}`)).toBe("label r2");
+  });
+});
+
+describe("nearTargets", () => {
+  const a = { left: 0, top: 0, right: 100, bottom: 50 };
+  const b = { left: 0, top: 54, right: 100, bottom: 100 };
+  const far = { left: 0, top: 200, right: 100, bottom: 250 };
+
+  it("measures from a point to a box", () => {
+    expect(distanceToBox(50, 25, a)).toBe(0);
+    expect(distanceToBox(50, 54, a)).toBe(4);
+    expect(distanceToBox(103, 54, a)).toBe(5);
+  });
+
+  it("finds a second target within 8 px of the tap, not the one tapped or one further away", () => {
+    const targets = [{ id: "a", box: a }, { id: "b", box: b }, { id: "far", box: far }];
+    expect(nearTargets(50, 49, "a", targets)).toEqual(["b"]);
+    expect(nearTargets(50, 10, "a", targets)).toEqual([]);
+    expect(nearTargets(50, 42, "a", targets)).toEqual([]);
+  });
+});
