@@ -11,6 +11,8 @@ export interface ScanEntry {
   order: number;
   /** What it is called out loud. Falls back to its accessible name or text. */
   label?: string;
+  /** "stop": ends something running; always reachable first (see buildLayout). */
+  priority?: "stop";
 }
 
 export interface ScanApi {
@@ -18,6 +20,8 @@ export interface ScanApi {
   register: (entry: ScanEntry) => () => void;
   /** Whether something else already stands for this element. */
   has: (el: HTMLElement) => boolean;
+  /** Something is scanning, dwelling or asking: otherwise regions only need to size their controls. */
+  active: boolean;
   /** The smallest tap target, in px, that this person's controls should have. */
   targetPx: number;
 }
@@ -26,6 +30,7 @@ export interface ScanApi {
 export const NO_SCAN: ScanApi = {
   register: () => () => {},
   has: () => false,
+  active: false,
   targetPx: 44,
 };
 

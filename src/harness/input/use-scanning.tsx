@@ -1,11 +1,12 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getServerSettings, getSettings, subscribeSettings } from "@/lib/settings";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { useDwell } from "./dwell";
 import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
-import { buildLayout, clampPos, describePos, nearTargets, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
+import { buildLayout, clampPos, describePos, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
 import { ScanContext, type ScanApi, type ScanEntry } from "./scan-context";
 import { Selectable } from "./selectable";
 
@@ -14,9 +15,11 @@ interface Scan {
   layout: ScanLayout;
   /** What each choice in the layout is called, for the status line. */
   labels: Record<string, string>;
+  /** Something is speaking or running, so there is a Stop to reach. */
+  stop: boolean;
 }
 
-const NONE: Scan = { pos: null, layout: [], labels: {} };
+const NONE: Scan = { pos: null, layout: [], labels: {}, stop: false };
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"]);
 
 let nextId = 0;
@@ -44,6 +47,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   const [scan, setScan] = useState<Scan>(NONE);
   const latest = useRef<Scan>(NONE);
   const scanningRef = useRef(scanning);
+  /** The panel that is open, if any: the switch bar goes inside it, as the page behind is inert. */
+  const [dialog, setDialog] = useState<HTMLElement | null>(null);
   /** The controls a tap could have meant, when asking. */
   const [question, setQuestion] = useState<{ el: HTMLElement; label: string }[] | null>(null);
 
@@ -74,7 +79,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   const layoutNow = useCallback(() => {
     const list = live();
     return {
-      layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: e.group, order: e.order }))),
+      layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: e.group, order: e.order, priority: e.priority }))),
+      stop: list.some((e) => e.priority === "stop"),
       byId: new Map(list.map((e) => [idOf(e.el), e])),
       labels: Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])),
     };
@@ -82,8 +88,13 @@ export function ScanProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => {
     if (!scanningRef.current) return;
-    const { layout, labels } = layoutNow();
-    commit((prev) => ({ layout, labels, pos: clampPos(prev.pos, layout) }));
+    const { layout, labels, stop } = layoutNow();
+    commit((prev) => {
+      // When Stop or a card appears or goes, the highlight starts again from the first group.
+      const lead = (l: typeof layout) => (isUrgent(l[0]?.group) ? l[0].group : null);
+      const pos = lead(layout) !== lead(prev.layout) ? startPos(layout) : clampPos(prev.pos, layout);
+      return { layout, labels, stop, pos };
+    });
   }, [commit, layoutNow]);
 
   const api = useMemo<ScanApi>(
@@ -100,9 +111,10 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         };
       },
       has: (el) => entries.current.has(el),
+      active: scanning || dwell || confirmAmbiguous,
       targetPx,
     }),
-    [refresh, targetPx],
+    [refresh, targetPx, scanning, dwell, confirmAmbiguous],
   );
 
   useEffect(() => {
@@ -114,9 +126,9 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   /** Moves the highlight, and presses what it chooses. */
   const step = useCallback(
     (event: ScanEvent): boolean => {
-      const { layout, byId, labels } = layoutNow();
+      const { layout, byId, labels, stop } = layoutNow();
       const result = stepScan(latest.current.pos, event, layout);
-      commit({ layout, labels, pos: result.pos });
+      commit({ layout, labels, stop, pos: result.pos });
       const chosen = result.activate ? byId.get(result.activate) : undefined;
       if (chosen) choose(chosen.el);
       return result.consumed;
@@ -126,7 +138,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
 
   // An open panel (Settings, a menu sheet) is scanned on its own, so a switch can use it too.
   useEffect(() => {
-    if (!scanning) return;
+    if (!api.active) return;
     let stop: (() => void) | null = null;
     let watching: Element | null = null;
     const sync = () => {
@@ -135,6 +147,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       stop?.();
       watching = dialog;
       stop = dialog ? watchRegion(dialog, "dialog", 0, api) : null;
+      setDialog(dialog);
     };
     sync();
     const observer = new MutationObserver(sync);
@@ -142,8 +155,15 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     return () => {
       observer.disconnect();
       stop?.();
+      setDialog(null);
     };
-  }, [scanning, api]);
+  }, [api]);
+
+  /** Stops whatever is speaking or running. */
+  const stopNow = useCallback(() => {
+    const target = live().find((e) => e.priority === "stop");
+    if (target) choose(target.el);
+  }, [live, choose]);
 
   // The highlight itself is drawn by the stylesheet from data-scan (see globals.css).
   useEffect(() => {
@@ -275,11 +295,15 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     };
   }, [scanning]);
 
+  // The page behind an open panel is inert, so what must stay usable is put inside the panel.
+  const put = (node: ReactNode) => (dialog ? createPortal(node, dialog) : node);
+
   return (
     <ScanContext.Provider value={api}>
       {children}
-      {scanning && (
-        <div role="group" aria-label="Switch controls" className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">
+      {scanning &&
+        put(
+        <div role="group" aria-label="Switch controls" data-scan-skip className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">
           <p role="status" className="flex min-w-0 flex-1 items-center text-body font-bold break-words">
             {describePos(scan.pos, scan.layout, (id) => scan.labels[id] ?? "")}
           </p>
@@ -295,6 +319,15 @@ export function ScanProvider({ children }: { children: ReactNode }) {
               Next
             </button>
           )}
+          {scan.stop && (
+            <button
+              type="button"
+              onClick={stopNow}
+              className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-cue px-5 text-body font-bold text-on-cue"
+            >
+              Stop
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -305,9 +338,10 @@ export function ScanProvider({ children }: { children: ReactNode }) {
           >
             Select
           </button>
-        </div>
-      )}
-      {question && (
+        </div>,
+        )}
+      {question &&
+        put(
         <div role="alertdialog" aria-label="Did you mean?" className="fixed inset-x-3 top-1/4 z-50 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl border-2 border-ink bg-surface p-4 shadow-tray">
           <p className="text-reply font-bold break-words">
             Did you mean {question.map((q) => `“${q.label}”`).join(" or ")}?
@@ -332,8 +366,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
               Neither
             </Selectable>
           </div>
-        </div>
-      )}
+        </div>,
+        )}
     </ScanContext.Provider>
   );
 }

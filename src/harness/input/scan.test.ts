@@ -10,12 +10,13 @@ const items: ScanItem[] = [
 ];
 
 describe("buildLayout", () => {
-  it("scans replies, then floor, composer, top, cards, and leaves out empty groups", () => {
-    expect(buildLayout(items).map((g) => g.group)).toEqual(["replies", "floor", "top", "cards"]);
+  it("scans replies, then floor, composer, top, and leaves out empty groups; a waiting card goes first", () => {
+    expect(buildLayout(items).map((g) => g.group)).toEqual(["cards", "replies", "floor", "top"]);
+    expect(buildLayout(items.filter((i) => i.group !== "cards")).map((g) => g.group)).toEqual(["replies", "floor", "top"]);
   });
 
   it("orders choices inside a group by order, then by page order", () => {
-    expect(buildLayout(items)[0].ids).toEqual(["r1", "r2"]);
+    expect(buildLayout(items)[1].ids).toEqual(["r1", "r2"]);
     const tie = buildLayout([
       { id: "b", group: "floor", order: 0 },
       { id: "a", group: "floor", order: 0 },
@@ -26,6 +27,41 @@ describe("buildLayout", () => {
   it("scans only the question when it is open, and only a panel when one is open", () => {
     expect(buildLayout([...items, { id: "q", group: "confirm", order: 0 }]).map((g) => g.group)).toEqual(["confirm"]);
     expect(buildLayout([...items, { id: "d", group: "dialog", order: 0 }]).map((g) => g.group)).toEqual(["dialog"]);
+  });
+});
+
+describe("Stop and waiting cards", () => {
+  const base: ScanItem[] = [
+    { id: "r1", group: "replies", order: 0 },
+    { id: "f1", group: "floor", order: 0 },
+    { id: "top1", group: "top", order: 0 },
+  ];
+
+  it("puts the stop controls first while something is running, Stop first in it", () => {
+    const layout = buildLayout([...base, { id: "stop", group: "top", order: 5, priority: "stop" }, { id: "card", group: "cards", order: 0 }]);
+    expect(layout.map((g) => g.group)).toEqual(["stop", "replies", "floor", "top"]);
+    expect(layout[0].ids).toEqual(["stop", "card"]);
+    // It is in the first group only.
+    expect(layout[3].ids).toEqual(["top1"]);
+  });
+
+  it("puts a waiting card first when there is nothing to stop", () => {
+    const layout = buildLayout([...base, { id: "card", group: "cards", order: 0 }]);
+    expect(layout.map((g) => g.group)).toEqual(["cards", "replies", "floor", "top"]);
+  });
+
+  it("leaves the order alone with nothing to stop and no card", () => {
+    expect(buildLayout(base).map((g) => g.group)).toEqual(["replies", "floor", "top"]);
+  });
+
+  it("is one press from stopping: a lone Stop is pressed by the first select", () => {
+    const layout = buildLayout([...base, { id: "stop", group: "top", order: 0, priority: "stop" }]);
+    expect(stepScan(startPos(layout), "select", layout).activate).toBe("stop");
+  });
+
+  it("a panel or a question still comes before everything", () => {
+    const layout = buildLayout([...base, { id: "stop", group: "top", order: 0, priority: "stop" }, { id: "q", group: "confirm", order: 0 }]);
+    expect(layout.map((g) => g.group)).toEqual(["confirm"]);
   });
 });
 

@@ -9,7 +9,8 @@ export type ScanGroup = (typeof SCAN_GROUPS)[number];
 
 /** Groups that take over scanning while they exist: the "Did you mean?" question and an open panel. */
 export type ModalGroup = "confirm" | "dialog";
-export type AnyGroup = ScanGroup | ModalGroup;
+/** "stop" is made on the fly: the stop controls and any waiting cards, scanned first (see buildLayout). */
+export type AnyGroup = ScanGroup | ModalGroup | "stop";
 
 export const GROUP_NAMES: Record<AnyGroup, string> = {
   replies: "Replies",
@@ -19,6 +20,7 @@ export const GROUP_NAMES: Record<AnyGroup, string> = {
   cards: "Questions",
   confirm: "Did you mean",
   dialog: "Panel",
+  stop: "Stop",
 };
 
 /** A tap this close to a second target could have been meant for either. */
@@ -29,27 +31,33 @@ export interface ScanItem {
   group: AnyGroup;
   /** Within the group, smaller comes first. Equal orders keep the order they are given in. */
   order: number;
+  /** "stop": a control that ends something running (speech, an action). It is always reachable first. */
+  priority?: "stop";
 }
 
 /** The non-empty groups in scan order, each with its choices in scan order. */
 export type ScanLayout = { group: AnyGroup; ids: string[] }[];
 
+/** The groups that go first while they exist: Stop, and cards waiting for an answer. */
+export const isUrgent = (group: AnyGroup | undefined): boolean => group === "stop" || group === "cards";
+
 /**
  * Items must be given in page order, so that equal `order` values fall back to what is first on the
- * screen. A modal group, when there is one, is the only thing scanned.
+ * screen. A modal group, when there is one, is the only thing scanned. Otherwise, while anything is
+ * speaking or running (a control with priority "stop") or a card is waiting, those controls are the
+ * first group, Stop first in it: a person is never more than one step from stopping.
  */
 export function buildLayout(items: readonly ScanItem[]): ScanLayout {
+  const byOrder = (list: readonly ScanItem[]) => list.toSorted((a, b) => a.order - b.order).map((i) => i.id);
   const modal = (["confirm", "dialog"] as const).find((g) => items.some((i) => i.group === g));
-  const groups: readonly AnyGroup[] = modal ? [modal] : SCAN_GROUPS;
-  return groups
-    .map((group) => ({
-      group,
-      ids: items
-        .filter((i) => i.group === group)
-        .toSorted((a, b) => a.order - b.order)
-        .map((i) => i.id),
-    }))
-    .filter((g) => g.ids.length > 0);
+  if (modal) return [{ group: modal, ids: byOrder(items.filter((i) => i.group === modal)) }];
+
+  const stops = items.filter((i) => i.priority === "stop");
+  const cards = items.filter((i) => i.group === "cards" && i.priority !== "stop");
+  const urgent = new Set([...stops, ...cards].map((i) => i.id));
+  const first: ScanLayout = urgent.size ? [{ group: stops.length ? "stop" : "cards", ids: [...byOrder(stops), ...byOrder(cards)] }] : [];
+  const rest = SCAN_GROUPS.map((group) => ({ group, ids: byOrder(items.filter((i) => i.group === group && !urgent.has(i.id))) })).filter((g) => g.ids.length > 0);
+  return [...first, ...rest];
 }
 
 /** Where the highlight is: on a whole group, or on one choice inside it. */

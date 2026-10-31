@@ -28,9 +28,21 @@ export function labelOf(entry: ScanEntry): string {
   return (named ?? visibleText(el)).replace(/\s+/g, " ").trim() || "Control";
 }
 
+/** One step up, and back to the start after the end, so a slider can be set with one switch. */
+function stepRange(el: HTMLInputElement): void {
+  const step = Number(el.step) > 0 ? Number(el.step) : 1;
+  const max = el.max === "" ? 100 : Number(el.max);
+  const min = el.min === "" ? 0 : Number(el.min);
+  const next = Number(el.value) + step > max ? min : Number(el.value) + step;
+  // The value is set the way a person's drag would, so a controlled input hears about it.
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, String(next));
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 /** Presses a control the way a tap would. Text boxes and menus are stepped into instead. */
 export function press(el: HTMLElement): void {
-  if (isTextEntry(el)) el.focus();
+  if (el instanceof HTMLInputElement && el.type === "range") stepRange(el);
+  else if (isTextEntry(el)) el.focus();
   else if (el instanceof HTMLSelectElement) {
     el.focus();
     try {
@@ -46,7 +58,8 @@ export function press(el: HTMLElement): void {
 export function watchRegion(root: HTMLElement, group: AnyGroup, order: number, api: { register: (e: ScanEntry) => () => void; has: (el: HTMLElement) => boolean }): () => void {
   const mine = new Map<HTMLElement, () => void>();
   const sync = () => {
-    const now = new Set(root.querySelectorAll<HTMLElement>(ACTIONABLE));
+    // The Select / Next / Stop bar is how the switch is used, not something to be scanned.
+    const now = new Set([...root.querySelectorAll<HTMLElement>(ACTIONABLE)].filter((el) => !el.closest("[data-scan-skip]")));
     for (const [el, dispose] of mine) {
       if (!now.has(el)) {
         dispose();

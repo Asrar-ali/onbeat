@@ -342,6 +342,10 @@ html[data-scan-bar] {
 html[data-scan-bar] body {
   padding-bottom: var(--scan-bar-h);
 }
+/* In a panel the bar is inside it, so the panel keeps its content clear of the bar. */
+html[data-scan-bar] .sheet {
+  padding-bottom: var(--scan-bar-h);
+}
 html[data-scan-bar] .h-dvh {
   height: calc(100dvh - var(--scan-bar-h));
 }

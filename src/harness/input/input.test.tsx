@@ -1,15 +1,19 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "@/components/composer";
 import { FloorBar } from "@/components/floor-bar";
 import { ReplyList } from "@/components/reply-list";
+import { Sheet } from "@/components/sheet";
 import { TopBar } from "@/components/top-bar";
 import { adaptation } from "@/harness/ability/capacity";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
 import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 import type { Adaptation, CapacityMode } from "@/harness/ability/types";
-import { forgetSettings, setDwellMs, setScanMode, setScanMs } from "@/lib/settings";
+import { forgetSettings, getSettings, setDwellMs, setScanMode, setScanMs } from "@/lib/settings";
 import type { Reply } from "@/lib/types";
+import { InputSettings } from "./input-settings";
+import { press } from "./regions";
 import { Selectable } from "./selectable";
 import { ScanProvider } from "./use-scanning";
 
@@ -233,7 +237,7 @@ describe("scanning the rest of the screen", () => {
         <ApprovalFixture onApprove={onApprove} onStop={onStop} />
       </>,
     );
-    key(" ");
+    // A waiting card is the first thing scanned, before the replies.
     expect(screen.getByRole("status")).toHaveTextContent("Questions");
     key("Enter");
     expect(marked("item")).toEqual(["Approve the plan"]);
@@ -242,10 +246,45 @@ describe("scanning the rest of the screen", () => {
     key("Enter");
     expect(onStop).toHaveBeenCalledOnce();
     expect(onApprove).not.toHaveBeenCalled();
-    key(" ");
     key("Enter");
     key("Enter");
     expect(onApprove).toHaveBeenCalledOnce();
+  });
+
+  it("starts the highlight on Stop the moment something starts running", () => {
+    const onStop = vi.fn();
+    function Running({ running }: { running: boolean }) {
+      return (
+        <>
+          {list()}
+          {running && (
+            <Selectable group="top" order={0} priority="stop" onSelect={onStop}>
+              Stop the plan
+            </Selectable>
+          )}
+        </>
+      );
+    }
+    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: { ...adaptation("minimal", DEFAULT_ABILITY), scanning: true, confirmAmbiguous: false } };
+    const ui = (running: boolean) => (
+      <CapacityProvider value={value}>
+        <ScanProvider>
+          <Running running={running} />
+        </ScanProvider>
+      </CapacityProvider>
+    );
+    const { rerender } = render(ui(false));
+    expect(screen.getByRole("status")).toHaveTextContent("Replies");
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    rerender(ui(true));
+    expect(screen.getByRole("status")).toHaveTextContent("Stop");
+    // One press stops it, and the bar has its own Stop for a switch that can only click.
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    rerender(ui(false));
+    expect(screen.getByRole("status")).toHaveTextContent("Replies");
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   it("does not hijack keys typed into a text box the person went into, and Escape leaves it", () => {
@@ -298,6 +337,106 @@ describe("scanning the rest of the screen", () => {
       </>,
     );
     expect(screen.getByRole("status")).toHaveTextContent("Panel");
+  });
+});
+
+describe("a panel that covers the screen", () => {
+  beforeEach(() => setScanMode("step"));
+  function Panel({ onOther }: { onOther: () => void }) {
+    const [open, setOpen] = useState(true);
+    return (
+      <Sheet open={open} onClose={() => setOpen(false)} title="Settings" closeLabel="Close settings">
+        <button type="button" onClick={onOther}>
+          Other
+        </button>
+      </Sheet>
+    );
+  }
+
+  it("carries the Select area inside it, because the page behind is inert", () => {
+    switchUser(
+      <>
+        {list()}
+        <Panel onOther={vi.fn()} />
+      </>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    expect(within(dialog).getByRole("group", { name: "Switch controls" })).toBeInTheDocument();
+    expect(screen.getAllByRole("group", { name: "Switch controls" })).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Select" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Close settings");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Other");
+  });
+
+  it("clicking Select inside the panel presses the lit control", () => {
+    const onOther = vi.fn();
+    switchUser(<Panel onOther={onOther} />);
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    const select = () => within(dialog).getByRole("button", { name: "Select" });
+    fireEvent.click(select());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+    fireEvent.click(select());
+    expect(onOther).toHaveBeenCalledOnce();
+  });
+
+  it("the panel can be closed by scanning, and the Select area comes back to the page", async () => {
+    switchUser(
+      <>
+        {list()}
+        <Panel onOther={vi.fn()} />
+      </>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Select" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Select" }));
+    expect(dialog).not.toHaveAttribute("open");
+    await waitFor(() => expect(dialog.contains(screen.getByRole("group", { name: "Switch controls" }))).toBe(false));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Replies"));
+  });
+});
+
+describe("sliders", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    forgetSettings();
+  });
+
+  it("Select steps a slider up by one step and wraps to the start after the end", () => {
+    render(<InputSettings input="dwell" />);
+    const slider = screen.getByRole("slider", { name: /Dwell time/ });
+    expect(slider).toHaveValue("800");
+    act(() => press(slider));
+    expect(getSettings().dwellMs).toBe(900);
+    expect(slider).toHaveValue("900");
+    act(() => setDwellMs(2000));
+    act(() => press(slider));
+    expect(getSettings().dwellMs).toBe(500);
+  });
+});
+
+describe("watching for changes", () => {
+  it("starts nothing for full capacity with touch", () => {
+    const watch = vi.spyOn(globalThis, "MutationObserver");
+    withAbility("full", {}, <TopBar end={<button type="button">Settings</button>} />);
+    expect(watch).not.toHaveBeenCalled();
+    watch.mockRestore();
+  });
+
+  it("starts for a switch", () => {
+    const watch = vi.spyOn(globalThis, "MutationObserver");
+    switchUser(<TopBar end={<button type="button">Settings</button>} />);
+    expect(watch).toHaveBeenCalled();
+    watch.mockRestore();
+  });
+
+  it("still sizes the top bar for bigger targets without watching", () => {
+    const watch = vi.spyOn(globalThis, "MutationObserver");
+    withAbility("simple", { confirmAmbiguous: false }, <TopBar end={<button type="button">Settings</button>} />);
+    expect(screen.getByRole("banner")).toHaveClass("big-targets");
+    expect(watch).not.toHaveBeenCalled();
+    watch.mockRestore();
   });
 });
 

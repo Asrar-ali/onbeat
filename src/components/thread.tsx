@@ -2,7 +2,7 @@
 
 import { ArrowDown, Info, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useScanRegion } from "@/harness/input/selectable";
+import { Selectable, useScanRegion } from "@/harness/input/selectable";
 import { CAPTION_SCALE, type CaptionSize } from "@/lib/settings";
 import type { Turn } from "@/lib/types";
 import { primaryButton, quietButton, secondaryButton } from "./ui";
@@ -195,15 +195,17 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                           {t.id === speakingId ? (waiting ? "Getting your voice ready…" : "Speaking") : "You"}
                         </span>
                         {t.id === speakingId && onStop && (
-                          <button
-                            type="button"
+                          <Selectable
+                            group="top"
+                            order={0}
+                            priority="stop"
                             aria-label="Stop speaking"
-                            onClick={onStop}
+                            onSelect={onStop}
                             className="ml-auto flex min-h-12 items-center gap-1 rounded-full border-2 border-on-bubble bg-cue px-4 text-label font-bold text-on-cue"
                           >
                             <Stop aria-hidden="true" size={14} weight="fill" />
                             Stop
-                          </button>
+                          </Selectable>
                         )}
                       </span>
                       <span className="cap-yours block [overflow-wrap:anywhere]">{t.text}</span>
