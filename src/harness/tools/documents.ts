@@ -111,7 +111,8 @@ const formFill: ToolDef<z.infer<typeof FormFillArgs>, FormFillResult> = {
       if (seen.has(p.fieldId)) continue;
       seen.add(p.fieldId);
       const label = p.label ?? "";
-      if (!p.value || p.source === "ask") {
+      // Without the field's label the identity checks can't tell whose birth date or phone this is.
+      if (!p.value || p.source === "ask" || !label) {
         proposals.push(ask(p.fieldId, label));
         continue;
       }

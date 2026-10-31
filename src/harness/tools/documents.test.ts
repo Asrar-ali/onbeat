@@ -130,6 +130,11 @@ describe("form.fill", () => {
     expect(out.map((p) => p.source)).toEqual(["ask", "ask"]);
   });
 
+  it("asks when the model leaves out the field's label, so someone else's birthday can't slip in", async () => {
+    const out = await fill([{ fieldId: "f1", value: "June 9th, 1971", source: "n-sam" }]);
+    expect(out[0]).toMatchObject({ value: "", source: "ask" });
+  });
+
   it("answers each field once", async () => {
     const out = await fill([
       { fieldId: "f1", label: "Name", value: "Maya Chen", source: "n-name" },
