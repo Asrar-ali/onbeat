@@ -48,10 +48,11 @@ const READ: AgentEvent[] = [
   { t: "stop", reason: "done" },
 ];
 
-async function setup(over: { upload?: (f: File) => Promise<UploadResult> } = {}) {
+async function setup(over: { upload?: (f: File) => Promise<UploadResult>; privateMode?: boolean; spoken?: boolean } = {}) {
   const memory = await MemoryStore.create();
   await memory.upsertNote({ id: "n-name", kind: "about-me", text: "My name is Maya Chen.", entities: ["Maya"], updatedAt: 1 });
-  const readAloud = vi.fn();
+  const readAloud = vi.fn(() => over.spoken ?? true);
+  const announce = vi.fn();
   const onClose = vi.fn();
   const upload = vi.fn(over.upload ?? (async () => ({ ok: true as const, text: "Name: ____\nDate of birth: ____", truncated: false, via: "text" as const })));
   const user = userEvent.setup();
@@ -60,6 +61,8 @@ async function setup(over: { upload?: (f: File) => Promise<UploadResult> } = {})
       profileId="p1"
       memory={memory}
       readAloud={readAloud}
+      announce={announce}
+      privateMode={over.privateMode}
       onClose={onClose}
       upload={upload}
       agentDeps={{
@@ -70,7 +73,7 @@ async function setup(over: { upload?: (f: File) => Promise<UploadResult> } = {})
     />,
   );
   const choose = () => user.upload(screen.getByLabelText(/Choose a letter or form/), new File(["x"], "form.txt", { type: "text/plain" }));
-  return { user, readAloud, onClose, upload, choose };
+  return { user, readAloud, announce, onClose, upload, choose };
 }
 
 beforeEach(() => {
@@ -110,6 +113,42 @@ describe("ReadFillScreen: reading", () => {
     await choose();
     expect(await screen.findByRole("alert")).toHaveTextContent("I can read typed documents. Photos need a vision model.");
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReadFillScreen: private mode and silence", () => {
+  it("sends private mode with the upload and with every agent turn", async () => {
+    replies = [() => ndjson(READ)];
+    const { choose, upload } = await setup({ privateMode: true });
+    await choose();
+    await screen.findByText(PLAIN);
+    expect(upload).toHaveBeenCalledWith(expect.any(File), { privateMode: true });
+    expect(bodies[0].privateMode).toBe(true);
+  });
+
+  it("leaves private mode off when it is off", async () => {
+    replies = [() => ndjson(READ)];
+    const { choose } = await setup();
+    await choose();
+    await screen.findByText(PLAIN);
+    expect(bodies[0].privateMode).toBeUndefined();
+  });
+
+  it("says it is reading aloud only when something is spoken", async () => {
+    replies = [() => ndjson(READ)];
+    const quiet = await setup({ spoken: false });
+    await quiet.choose();
+    await screen.findByText(PLAIN);
+    expect(quiet.readAloud).toHaveBeenCalledWith(PLAIN);
+    expect(quiet.announce).not.toHaveBeenCalledWith("Reading it to you now.");
+  });
+
+  it("announces the reading when it is spoken", async () => {
+    replies = [() => ndjson(READ)];
+    const loud = await setup();
+    await loud.choose();
+    await screen.findByText(PLAIN);
+    expect(loud.announce).toHaveBeenCalledWith("Reading it to you now.");
   });
 });
 
@@ -157,6 +196,22 @@ describe("ReadFillScreen: filling", () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
     await user.click(screen.getByRole("button", { name: "Print or save as PDF" }));
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the answer already given when the person goes back to a field", async () => {
+    replies = [() => ndjson(READ)];
+    const { choose, user } = await setup();
+    await choose();
+    await user.click(await screen.findByRole("button", { name: "Fill in the form with me" }));
+    await user.click(screen.getByRole("button", { name: "Use this answer" }));
+    await user.type(screen.getByRole("textbox", { name: /Date of birth/ }), "March 2, 1960");
+    await user.click(screen.getByRole("button", { name: "Use my answer" }));
+    expect(screen.getByText("Question 3 of 3")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("textbox", { name: /Date of birth/ })).toHaveValue("March 2, 1960");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    // The first field shows what was approved, ready to keep or change.
+    expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Maya Chen");
   });
 
   it("lets the person change a suggestion before approving it", async () => {

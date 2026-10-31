@@ -71,8 +71,8 @@ type IdentityTopic = "birth" | "phone" | "address";
 /** A field about the person's own birth date, phone or address. Email is not one of these. */
 function identityTopic(label: string): IdentityTopic | null {
   if (/e-?mail/i.test(label)) return null;
-  if (/\b(?:date of birth|birth ?date|birthday|dob|born)\b/i.test(label)) return "birth";
-  if (/\b(?:phone|telephone|cell|mobile)\b/i.test(label)) return "phone";
+  if (/birth|\bd\.?\s?o\.?\s?b\b|\bborn\b/i.test(label)) return "birth";
+  if (/\b(?:phone|tel|telephone|cell|mobile|contact number)\b/i.test(label)) return "phone";
   if (/\b(?:address|street)\b/i.test(label)) return "address";
   return null;
 }
@@ -80,12 +80,29 @@ function identityTopic(label: string): IdentityTopic | null {
 /** A field about someone else (a doctor, an emergency contact): the person's own details don't go there. */
 const SOMEONE_ELSE = /\b(?:emergency|contact|doctor|physician|gp|employer|work|fax|spouse|partner|parent|guardian|next of kin|caregiver|carer|reference|witness|pharmacy|clinic)\b/i;
 
+/** Answers so common that finding them in a note proves nothing ("No stairs please" does not answer "Do you smoke?"). */
+const COMMON_ANSWERS = new Set(["yes", "no", "none", "n a", "na", "nil", "ok", "okay", "true", "false", "not applicable"]);
+const tooCommon = (value: string) => norm(value).length < 3 || COMMON_ANSWERS.has(norm(value));
+
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
+const MONTH_DAY = new RegExp(`\\b${MONTH}\\.?\\s+\\d{1,2}\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}\\b`, "i");
+const NUMERIC_DATE = /\b\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\b/;
+const YEAR = /\b(?:19|20)\d{2}\b/;
+const PHONE_LIKE = /\+?[\d(][\d\s().-]{5,}\d/;
+
+/** A date, a year or a phone number: values about a particular person, so only the identity check may approve them. */
+function identityLike(value: string): boolean {
+  return MONTH_DAY.test(value) || NUMERIC_DATE.test(value) || YEAR.test(value) || (PHONE_LIKE.exec(value)?.[0].replace(/\D/g, "").length ?? 0) >= 7;
+}
+
 /** True when `note` backs `value` for a field with this label. */
 function backs(note: { text: string }, value: string, label: string): boolean {
+  if (tooCommon(value)) return false;
   const topic = identityTopic(label);
   if (topic) return !SOMEONE_ELSE.test(label) && identityValueBacked(topic, note.text, value);
-  // The person's birth date or phone number never lands in a field that isn't about it.
-  if (identityValueBacked("birth", note.text, value) || identityValueBacked("phone", note.text, value)) return false;
+  // A field the label doesn't place: a date, year or phone number is not filled from any note (it may be
+  // someone else's, or the person's own in the wrong place). The person is asked instead.
+  if (identityLike(value)) return false;
   return containedIn(note.text, value);
 }
 
@@ -110,9 +127,12 @@ const formFill: ToolDef<z.infer<typeof FormFillArgs>, FormFillResult> = {
     for (const p of args.proposals) {
       if (seen.has(p.fieldId)) continue;
       seen.add(p.fieldId);
-      const label = p.label ?? "";
+      // The label form.extract gave the field, not the model's: a model that mislabels a field can't steer the checks.
+      const known = ctx.formFields?.find((f) => f.id === p.fieldId);
+      const label = known?.label ?? p.label ?? "";
       // Without the field's label the identity checks can't tell whose birth date or phone this is.
-      if (!p.value || p.source === "ask" || !label) {
+      // A field that form.extract never listed is not a field of this form.
+      if (!p.value || p.source === "ask" || !label || (ctx.formFields && !known)) {
         proposals.push(ask(p.fieldId, label));
         continue;
       }

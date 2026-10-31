@@ -87,9 +87,9 @@ test("reads a form aloud, then fills it field by field and gives a printable cop
   await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
 });
 
-test("tells the person a file over 10 MB is too big, in plain words", async ({ page }) => {
-  await page.getByLabel(/Choose a letter or form/).setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(11 * 1024 * 1024) });
-  await expect(page.getByRole("alert").filter({ hasText: "over 10 MB" })).toHaveText("That file is over 10 MB. Try a smaller one, or a photo of just one page.");
+test("tells the person a file over 4 MB is too big, in plain words", async ({ page }) => {
+  await page.getByLabel(/Choose a letter or form/).setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) });
+  await expect(page.getByRole("alert").filter({ hasText: "too big" })).toHaveText("That file is too big. Try a photo or a smaller file, up to 4 MB.");
 });
 
 test("says photos need a vision model when none is set up", async ({ page }) => {
@@ -101,7 +101,7 @@ test("says photos need a vision model when none is set up", async ({ page }) => 
   expect(res.status()).toBe(422);
   expect(await res.json()).toEqual({ error: "no_vision", message: "I can read typed documents. Photos need a vision model." });
   const big = await page.request.post(`${base}/api/document`, {
-    multipart: { file: { name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(11 * 1024 * 1024) } },
+    multipart: { file: { name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) } },
     headers: { origin: base },
   });
   expect(big.status()).toBe(413);

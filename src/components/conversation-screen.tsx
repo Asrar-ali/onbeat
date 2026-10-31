@@ -925,7 +925,12 @@ function Screen() {
             profileId={activeProfileId ?? "demo"}
             memory={memory}
             // A sample, not a reply: a letter read aloud must not appear as a line the person said.
-            readAloud={(text) => void voice?.sample(text, { voice: voiceId(currentChoice), speed: speedValue(currentChoice) })}
+            readAloud={(text) => {
+              if (!voice) return false;
+              // A rejected sample means nothing was said; the summary is on the screen either way.
+              voice.sample(text, { voice: voiceId(currentChoice), speed: speedValue(currentChoice) }).catch(() => {});
+              return true;
+            }}
             stopReading={stop}
             announce={announce}
             onClose={() => {

@@ -1,15 +1,24 @@
 import { fetchWithSession } from "@/lib/session-client";
+import { resizeImage } from "./resize-image";
 
 export const READ_ACCEPT = "image/*,.png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.txt,.md";
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 
 export type UploadResult = { ok: true; text: string; truncated: boolean; via: "text" | "vision" } | { ok: false; message: string };
 
-const TOO_BIG = "That file is over 10 MB. Try a smaller one, or a photo of just one page.";
+const TOO_BIG = "That file is too big. Try a photo or a smaller file, up to 4 MB.";
 const UNREACHABLE = "OnBeat couldn't reach the reading service. Check your connection and try again.";
 
-/** Sends a letter or form to /api/document. Every failure comes back as a sentence the person can act on. */
-export async function uploadDocument(file: File, opts: { privateMode?: boolean } = {}, fetchImpl?: typeof fetch): Promise<UploadResult> {
+/**
+ * Sends a letter or form to /api/document. A photo is shrunk first (1600 px, JPEG) so an ordinary phone
+ * photo fits the 4 MB the host takes. Every failure comes back as a sentence the person can act on.
+ */
+export async function uploadDocument(
+  picked: File,
+  opts: { privateMode?: boolean; resize?: (file: File) => Promise<File> } = {},
+  fetchImpl?: typeof fetch,
+): Promise<UploadResult> {
+  const file = await (opts.resize ?? resizeImage)(picked);
   if (file.size > MAX_BYTES) return { ok: false, message: TOO_BIG };
   const form = new FormData();
   form.append("file", file);

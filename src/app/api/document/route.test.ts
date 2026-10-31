@@ -36,17 +36,19 @@ describe("POST /api/document", () => {
     expect(generateText).not.toHaveBeenCalled();
   });
 
-  it("answers 413 with a plain message for an 11 MB upload", async () => {
+  it("answers 413 with a plain message for an upload of 4 MB and one byte, and 11 MB", async () => {
     const { POST } = await import("./route");
-    const res = await POST(post(new File([new Uint8Array(11 * 1024 * 1024)], "big.pdf")));
+    expect((await POST(post(new File([new Uint8Array(11 * 1024 * 1024)], "huge.pdf")))).status).toBe(413);
+    const res = await POST(post(new File([new Uint8Array(4 * 1024 * 1024 + 1)], "big.pdf")));
     expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ error: "too_large", message: "That file is over 10 MB. Try a smaller one, or a photo of just one page." });
+    expect(await res.json()).toEqual({ error: "too_large", message: "That file is too big. Try a photo or a smaller file, up to 4 MB." });
   });
 
-  it("takes a file a little over the old 4 MB limit", async () => {
+  it("takes a file of exactly 4 MB, and cuts a very long text", async () => {
     const { POST } = await import("./route");
-    const text = "a".repeat(5 * 1024 * 1024);
-    expect((await POST(post(new File([text], "long.txt")))).status).toBe(200);
+    const res = await POST(post(new File(["a".repeat(4 * 1024 * 1024)], "long.txt")));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ truncated: true });
   });
 
   it("with no vision model, reads typed documents and says photos need one", async () => {

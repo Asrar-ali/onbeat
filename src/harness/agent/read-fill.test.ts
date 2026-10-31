@@ -129,3 +129,31 @@ describe("reading and filling", () => {
     expect(events.at(-1)).toEqual({ t: "stop", reason: "done" });
   });
 });
+
+describe("form.fill labels", () => {
+  it("come from form.extract, so a model that mislabels a field gets no identity value into it", async () => {
+    models.push({
+      entry,
+      model: scripted([
+        [call("c1", "form_extract", { fields: [{ label: "Date of appointment", kind: "date" }, { label: "Full name", kind: "text" }] }), finish("tool-calls")],
+        [
+          call("c2", "form_fill", {
+            proposals: [
+              // The model calls the appointment date "Date of birth" to get the birthday in.
+              { fieldId: "f1", label: "Date of birth", value: "March 2nd, 1960", source: "n-birth" },
+              { fieldId: "f2", label: "Full name", value: "Maya Chen", source: "n-name" },
+            ],
+          }),
+          finish("tool-calls"),
+        ],
+        [...text("Check each one."), finish()],
+      ]),
+    });
+    const events = await collect(request("Date of appointment: ____\nFull name: ____"));
+    const fill = events.find((e) => e.t === "tool_result" && e.id === "c2") as { result: { proposals: { fieldId: string; label: string; source: string }[] } };
+    expect(fill.result.proposals.map((p) => [p.fieldId, p.label, p.source])).toEqual([
+      ["f1", "Date of appointment", "ask"],
+      ["f2", "Full name", "n-name"],
+    ]);
+  });
+});

@@ -13,6 +13,7 @@ const notes = [
   { id: "n-birth", kind: "about-me", text: "My birthday is March 2nd, 1960." },
   { id: "n-cell", kind: "about-me", text: "My cell is 555-0102." },
   { id: "n-sam", kind: "person", text: "Sam's birthday is June 9th, 1971. Sam's cell is 555-0199." },
+  { id: "n-stairs", kind: "about-me", text: "No stairs please. I use a ramp." },
 ];
 
 const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
@@ -133,6 +134,55 @@ describe("form.fill", () => {
   it("asks when the model leaves out the field's label, so someone else's birthday can't slip in", async () => {
     const out = await fill([{ fieldId: "f1", value: "June 9th, 1971", source: "n-sam" }]);
     expect(out[0]).toMatchObject({ value: "", source: "ask" });
+  });
+
+  it("does not fill labels the identity check misses with someone else's date, year or number", async () => {
+    const out = await fill([
+      { fieldId: "f1", label: "D.O.B.", value: "June 9th, 1971", source: "n-sam" },
+      { fieldId: "f2", label: "Year of birth", value: "1971", source: "n-sam" },
+      { fieldId: "f3", label: "Birth", value: "June 9th, 1971", source: "n-sam" },
+      { fieldId: "f4", label: "Tel.", value: "555-0199", source: "n-sam" },
+      { fieldId: "f5", label: "Contact number", value: "555-0199", source: "n-sam" },
+      // A label nothing knows: dates, years and numbers are still not filled from a note.
+      { fieldId: "f6", label: "Reference", value: "1971", source: "n-sam" },
+      { fieldId: "f7", label: "Number on file", value: "555-0199", source: "n-sam" },
+    ]);
+    expect(out.map((p) => p.source)).toEqual(Array(7).fill("ask"));
+    // The person's own, under a label the check now reads, is still filled.
+    const own = await fill([
+      { fieldId: "f1", label: "D.O.B.", value: "March 2, 1960", source: "n-birth" },
+      { fieldId: "f2", label: "Tel.", value: "555-0102", source: "n-cell" },
+    ]);
+    expect(own.map((p) => p.source)).toEqual(["n-birth", "n-cell"]);
+  });
+
+  it("does not take a yes, a no or a very short word from a note", async () => {
+    const out = await fill([
+      { fieldId: "f1", label: "Do you smoke?", value: "No", source: "n-stairs" },
+      { fieldId: "f2", label: "Allergies", value: "None", source: "n-stairs" },
+      { fieldId: "f3", label: "Floor", value: "no", source: "n-stairs" },
+      { fieldId: "f4", label: "Mobility aid", value: "ramp", source: "n-stairs" },
+    ]);
+    expect(out.map((p) => p.source)).toEqual(["ask", "ask", "ask", "n-stairs"]);
+  });
+
+  it("uses the label form.extract gave the field, not the model's", async () => {
+    const c = ctx({ formFields: [{ id: "f1", label: "Date of birth" }, { id: "f2", label: "Full name" }] });
+    // The model calls the birth date field "Name" to get Sam's birthday past the check.
+    const out = await fill(
+      [
+        { fieldId: "f1", label: "Name", value: "June 9th, 1971", source: "n-sam" },
+        { fieldId: "f2", label: "Full name", value: "Maya Chen", source: "n-name" },
+        { fieldId: "f9", label: "Full name", value: "Maya Chen", source: "n-name" },
+      ],
+      c,
+    );
+    expect(out.map((p) => [p.fieldId, p.label, p.source])).toEqual([
+      ["f1", "Date of birth", "ask"],
+      ["f2", "Full name", "n-name"],
+      // A field the form never had is not filled.
+      ["f9", "Full name", "ask"],
+    ]);
   });
 
   it("answers each field once", async () => {

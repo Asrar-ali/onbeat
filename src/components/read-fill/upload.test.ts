@@ -4,10 +4,10 @@ import { uploadDocument } from "./upload";
 const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
 
 describe("uploadDocument", () => {
-  it("refuses 11 MB before sending anything", async () => {
+  it("refuses 4 MB and one byte before sending anything", async () => {
     const fetchImpl = reply(200, {});
-    const out = await uploadDocument(new File([new Uint8Array(11 * 1024 * 1024)], "big.pdf"), {}, fetchImpl);
-    expect(out).toEqual({ ok: false, message: "That file is over 10 MB. Try a smaller one, or a photo of just one page." });
+    const out = await uploadDocument(new File([new Uint8Array(4 * 1024 * 1024 + 1)], "big.pdf"), {}, fetchImpl);
+    expect(out).toEqual({ ok: false, message: "That file is too big. Try a photo or a smaller file, up to 4 MB." });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 

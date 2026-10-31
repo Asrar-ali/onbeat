@@ -14,8 +14,8 @@ interface Props {
   /** Whose notes and ability the agent works from. */
   profileId: string;
   memory: MemoryStore;
-  /** Says the words in the person's current voice. */
-  readAloud: (text: string) => void;
+  /** Says the words in the person's current voice. Returns false when nothing could be spoken. */
+  readAloud: (text: string) => boolean | void;
   stopReading?: () => void;
   /** Only models on this device or network read the document. */
   privateMode?: boolean;
@@ -42,7 +42,8 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
   const id = useId();
   const kv = useMemo(() => memoryKeyValue(), []);
   // The conversation stays in memory only: a letter is not kept on this device.
-  const session = useAgentSession(profileId, { memory: () => Promise.resolve(memory), kv, ...agentDeps });
+  // The same private mode that keeps the upload on this device or network routes the agent's turns too.
+  const session = useAgentSession(profileId, { memory: () => Promise.resolve(memory), kv, ...(privateMode ? { privateMode: true } : {}), ...agentDeps });
   const results = useMemo(() => readResults(session.events), [session.events]);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,8 +62,8 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
   useEffect(() => {
     if (!plain || spoken.current === plain) return;
     spoken.current = plain;
-    announce?.("Reading it to you now.");
-    readAloud(plain);
+    // Only say so when something is being said.
+    if (readAloud(plain) !== false) announce?.("Reading it to you now.");
   }, [plain, readAloud, announce]);
 
   const choose = async (file: File | undefined) => {
@@ -121,7 +122,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
           </p>
           <div className="flex flex-col gap-1">
             <label htmlFor={`${id}-file`} className={fieldLabel}>
-              Choose a letter or form (photo, PDF, Word or text, up to 10 MB)
+              Choose a letter or form (photo, PDF, Word or text, up to 4 MB)
             </label>
             <input
               id={`${id}-file`}
@@ -240,6 +241,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
           fields={fields}
           proposals={results.proposals}
           noteText={noteText}
+          initial={answers}
           onDone={(done) => {
             setAnswers(done);
             setStage("print");

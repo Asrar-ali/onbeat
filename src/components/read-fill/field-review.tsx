@@ -17,6 +17,8 @@ interface Props {
   proposals: FieldProposal[] | undefined;
   /** The text of a note, to show where a suggestion comes from. */
   noteText?: (noteId: string) => string | undefined;
+  /** Answers already given, so coming back to a field shows what was said. */
+  initial?: FieldAnswer[];
   onDone: (answers: FieldAnswer[]) => void;
   onCancel: () => void;
 }
@@ -28,9 +30,9 @@ const DATE_HINT = "For example: March 2, 1960";
  * waits for its own tap; a field no note answers is a question for the person. Nothing is filled in
  * until the person says yes to that field.
  */
-export function FieldReview({ fields, proposals, noteText, onDone, onCancel }: Props) {
+export function FieldReview({ fields, proposals, noteText, initial, onDone, onCancel }: Props) {
   const [at, setAt] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries((initial ?? []).map((a) => [a.fieldId, a.value])));
   const field = fields[at];
   const proposal = proposalFor(field, proposals);
 
@@ -47,6 +49,7 @@ export function FieldReview({ fields, proposals, noteText, onDone, onCancel }: P
       field={field}
       proposal={proposal}
       note={proposal.source === "ask" ? undefined : noteText?.(proposal.source)}
+      given={answers[field.id]}
       position={at + 1}
       total={fields.length}
       onUse={answer}
@@ -61,6 +64,8 @@ interface CardProps {
   field: FormField;
   proposal: FieldProposal;
   note?: string;
+  /** What the person already answered for this field; "" for a field left blank. */
+  given?: string;
   position: number;
   total: number;
   onUse: (value: string) => void;
@@ -69,12 +74,14 @@ interface CardProps {
   backLabel: string;
 }
 
-function FieldCard({ field, proposal, note, position, total, onUse, onBlank, onBack, backLabel }: CardProps) {
+function FieldCard({ field, proposal, note, given, position, total, onUse, onBlank, onBack, backLabel }: CardProps) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const suggested = proposal.source !== "ask" && proposal.value !== "";
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(suggested ? proposal.value : "");
+  // Coming back to a field that has an answer shows that answer, ready to keep or change.
+  const answered = given !== undefined && given !== "";
+  const [editing, setEditing] = useState(answered);
+  const [draft, setDraft] = useState(answered ? given : suggested ? proposal.value : "");
   const asking = !suggested || editing;
   const options = field.kind === "check" ? ["Yes", "No"] : field.kind === "choice" ? (field.options ?? []) : null;
   const prompt = suggested ? "Your answer" : (proposal.question ?? "Your answer");

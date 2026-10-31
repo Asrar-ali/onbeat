@@ -19,7 +19,7 @@ const STATUS: Record<DocumentError, number> = {
 const fail = (error: DocumentError) => json({ error, message: DOCUMENT_MESSAGES[error] }, STATUS[error]);
 
 /**
- * Reads a letter or form the person uploads (photo, PDF, Word or text, up to 10 MB) and answers
+ * Reads a letter or form the person uploads (photo, PDF, Word or text, up to 4 MB) and answers
  * with its words. Nothing is stored and nothing of the file or its words is logged. The proxy has
  * already checked the session, the kill switch and the quotas.
  */

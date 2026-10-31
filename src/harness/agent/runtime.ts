@@ -10,7 +10,7 @@ import { toolForModelName } from "@/harness/tools/registry";
 import { retryAfterMs } from "@/lib/server/providers";
 import { sessionSecret } from "@/lib/server/session";
 import { handleCall, resolvePending, type TurnState } from "./calls";
-import { appendStep, readHistory, toModelMessages, type PastCall } from "./history";
+import { appendStep, formFieldsIn, readHistory, toModelMessages, type PastCall } from "./history";
 import { agentBackends, agentCooldown } from "./models";
 import { buildInstructions } from "./prompt";
 import { modelTools, runStep, StepAborted, type StepOutcome } from "./step";
@@ -64,6 +64,9 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
       pack: req.pack,
       maxReplyWords: adaptation(req.ability.mode, DEFAULT_ABILITY).maxReplyWords,
       signal,
+      get formFields() {
+        return formFieldsIn(history);
+      },
       checkHealth: (draft) => checkHealthFacts(draft, sources, (messages) => backends.ask(messages, signal)),
     };
     const state: TurnState = {
