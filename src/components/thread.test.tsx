@@ -29,6 +29,13 @@ describe("Thread", () => {
     expect(items.map((li) => li.textContent)).toEqual(["SamWhat size?", "YouLarge, please."]);
   });
 
+  it("labels a line typed on their phone with where it came from instead of their name", () => {
+    const typed: Turn[] = [{ id: "3", speaker: "partner", text: "Does it hurt?", at: 3, via: "Typed by Dr. Patel's phone", untrusted: true }];
+    render(<Thread turns={[...turns, ...typed]} partnerName="Dr. Patel" />);
+    const items = within(screen.getByRole("region", { name: "Conversation" })).getAllByRole("listitem");
+    expect(items.at(-1)?.textContent).toBe("Typed by Dr. Patel's phoneDoes it hurt?");
+  });
+
   it.each([
     ["s", "0.875"],
     ["m", "1"],

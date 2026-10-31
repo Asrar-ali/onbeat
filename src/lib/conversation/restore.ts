@@ -13,7 +13,7 @@ export interface SessionSnapshot {
   profileId: string;
   placeId?: string;
   partnerId?: string;
-  lines: { who: "partner" | "user"; text: string; at: number }[];
+  lines: { who: "partner" | "user"; text: string; at: number; via?: string; untrusted?: true }[];
 }
 
 export function saveSession(snap: SessionSnapshot, now: number): void {
@@ -61,7 +61,13 @@ export function loadSession(now: number): SessionSnapshot | null {
       profileId: s.profileId,
       ...(typeof s.placeId === "string" ? { placeId: s.placeId } : {}),
       ...(typeof s.partnerId === "string" ? { partnerId: s.partnerId } : {}),
-      lines: s.lines,
+      // Only the known fields come back from storage.
+      lines: s.lines.map((l) => ({
+        who: l.who,
+        text: l.text,
+        at: l.at,
+        ...(typeof l.via === "string" && l.untrusted === true ? { via: l.via, untrusted: true as const } : {}),
+      })),
     };
   } catch {
     clearSession();

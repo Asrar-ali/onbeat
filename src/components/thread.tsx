@@ -183,7 +183,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               {turns.map((t) =>
                 t.speaker === "partner" ? (
                   <li key={t.id} data-theirs className="max-w-[min(92%,calc(100%-3.75rem))] self-start border-l-4 border-partner pl-4">
-                    <span className="block text-label font-bold text-partner">{partnerName}</span>
+                    <span className="block text-label font-bold text-partner">{t.via ?? partnerName}</span>
                     <span className="cap-theirs block font-medium [overflow-wrap:anywhere]">{t.text}</span>
                   </li>
                 ) : (

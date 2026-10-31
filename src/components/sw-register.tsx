@@ -11,6 +11,8 @@ const WORKER = "/sw.js";
  */
 export async function setUpOfflineShell(): Promise<void> {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  // The other person's page in the partner view: it is not the app, and its address holds a key that must not be stored.
+  if (location.pathname.startsWith("/p/")) return;
   const workers = navigator.serviceWorker;
   try {
     if (process.env.NODE_ENV !== "production") {
