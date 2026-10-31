@@ -381,7 +381,7 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel {...panelProps()} />);
     const section = within(screen.getByRole("region", { name: "What leaves this device" }));
     const features = section.getAllByRole("term").map((t) => t.textContent);
-    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Timing stats", "Everything else", "Analytics"]);
+    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Letters and forms", "Timing stats", "Everything else", "Analytics"]);
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
     expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
     expect(said("Replies")).toMatch(/what the other person just said, the last 4 turns of the conversation \(both of you\), what you have typed, a line about the situation \(the day and time of day, the place, and the name of the person you are talking with, when you have set them\), the few notes that match, and a few of your saved phrases as style examples/);

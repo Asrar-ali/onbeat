@@ -93,6 +93,12 @@ describe("guard", () => {
     expect((await denied(guard(req({ path: "/api/speak?warm=1" })))).status).toBe(503);
   });
 
+  it("the agent's switch stops reading documents too", async () => {
+    vi.stubEnv("AGENT_DISABLED", "1");
+    expect((await denied(guard(req({ path: "/api/document" })))).status).toBe(503);
+    expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
+  });
+
   it("an unauthenticated caller learns nothing about the kill switch", async () => {
     vi.stubEnv("SUGGEST_DISABLED", "1");
     expect((await denied(guard(req({ cookie: null })))).status).toBe(401);

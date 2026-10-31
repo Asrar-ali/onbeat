@@ -5,6 +5,7 @@ import { checkHealthFacts, HEALTH_PACKS } from "@/harness/policy/hooks";
 import { usedTokens } from "@/harness/policy/used-tokens";
 import { logRoute } from "@/harness/router";
 import { registerCoreTools } from "@/harness/tools/core";
+import { registerDocumentTools } from "@/harness/tools/documents";
 import { toolForModelName } from "@/harness/tools/registry";
 import { retryAfterMs } from "@/lib/server/providers";
 import { sessionSecret } from "@/lib/server/session";
@@ -45,6 +46,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
   const maxSteps = opts.maxSteps ?? AGENT_LIMITS.maxSteps;
   const maxOutputTokens = opts.maxOutputTokens ?? AGENT_LIMITS.maxOutputTokens;
   registerCoreTools();
+  registerDocumentTools();
   // Steps count across the turns of one request (browser tools, approvals), from what the browser says.
   let steps = Math.min(maxSteps, Math.max(0, Math.floor(req.continuation?.steps ?? 0)));
 

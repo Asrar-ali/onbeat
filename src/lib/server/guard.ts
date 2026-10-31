@@ -45,7 +45,8 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
   // Warming the local model is part of making replies, so the replies' switch stops it too.
   if (route === "suggest" || route === "warm") return env.SUGGEST_DISABLED === "1";
   if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
-  if (route === "agent") return env.AGENT_DISABLED === "1";
+  // Reading a letter is the agent's job, so its switch stops it too.
+  if (route === "agent" || route === "document") return env.AGENT_DISABLED === "1";
   return false;
 }
 

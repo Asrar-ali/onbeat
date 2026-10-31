@@ -5,7 +5,7 @@
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "document";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -21,6 +21,7 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   "notes-from-document": 5,
   warm: 10,
   agent: 30,
+  document: 10,
 };
 
 const DAILY_DEFAULTS = { suggest: 1500, speak: 600, agent: 200 } as const;
@@ -146,6 +147,8 @@ export function quotaRoute(url: URL): QuotaRoute | null {
       return "warm";
     case "/api/agent":
       return "agent";
+    case "/api/document":
+      return "document";
     default:
       return null;
   }

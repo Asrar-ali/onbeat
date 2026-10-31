@@ -82,6 +82,8 @@ import { VoiceScreen } from "./voice-picker";
 import { TheySaidButton, TheySaidForm } from "./they-said";
 import { Thread } from "./thread";
 import { TopBar } from "./top-bar";
+import { ReadFillEntry } from "./read-fill/read-fill-entry";
+import { ReadFillScreen } from "./read-fill/read-fill-screen";
 import { Tray } from "./tray";
 import { VoiceStatus } from "./voice-status";
 
@@ -103,7 +105,7 @@ export function ConversationScreen() {
 }
 
 /** What fills the page. The conversation stays mounted underneath the others. */
-type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "assistant" | "conversation";
+type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "assistant" | "read-fill" | "conversation";
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
@@ -551,6 +553,14 @@ function Screen() {
     leaveConversation("assistant");
   };
 
+  /** Read a letter or form covers the conversation, like the assistant: stop listening and speech first. */
+  const openReadFill = () => {
+    hearing?.stop();
+    gapTimer.reset();
+    shown.reset();
+    goTo("read-fill");
+  };
+
   /** Clears the screen for the next conversation; who, where and listening stay as they are. */
   const newConversation = () => {
     // Like a profile switch: a late reply for the old conversation must never appear.
@@ -808,6 +818,7 @@ function Screen() {
         }
         end={
           <>
+            {showMenu && memory && view !== "read-fill" && <ReadFillEntry onOpen={openReadFill} />}
             {inConversation && !wide && listen}
             {demo && inConversation && wide && <DemoChip onSetup={() => leaveConversation("setup")} />}
             {showMenu && (
@@ -902,6 +913,21 @@ function Screen() {
                 });
               }
             }}
+            onClose={() => {
+              setView("conversation");
+              resetFocusToTop();
+            }}
+          />
+        )}
+        {view === "read-fill" && memory && (
+          <ReadFillScreen
+            key={activeProfileId ?? "demo"}
+            profileId={activeProfileId ?? "demo"}
+            memory={memory}
+            // A sample, not a reply: a letter read aloud must not appear as a line the person said.
+            readAloud={(text) => void voice?.sample(text, { voice: voiceId(currentChoice), speed: speedValue(currentChoice) })}
+            stopReading={stop}
+            announce={announce}
             onClose={() => {
               setView("conversation");
               resetFocusToTop();
