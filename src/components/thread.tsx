@@ -195,10 +195,10 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                           {t.id === speakingId ? (waiting ? "Getting your voice ready…" : "Speaking") : "You"}
                         </span>
                         {t.id === speakingId && onStop && (
+                          // The top bar's Stop is the one a switch reaches first; two would make it a step further.
                           <Selectable
                             group="top"
-                            order={0}
-                            priority="stop"
+                            order={1}
                             aria-label="Stop speaking"
                             onSelect={onStop}
                             className="ml-auto flex min-h-12 items-center gap-1 rounded-full border-2 border-on-bubble bg-cue px-4 text-label font-bold text-on-cue"

@@ -1368,7 +1368,9 @@ describe("ConversationScreen capacity", () => {
     expect(screen.getByRole("button", { name: "Stop saying: Large." })).toBeInTheDocument();
     // Speech has started: the highlight is on Stop, and a bar button of its own is there too.
     await waitFor(() => expect(status()).toHaveTextContent("Stop"));
-    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    // The top bar's Stop is there too, so the switch bar's own is picked out of the bar.
+    expect(within(screen.getByRole("group", { name: "Switch controls" })).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Stop" })).toBeInTheDocument();
     // Speaking a line clears the voice first; only what comes after is the switch's doing.
     vi.mocked(h.voice.stop).mockClear();
     // One press of the switch (any key in auto mode) stops it.
@@ -1391,7 +1393,7 @@ describe("ConversationScreen capacity", () => {
     await partnerSays("What size?");
     answer("Large.", "Medium.", "Small.");
     await userEvent.click(screen.getByRole("button", { name: "Large." }));
-    const stopButton = await screen.findByRole("button", { name: "Stop" });
+    const stopButton = await within(screen.getByRole("group", { name: "Switch controls" })).findByRole("button", { name: "Stop" });
     vi.mocked(h.voice.stop).mockClear();
     await userEvent.click(stopButton);
     expect(h.voice.stop).toHaveBeenCalledTimes(1);
