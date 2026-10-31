@@ -5,7 +5,7 @@
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "partner" | "partner-room";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "partner" | "partner-room" | "partner-ip";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -22,8 +22,10 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   warm: 10,
   // The person's device publishes captions as they come, a few a second while someone talks.
   partner: 600,
-  // The other person's phone has no session: its requests are counted for the room, not a visitor.
+  // The other person's phone has no session. The room spends 60 a minute (counted by the route, only for a request with the right key) ...
   "partner-room": 60,
+  // ... and any one address 120 a minute across all rooms, counted by the guard whether the key is right or not.
+  "partner-ip": 120,
 };
 
 const DAILY_DEFAULTS = { suggest: 1500, speak: 600 } as const;

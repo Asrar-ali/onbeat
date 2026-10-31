@@ -167,7 +167,7 @@ describe("isSameOrigin (kept for the routes)", () => {
 describe("guard: the partner view", () => {
   let n = 0;
   /** A room code nobody else in this file has used, so each test counts its own minute. */
-  const room = () => `T${String(++n).padStart(2, "0")}${"ABCD"[n % 4]}${"EFGH"[n % 4]}K`;
+  const room = () => `T${(++n).toString(36).toUpperCase().padStart(4, "A")}K`;
 
   it("lets the other person's phone in with no session cookie, from this site only", async () => {
     const code = room();
@@ -177,13 +177,20 @@ describe("guard: the partner view", () => {
     expect((await denied(guard(req({ path: `/api/partner/${code}`, cookie: null, origin: null })))).status).toBe(403);
   });
 
-  it("counts 60 requests a minute for each room and then says 429, whoever asks", async () => {
+  /** A request from one address, with no cookie. */
+  const from = (ip: string, code = room()) =>
+    new Request(`https://onbeat.test/api/partner/${code}`, { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test", "x-forwarded-for": ip } });
+
+  it("counts 120 requests a minute for each address, across rooms, and then says 429", async () => {
+    for (let i = 0; i < 120; i++) expect((await guard(from("203.0.113.7"))).ok, `request ${i + 1}`).toBe(true);
+    expect(await denied(guard(from("203.0.113.7")))).toEqual({ status: 429, body: { error: "rate_limited" }, cache: "no-store" });
+    // Another address has its own count.
+    expect((await guard(from("203.0.113.8"))).ok).toBe(true);
+  });
+
+  it("does not count a room's own limit: that is the route's, spent only by requests with the right key", async () => {
     const code = room();
-    for (let i = 0; i < 60; i++) expect((await guard(req({ path: `/api/partner/${code}`, cookie: null }))).ok, `request ${i + 1}`).toBe(true);
-    expect(await denied(guard(req({ path: `/api/partner/${code}`, cookie: null })))).toEqual({ status: 429, body: { error: "rate_limited" }, cache: "no-store" });
-    // A session cookie does not buy a room more; another room has its own count.
-    expect((await denied(guard(req({ path: `/api/partner/${code}` })))).status).toBe(429);
-    expect((await guard(req({ path: `/api/partner/${room()}`, cookie: null }))).ok).toBe(true);
+    for (let i = 0; i < 100; i++) expect((await guard(from("203.0.113.9", code))).ok).toBe(true);
   });
 
   it("keeps the person's endpoint behind the session cookie", async () => {

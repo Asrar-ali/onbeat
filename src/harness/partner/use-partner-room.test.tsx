@@ -2,30 +2,15 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Turn } from "@/lib/types";
 import { CAPTION_EVERY_MS } from "./client";
+import { streamFetch } from "./fake-stream.test-util";
 import { usePartnerRoom } from "./use-partner-room";
 
 const created = { code: "ABC234", hostToken: "host-token-host-token-1", partnerKey: "partner-key-partner-key", createdAt: 1, expiresAt: 2 };
 
-class FakeSource {
-  static all: FakeSource[] = [];
-  readyState = 1;
-  onmessage: ((e: { data: string; lastEventId: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  closed = false;
-  constructor(public url: string) {
-    FakeSource.all.push(this);
-  }
-  close() {
-    this.closed = true;
-  }
-  emit(data: object, id = "1") {
-    this.onmessage?.({ data: JSON.stringify(data), lastEventId: id });
-  }
-}
-
 type Body = { op: string; events?: { t: string; text?: string }[] };
 let calls: { url: string; body: Body }[];
 let fetchMock: ReturnType<typeof vi.fn>;
+let stream: ReturnType<typeof streamFetch>;
 
 const turn = (id: string, text: string, speaker: Turn["speaker"] = "user", extra: Partial<Turn> = {}): Turn => ({ id, speaker, text, at: 1, ...extra });
 
@@ -51,20 +36,25 @@ async function startSharing(result: { current: ReturnType<typeof usePartnerRoom>
   await act(async () => {
     await result.current.start();
   });
+  await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
 }
+/** The other person's phone sends an event to the person's device. */
+const fromPartner = (event: object, id = "1") => act(async () => {
+  stream.connections[0].push(event, id);
+  await vi.advanceTimersByTimeAsync(0);
+});
 const settle = (ms = CAPTION_EVERY_MS + 10) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 beforeEach(() => {
   vi.useFakeTimers();
-  FakeSource.all = [];
   calls = [];
   fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Body;
     calls.push({ url: String(url), body });
     return body.op === "create" ? Response.json(created) : new Response(null, { status: 204 });
   });
-  vi.stubGlobal("fetch", fetchMock);
-  vi.stubGlobal("EventSource", FakeSource);
+  stream = streamFetch((url, init) => (fetchMock as unknown as (u: string, i?: RequestInit) => Promise<Response>)(url, init));
+  vi.stubGlobal("fetch", stream.fetch);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -79,7 +69,7 @@ describe("usePartnerRoom", () => {
     await startSharing(result);
     expect(result.current.status).toBe("live");
     expect(result.current.code).toBe("ABC234");
-    expect(result.current.link).toBe(`${window.location.origin}/p/ABC234?k=partner-key-partner-key`);
+    expect(result.current.link).toBe(`${window.location.origin}/p/ABC234#k=partner-key-partner-key`);
   });
 
   it("says plainly when the room could not be made", async () => {
@@ -135,12 +125,16 @@ describe("usePartnerRoom", () => {
     rerender({ ...base, offTheRecord: true, turns: [turn("a", "Before it, on the record."), turn("b", "Said off the record.")], partial: "Heard off the record", typed: "typing off the record" });
     rerender({ ...base, offTheRecord: true, turns: [turn("a", "Before it, on the record."), turn("b", "Said off the record."), turn("c", "Their words off the record", "partner")], partial: "" });
     await settle(10_000);
-    expect(calls).toEqual([]);
+    // The one thing sent is that sharing is paused: no words.
+    expect(published()).toEqual(["paused:on"]);
+    expect(calls.map((c) => c.body.op)).toEqual(["publish"]);
+    calls.length = 0;
 
     // Back on the record: only what comes next is shared, never what was said while it was off.
     rerender({ ...base, offTheRecord: false, turns: [turn("a", "Before it, on the record."), turn("b", "Said off the record."), turn("c", "Their words off the record", "partner")] });
     await settle(10_000);
-    expect(published()).toEqual([]);
+    expect(published()).toEqual(["paused:off"]);
+    calls.length = 0;
     rerender({ ...base, turns: [turn("a", "Before it, on the record."), turn("b", "Said off the record."), turn("c", "Their words off the record", "partner"), turn("d", "Back on the record.")] });
     await settle();
     expect(published()).toEqual(["spoken:Back on the record."]);
@@ -153,23 +147,24 @@ describe("usePartnerRoom", () => {
     // The line is waiting for its 250 ms; off the record comes first.
     rerender({ ...base, offTheRecord: true, turns: [turn("a", "Not sent yet")] });
     await settle(10_000);
-    expect(published()).toEqual([]);
+    expect(published()).toEqual(["paused:on"]);
   });
 
   it("hands over what the other person types, labelled with the name of who the person is talking with", async () => {
     const { result, onTyped } = setup({ ...base, partnerName: "Dr. Patel" });
     await startSharing(result);
-    expect(FakeSource.all[0].url).toContain("/api/partner?code=ABC234&token=");
-    act(() => FakeSource.all[0].emit({ t: "from_partner", text: "Does it hurt?", at: 1 }, "3"));
+    expect(stream.connections[0].url).toBe("/api/partner?code=ABC234");
+    expect(stream.connections[0].headers["x-host-token"]).toBe(created.hostToken);
+    await fromPartner({ t: "from_partner", text: "Does it hurt?", at: 1 }, "3");
     expect(onTyped).toHaveBeenCalledWith("Does it hurt?", "Typed by Dr. Patel's phone");
   });
 
   it("uses the name as it is now, and a plain label when nobody is picked", async () => {
     const { result, rerender, onTyped } = setup();
     await startSharing(result);
-    act(() => FakeSource.all[0].emit({ t: "from_partner", text: "One", at: 1 }, "1"));
+    await fromPartner({ t: "from_partner", text: "One", at: 1 }, "1");
     rerender({ ...base, partnerName: "Sam" });
-    act(() => FakeSource.all[0].emit({ t: "from_partner", text: "Two", at: 2 }, "2"));
+    await fromPartner({ t: "from_partner", text: "Two", at: 2 }, "2");
     expect(onTyped.mock.calls).toEqual([
       ["One", "Typed on their phone"],
       ["Two", "Typed by Sam's phone"],
@@ -185,7 +180,7 @@ describe("usePartnerRoom", () => {
     expect(result.current.status).toBe("off");
     expect(result.current.link).toBeNull();
     expect(calls.at(-1)?.body).toMatchObject({ op: "end", code: "ABC234", hostToken: created.hostToken });
-    expect(FakeSource.all[0].closed).toBe(true);
+    expect(stream.connections[0].closed).toBe(true);
     calls.length = 0;
     rerender({ ...base, turns: [turn("x", "After the end")] });
     await settle(5000);
@@ -195,7 +190,7 @@ describe("usePartnerRoom", () => {
   it("goes back to off, with a message, when the room ends from the other side", async () => {
     const { result } = setup();
     await startSharing(result);
-    act(() => FakeSource.all[0].emit({ t: "ended", at: 1 }));
+    await fromPartner({ t: "ended", at: 1 });
     expect(result.current.status).toBe("off");
     expect(result.current.message).toMatch(/sharing has ended/i);
   });
@@ -209,6 +204,49 @@ describe("usePartnerRoom", () => {
     await settle();
     expect(result.current.status).toBe("off");
     expect(calls.at(-1)?.body.op).toBe("end");
+  });
+
+  it("going off the record tells their page sharing is paused, with no words, and back on says so", async () => {
+    const { result, rerender } = setup();
+    await startSharing(result);
+    calls.length = 0;
+    rerender({ ...base, offTheRecord: true });
+    rerender({ ...base, offTheRecord: true, turns: [turn("a", "Private")], partial: "private caption", typed: "private typing" });
+    await settle(10_000);
+    expect(published()).toEqual(["paused:on"]);
+    rerender({ ...base, offTheRecord: false, turns: [turn("a", "Private")] });
+    await settle();
+    // Back on, the caption that was showing before is cleared (empty, no words); the private ones are not sent.
+    expect(published()).toEqual(["paused:on", "paused:off", "caption:"]);
+  });
+
+  it("does not tell their page anything when it was never off the record", async () => {
+    const { result } = setup();
+    await startSharing(result);
+    await settle(5000);
+    expect(published()).toEqual([]);
+  });
+
+  it("drops what the other person types while off the record", async () => {
+    const { result, rerender, onTyped } = setup();
+    await startSharing(result);
+    rerender({ ...base, offTheRecord: true });
+    await fromPartner({ t: "from_partner", text: "Dropped", at: 1 }, "1");
+    expect(onTyped).not.toHaveBeenCalled();
+    rerender({ ...base, offTheRecord: false });
+    await fromPartner({ t: "from_partner", text: "Kept", at: 2 }, "2");
+    expect(onTyped.mock.calls.map((c) => c[0])).toEqual(["Kept"]);
+  });
+
+  it("keeps the room when the page is only stored for the back button (pagehide persisted)", async () => {
+    const beacon = vi.fn(() => true);
+    vi.stubGlobal("navigator", { ...navigator, sendBeacon: beacon });
+    const { result } = setup();
+    await startSharing(result);
+    act(() => void window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+    expect(beacon).not.toHaveBeenCalled();
+    act(() => void window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false })));
+    expect(beacon).toHaveBeenCalledTimes(1);
   });
 
   it("ends the room by beacon when the page goes away", async () => {

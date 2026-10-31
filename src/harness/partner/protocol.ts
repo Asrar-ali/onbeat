@@ -31,9 +31,21 @@ export function typedByLabel(name: string | undefined): string {
   return who ? `Typed by ${who}'s phone` : "Typed on their phone";
 }
 
-/** The link in the QR code. The key is in the query, not the path, and the page keeps referrers off. */
+/** The other person's phone sends the room's key in this header, and the person's device its host token in the other. */
+export const PARTNER_KEY_HEADER = "x-partner-key";
+export const HOST_TOKEN_HEADER = "x-host-token";
+
+/**
+ * The link in the QR code. The key is in the fragment: the browser never sends a fragment to the
+ * server, so the key stays out of server logs; the page reads it and sends it in a header.
+ */
 export function partnerLink(origin: string, room: { code: string; partnerKey: string }): string {
-  return `${origin.replace(/\/+$/, "")}/p/${room.code}?k=${encodeURIComponent(room.partnerKey)}`;
+  return `${origin.replace(/\/+$/, "")}/p/${room.code}#k=${encodeURIComponent(room.partnerKey)}`;
+}
+
+/** The key in a link's fragment ("#k=…"), or "" when there is none. */
+export function keyFromHash(hash: string): string {
+  return new URLSearchParams(hash.replace(/^#/, "")).get("k") ?? "";
 }
 
 export const PARTNER_TIPS = [

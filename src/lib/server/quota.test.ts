@@ -165,8 +165,9 @@ describe("quotaRoute: the partner view", () => {
     for (const path of ["/api/partner/", "/api/partner/abc234", "/api/partner/ABC23", "/api/partner/ABC2345", "/api/partner/ABC234/more", "/api/partners"]) expect(route(path), path).toBeNull();
   });
 
-  it("allows 60 a minute for each room", () => {
+  it("allows 60 a minute for each room, and 120 for each address", () => {
     expect(MINUTE_LIMITS["partner-room"]).toBe(60);
+    expect(MINUTE_LIMITS["partner-ip"]).toBe(120);
     expect(MINUTE_LIMITS.partner).toBeGreaterThan(60);
   });
 });

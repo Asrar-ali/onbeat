@@ -74,7 +74,7 @@ function Contents({ room, offTheRecord }: { room: PartnerShareRoom; offTheRecord
           Show captions of what they say, and the lines you speak, on their phone. They scan a code. They can also type a message to you.
         </p>
         <p className={hint}>
-          While sharing is on, captions and your spoken lines are sent to a temporary room on this server. They are never saved or logged. The room closes when you stop, or after 2 hours. Off the record pauses it.
+          While sharing is on, captions and the lines you speak are passed through OnBeat&apos;s server to their phone. They are deleted when you stop sharing, or after 2 hours at most. They are never logged. Off the record pauses sharing.
         </p>
         {room.message && (
           <p role="alert" className="text-body font-bold">

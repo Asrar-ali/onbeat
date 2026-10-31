@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRoom, endRoom, listenFromPartner, PartnerPublisher, TYPING_EVERY_MS, CAPTION_EVERY_MS, type EventSourceLike } from "./client";
+import { streamFetch } from "./fake-stream.test-util";
+import { createRoom, endRoom, listenFromPartner, PartnerPublisher, TYPING_EVERY_MS, CAPTION_EVERY_MS } from "./client";
 
 const room = { code: "ABC234", hostToken: "host-token-host-token-1" };
 
@@ -149,62 +150,75 @@ describe("createRoom and endRoom", () => {
   });
 });
 
-class FakeSource implements EventSourceLike {
-  static all: FakeSource[] = [];
-  readyState = 1;
-  onmessage: ((e: { data: string; lastEventId: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  closed = false;
-  constructor(public url: string) {
-    FakeSource.all.push(this);
-  }
-  close() {
-    this.closed = true;
-    this.readyState = 2;
-  }
-  emit(data: object, id = "1") {
-    this.onmessage?.({ data: JSON.stringify(data), lastEventId: id });
-  }
-}
-
-describe("listenFromPartner", () => {
-  beforeEach(() => {
-    FakeSource.all = [];
+describe("PartnerPublisher.sendPaused", () => {
+  it("sends only the paused signal, even while paused, and nothing else leaves", async () => {
+    const fetchImpl = okFetch();
+    const p = new PartnerPublisher(room, { fetchImpl });
+    p.spoken("Waiting");
+    p.pause();
+    await p.sendPaused(true);
+    p.spoken("Said while paused");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(flat(fetchImpl)).toEqual(["paused:on"]);
+    p.resume();
+    await p.sendPaused(false);
+    expect(flat(fetchImpl)).toEqual(["paused:on", "paused:off"]);
   });
 
-  it("opens the stream with the code and host token and hands over what the partner typed", () => {
+  it("is not sent once the publisher is closed", async () => {
+    const fetchImpl = okFetch();
+    const p = new PartnerPublisher(room, { fetchImpl });
+    p.close();
+    await p.sendPaused(true);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("listenFromPartner", () => {
+  it("follows the stream with the host token in a header, not in the address, and hands over what the partner typed", async () => {
+    const fake = streamFetch();
     const lines: string[] = [];
-    listenFromPartner(room, { onLine: (t) => lines.push(t), onEnded: () => {}, EventSource: FakeSource });
-    const source = FakeSource.all[0];
-    expect(source.url).toBe(`/api/partner?code=ABC234&token=${room.hostToken}`);
-    source.emit({ t: "from_partner", text: "Breathe in.", at: 1 }, "7");
-    source.emit({ t: "caption", text: "ignored", at: 2 }, "8");
-    source.emit({ t: "from_partner", at: 3 }, "9");
+    listenFromPartner(room, { onLine: (t) => lines.push(t), onEnded: () => {}, fetchImpl: fake.fetch });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.last.url).toBe("/api/partner?code=ABC234");
+    expect(fake.last.url).not.toContain(room.hostToken);
+    expect(fake.last.headers["x-host-token"]).toBe(room.hostToken);
+    fake.last.push({ t: "from_partner", text: "Breathe in.", at: 1 }, "7");
+    fake.last.push({ t: "caption", text: "ignored", at: 2 }, "8");
+    fake.last.push({ t: "from_partner", at: 3 }, "9");
+    await vi.advanceTimersByTimeAsync(0);
     expect(lines).toEqual(["Breathe in."]);
   });
 
-  it("closes on ended, and on stop", () => {
+  it("says the room ended on ended, and when the server says there is no such room or token", async () => {
+    const fake = streamFetch();
     const onEnded = vi.fn();
-    const stop = listenFromPartner(room, { onLine: () => {}, onEnded, EventSource: FakeSource });
-    FakeSource.all[0].emit({ t: "ended", at: 1 });
+    listenFromPartner(room, { onLine: () => {}, onEnded, fetchImpl: fake.fetch });
+    await vi.advanceTimersByTimeAsync(0);
+    fake.last.push({ t: "ended", at: 1 });
+    await vi.advanceTimersByTimeAsync(0);
     expect(onEnded).toHaveBeenCalledTimes(1);
-    expect(FakeSource.all[0].closed).toBe(true);
-    const stop2 = listenFromPartner(room, { onLine: () => {}, onEnded: () => {}, EventSource: FakeSource });
-    stop2();
-    expect(FakeSource.all[1].closed).toBe(true);
-    stop();
+    const refused = streamFetch();
+    refused.refuse(404);
+    const gone = vi.fn();
+    listenFromPartner(room, { onLine: () => {}, onEnded: gone, fetchImpl: refused.fetch });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(gone).toHaveBeenCalledTimes(1);
   });
 
-  it("opens it again when the browser gave up on it, but not after stop", async () => {
-    const stop = listenFromPartner(room, { onLine: () => {}, onEnded: () => {}, EventSource: FakeSource });
-    FakeSource.all[0].readyState = 2;
-    FakeSource.all[0].onerror?.();
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(FakeSource.all).toHaveLength(2);
+  it("opens again, from the last event, after a drop, and stops when told to", async () => {
+    const fake = streamFetch();
+    const stop = listenFromPartner(room, { onLine: () => {}, onEnded: () => {}, fetchImpl: fake.fetch });
+    await vi.advanceTimersByTimeAsync(0);
+    fake.last.push({ t: "from_partner", text: "x", at: 1 }, "7");
+    await vi.advanceTimersByTimeAsync(0);
+    fake.last.close();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fake.connections).toHaveLength(2);
+    expect(fake.last.headers["last-event-id"]).toBe("7");
     stop();
-    FakeSource.all[1].readyState = 2;
-    FakeSource.all[1].onerror?.();
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(FakeSource.all).toHaveLength(2);
+    fake.last.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fake.connections).toHaveLength(2);
   });
 });

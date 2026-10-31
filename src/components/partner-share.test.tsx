@@ -13,8 +13,8 @@ describe("PartnerShare", () => {
     await userEvent.click(screen.getByRole("button", { name: "Share on their phone" }));
     const sheet = screen.getByRole("dialog", { name: "Share on their phone" });
     expect(within(sheet).getByText(/captions of what they say/i)).toBeInTheDocument();
-    expect(within(sheet).getByText(/never saved or logged/i)).toBeInTheDocument();
-    expect(within(sheet).getByText(/2 hours/i)).toBeInTheDocument();
+    expect(within(sheet).getByText(/passed through OnBeat's server to their phone/i)).toBeInTheDocument();
+    expect(within(sheet).getByText(/deleted when you stop sharing, or after 2 hours at most/i)).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "Start sharing" }));
     expect(start).toHaveBeenCalledTimes(1);
   });

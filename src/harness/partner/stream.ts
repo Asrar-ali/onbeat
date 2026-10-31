@@ -4,7 +4,7 @@ import { isEnded, type PartnerEventType, type RoomStore, type StoredEvent } from
 export type StreamSide = "partner" | "host";
 
 const VISIBLE: Record<StreamSide, ReadonlySet<PartnerEventType>> = {
-  partner: new Set(["caption", "spoken", "typing", "ended"]),
+  partner: new Set(["caption", "spoken", "typing", "paused", "ended"]),
   host: new Set(["from_partner", "ended"]),
 };
 

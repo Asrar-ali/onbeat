@@ -63,11 +63,11 @@ describe("eventStream", () => {
     const { code } = (await store.create())!;
     const first = (await store.append(code, { t: "spoken", text: "one" }))!;
     await store.append(code, { t: "spoken", text: "two" });
-    await store.end(code);
-    const all = await frames(eventStream(store, code, { side: "partner", maxMs: 5000 }));
+    await store.append(code, { t: "spoken", text: "three" });
+    const all = await frames(eventStream(store, code, { side: "partner", maxMs: 150, pingMs: 50 }));
     expect(all.filter((f) => f.id).map((f) => Number(f.id))).toEqual([first.seq, first.seq + 1, first.seq + 2]);
-    const rest = await frames(eventStream(store, code, { side: "partner", after: first.seq, maxMs: 5000 }));
-    expect(texts(rest)).toEqual(["spoken:two", "ended:"]);
+    const rest = await frames(eventStream(store, code, { side: "partner", after: first.seq, maxMs: 150, pingMs: 50 }));
+    expect(texts(rest)).toEqual(["spoken:two", "spoken:three"]);
   });
 
   it("a partner who joins late gets what was published since the room was made, the newest caption only", async () => {
@@ -76,8 +76,7 @@ describe("eventStream", () => {
     await store.append(code, { t: "caption", text: "old" });
     await store.append(code, { t: "spoken", text: "Hello" });
     await store.append(code, { t: "caption", text: "newest" });
-    await store.end(code);
-    expect(texts(await frames(eventStream(store, code, { side: "partner", maxMs: 5000 })))).toEqual(["spoken:Hello", "caption:newest", "ended:"]);
+    expect(texts(await frames(eventStream(store, code, { side: "partner", maxMs: 150, pingMs: 50 })))).toEqual(["spoken:Hello", "caption:newest"]);
   });
 
   it("does not show the partner what they typed themselves; the host gets only that, and the end", async () => {
@@ -85,9 +84,9 @@ describe("eventStream", () => {
     const { code } = (await store.create())!;
     await store.append(code, { t: "spoken", text: "Hi" });
     await store.append(code, { t: "from_partner", text: "Take a deep breath" });
-    await store.end(code);
-    expect(texts(await frames(eventStream(store, code, { side: "partner", maxMs: 5000 })))).toEqual(["spoken:Hi", "ended:"]);
-    expect(texts(await frames(eventStream(store, code, { side: "host", maxMs: 5000 })))).toEqual(["from_partner:Take a deep breath", "ended:"]);
+    await store.append(code, { t: "paused", text: "on" });
+    expect(texts(await frames(eventStream(store, code, { side: "partner", maxMs: 150, pingMs: 50 })))).toEqual(["spoken:Hi", "paused:on"]);
+    expect(texts(await frames(eventStream(store, code, { side: "host", maxMs: 150, pingMs: 50 })))).toEqual(["from_partner:Take a deep breath"]);
   });
 
   it("ending the room sends ended and closes the stream", async () => {
@@ -98,13 +97,23 @@ describe("eventStream", () => {
     expect(texts(await reading)).toEqual(["ended:"]);
   });
 
-  it("an expired room shows ended", async () => {
+  it("an expired room shows ended, and never replays what was said in it", async () => {
     let t = 0;
     const store = memoryRoomStore({ now: () => t });
     const { code } = (await store.create())!;
     await store.append(code, { t: "spoken", text: "Before" });
     t = ROOM_TTL_MS;
-    expect(texts(await frames(eventStream(store, code, { side: "partner", maxMs: 5000 })))).toEqual(["spoken:Before", "ended:"]);
+    expect(texts(await frames(eventStream(store, code, { side: "partner", maxMs: 5000 })))).toEqual(["ended:"]);
+  });
+
+  it("an ended room shows ended and nothing of what was said in it, to either side", async () => {
+    const store = memoryRoomStore();
+    const { code } = (await store.create())!;
+    await store.append(code, { t: "spoken", text: "Private" });
+    await store.append(code, { t: "from_partner", text: "Also private" });
+    await store.end(code);
+    expect(texts(await frames(eventStream(store, code, { side: "partner", maxMs: 5000 })))).toEqual(["ended:"]);
+    expect(texts(await frames(eventStream(store, code, { side: "host", maxMs: 5000 })))).toEqual(["ended:"]);
   });
 
   it("a room that is gone shows ended too", async () => {

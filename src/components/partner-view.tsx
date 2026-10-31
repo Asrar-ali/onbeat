@@ -1,17 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { PARTNER_TIPS, TYPED_TEXT_MAX } from "@/harness/partner/protocol";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { keyFromHash, PARTNER_KEY_HEADER, PARTNER_TIPS, TYPED_TEXT_MAX } from "@/harness/partner/protocol";
+import { followStream } from "@/harness/partner/sse-client";
 import { hint, primaryButton } from "./ui";
 
-type Connection = "connecting" | "live" | "reconnecting" | "ended" | "invalid" | "paused";
+type Connection = "connecting" | "live" | "reconnecting" | "unavailable" | "ended" | "gone" | "invalid";
 
-const NOT_RIGHT = "This link isn't right. Ask them to show the code again.";
 const TYPING_SHOWN_MS = 4000;
-/** A dropped connection is only mentioned when it stays down this long; the browser usually mends it at once. */
-const RECONNECT_SHOWN_AFTER_MS = 3000;
+/** A dropped connection is only mentioned when it stays down this long; it is usually mended at once. */
+const DOWN_SHOWN_AFTER_MS = 3000;
 const LINES_SHOWN = 50;
-const CLOSED = 2;
 
 interface Line {
   id: number;
@@ -22,19 +21,33 @@ const CONNECTION_TEXT: Record<Connection, string> = {
   connecting: "Connecting…",
   live: "",
   reconnecting: "Reconnecting…",
+  unavailable: "Sharing isn't available right now. Trying again…",
   ended: "This conversation has ended",
-  invalid: NOT_RIGHT,
-  paused: "Sharing is paused. Try again later.",
+  gone: "This conversation has ended, or this link isn't right.",
+  invalid: "This link isn't right. Ask them to show the code again.",
+};
+
+const PAUSED_TEXT = "Sharing is paused";
+
+const subscribeHash = (onChange: () => void) => {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
 };
 
 /**
  * The other person's page: live captions of what they say, the lines the person speaks, a typing
- * signal, tips, and a box to type a message to the person. It has no OnBeat session; the link's
- * key is all it holds, and it asks for nothing from the person's device.
+ * signal, tips, and a box to type a message to the person. It has no OnBeat session; the room's key
+ * is all it holds. The key is in the link's fragment (#k=…), which the browser never sends to a
+ * server, and the page sends it in a header. `partnerKey` is for tests; the page reads the fragment.
  */
-export function PartnerView({ code, partnerKey }: { code: string; partnerKey: string }) {
-  const url = `/api/partner/${code}?k=${encodeURIComponent(partnerKey)}`;
-  const [connection, setConnection] = useState<Connection>(partnerKey ? "connecting" : "invalid");
+export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: string }) {
+  // null until the page is in the browser, so the server's page never claims the link is wrong.
+  const fromLink = useSyncExternalStore<string | null>(subscribeHash, () => keyFromHash(window.location.hash), () => null);
+  const key = partnerKey ?? fromLink;
+  const url = `/api/partner/${code}`;
+
+  const [connection, setConnection] = useState<Connection>("connecting");
+  const [sharingPaused, setSharingPaused] = useState(false);
   const [caption, setCaption] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [typing, setTyping] = useState(false);
@@ -42,105 +55,95 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey: st
   const nextId = useRef(0);
 
   const [message, setMessage] = useState("");
-  const [sendState, setSendState] = useState<"idle" | "sending" | "sent" | "failed" | "slow">("idle");
+  const [sendState, setSendState] = useState<"idle" | "sending" | "sent" | "failed" | "slow" | "paused">("idle");
 
   useEffect(() => {
-    if (!partnerKey || typeof EventSource === "undefined") return;
-    let finished = false;
+    if (!key) return;
     let downTimer: ReturnType<typeof setTimeout> | undefined;
-    const source = new EventSource(url);
-
-    const finish = (next: Connection) => {
-      finished = true;
-      clearTimeout(downTimer);
-      source.close();
-      setConnection(next);
-    };
-
-    source.onopen = () => {
-      clearTimeout(downTimer);
-      setConnection("live");
-    };
-    source.onmessage = (e) => {
-      clearTimeout(downTimer);
-      setConnection((c) => (c === "ended" ? c : "live"));
-      let event: { t?: string; text?: string };
-      try {
-        event = JSON.parse(e.data);
-      } catch {
-        return;
-      }
-      switch (event.t) {
-        case "caption":
-          setCaption(event.text ?? "");
-          break;
-        case "spoken":
-          if (event.text) setLines((all) => [...all, { id: nextId.current++, text: event.text! }].slice(-LINES_SHOWN));
-          clearTimeout(typingTimer.current);
-          setTyping(false);
-          break;
-        case "typing":
-          setTyping(true);
-          clearTimeout(typingTimer.current);
-          typingTimer.current = setTimeout(() => setTyping(false), TYPING_SHOWN_MS);
-          break;
-        case "ended":
-          clearTimeout(typingTimer.current);
-          setTyping(false);
-          finish("ended");
-          break;
-      }
-    };
-    source.onerror = () => {
-      if (finished) return;
-      if (source.readyState === CLOSED) {
-        // The server refused (the browser does not say why): ask once to find out.
-        void fetch(url, { headers: { accept: "text/event-stream" } })
-          .then((res) => {
-            void res.body?.cancel().catch(() => {});
-            if (res.status === 403) finish("invalid");
-            else if (res.status === 404 || res.status === 410) finish("ended");
-            else if (res.status === 503) finish("paused");
-            else setConnection("reconnecting");
-          })
-          .catch(() => setConnection("reconnecting"));
-        return;
-      }
-      clearTimeout(downTimer);
-      downTimer = setTimeout(() => setConnection((c) => (c === "live" || c === "connecting" ? "reconnecting" : c)), RECONNECT_SHOWN_AFTER_MS);
-    };
+    const stop = followStream({
+      url,
+      headers: { [PARTNER_KEY_HEADER]: key },
+      onOpen: () => {
+        clearTimeout(downTimer);
+        setConnection((c) => (c === "ended" || c === "gone" ? c : "live"));
+      },
+      onDown: (status) => {
+        clearTimeout(downTimer);
+        downTimer = setTimeout(() => setConnection(status === 503 ? "unavailable" : "reconnecting"), DOWN_SHOWN_AFTER_MS);
+      },
+      onGone: () => {
+        clearTimeout(downTimer);
+        setConnection("gone");
+      },
+      onEnded: () => {
+        clearTimeout(downTimer);
+        clearTimeout(typingTimer.current);
+        setTyping(false);
+        setConnection("ended");
+      },
+      onEvent: (event) => {
+        clearTimeout(downTimer);
+        switch (event.t) {
+          case "caption":
+            setCaption(event.text ?? "");
+            break;
+          case "spoken":
+            if (event.text) setLines((all) => [...all, { id: nextId.current++, text: event.text! }].slice(-LINES_SHOWN));
+            clearTimeout(typingTimer.current);
+            setTyping(false);
+            break;
+          case "typing":
+            setTyping(true);
+            clearTimeout(typingTimer.current);
+            typingTimer.current = setTimeout(() => setTyping(false), TYPING_SHOWN_MS);
+            break;
+          case "paused":
+            setSharingPaused(event.text === "on");
+            if (event.text === "on") {
+              // Nothing from while it is paused, and nothing stale to read as if it were live.
+              setCaption("");
+              clearTimeout(typingTimer.current);
+              setTyping(false);
+            }
+            break;
+        }
+      },
+    });
     return () => {
-      finished = true;
       clearTimeout(downTimer);
       clearTimeout(typingTimer.current);
-      source.close();
+      stop();
     };
-  }, [url, partnerKey]);
+  }, [url, key]);
 
   const send = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
       const text = message.trim();
-      if (!text || sendState === "sending") return;
+      if (!text || !key || sendState === "sending") return;
       setSendState("sending");
       try {
-        const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+        const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", [PARTNER_KEY_HEADER]: key }, body: JSON.stringify({ text }) });
         if (res.ok) {
           setMessage("");
           setSendState("sent");
-        } else if (res.status === 410 || res.status === 404) {
+        } else if (res.status === 410) {
           setConnection("ended");
           setSendState("idle");
-        } else setSendState(res.status === 429 ? "slow" : "failed");
+        } else if (res.status === 404) {
+          setConnection("gone");
+          setSendState("idle");
+        } else setSendState(res.status === 429 ? "slow" : res.status === 409 ? "paused" : "failed");
       } catch {
         setSendState("failed");
       }
     },
-    [message, sendState, url],
+    [message, key, sendState, url],
   );
 
-  const ended = connection === "ended" || connection === "invalid" || connection === "paused";
-  const status = CONNECTION_TEXT[connection];
+  const effective: Connection = key === "" ? "invalid" : connection;
+  const over = effective === "ended" || effective === "gone" || effective === "invalid";
+  const status = effective === "live" && sharingPaused ? PAUSED_TEXT : CONNECTION_TEXT[effective];
 
   return (
     <main id="main" className="mx-auto flex w-full max-w-[44rem] flex-col gap-6 px-4 py-6 pb-[calc(env(safe-area-inset-bottom)+2rem)]">
@@ -149,7 +152,7 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey: st
           OnBeat
         </p>
         <h1 className="text-reply font-bold">Live conversation</h1>
-        <p role="status" aria-label="Connection" className={`text-body ${ended ? "font-bold" : "text-muted"} min-h-[1.875rem]`}>
+        <p role="status" aria-label="Connection" className={`text-body ${over || sharingPaused ? "font-bold" : "text-muted"} min-h-[1.875rem]`}>
           {status}
         </p>
       </header>
@@ -186,7 +189,7 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey: st
         </p>
       </section>
 
-      {ended ? null : (
+      {over ? null : (
         <section aria-labelledby="type-heading" className="flex flex-col gap-2">
           <h2 id="type-heading" className="text-label font-bold">
             Type it to me
@@ -213,9 +216,9 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey: st
               <p role="status" className={hint}>
                 {sendState === "sent" ? "Sent." : null}
               </p>
-              {sendState === "failed" || sendState === "slow" ? (
+              {sendState === "failed" || sendState === "slow" || sendState === "paused" ? (
                 <p role="alert" className="text-body font-bold">
-                  {sendState === "slow" ? "Too many messages. Wait a moment." : "Couldn't send. Try again."}
+                  {sendState === "slow" ? "Too many messages. Wait a moment." : sendState === "paused" ? "Sharing is paused, so your message wasn't sent." : "Couldn't send. Try again."}
                 </p>
               ) : null}
             </div>

@@ -58,12 +58,13 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
 export async function guard(request: Request): Promise<GuardResult> {
   if (!fromThisSite(request)) return { ok: false, response: json({ error: "forbidden" }, 403) };
 
-  // The other person's phone in the partner view has no session. It is let in by the room's own key
-  // (checked by the route), from this site only, at a limit counted for the room.
+  // The other person's phone in the partner view has no session. It is let in from this site only, at a
+  // limit per address; the route checks the room's key and spends the room's own limit on the right ones,
+  // so a stranger guessing at a room can't use up the real partner's allowance.
   const roomCode = partnerRoomCode(new URL(request.url));
   if (roomCode !== null) {
     if (paused("partner-room", process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
-    const verdict = await checkQuota("partner-room", roomCode);
+    const verdict = await checkQuota("partner-ip", clientIp(request));
     return verdict === "ok" ? { ok: true } : { ok: false, response: json({ error: verdict }, 429) };
   }
 

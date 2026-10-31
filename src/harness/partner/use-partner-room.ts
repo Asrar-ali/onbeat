@@ -39,13 +39,15 @@ export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerNam
   /** Turns already looked at: shared or not, they are never shared later. */
   const seen = useRef(new Set<string>());
   const lastCaption = useRef("");
+  /** Whether the other person's page has been told that sharing is paused. */
+  const pausedTold = useRef(false);
 
   const heard = turns.findLast((t) => t.speaker === "partner" && !t.untrusted)?.text ?? "";
   const captionText = partial || heard;
 
-  const latest = useRef({ turns, captionText, partnerName, ownerKey, onTyped });
+  const latest = useRef({ turns, captionText, partnerName, ownerKey, offTheRecord, onTyped });
   useEffect(() => {
-    latest.current = { turns, captionText, partnerName, ownerKey, onTyped };
+    latest.current = { turns, captionText, partnerName, ownerKey, offTheRecord, onTyped };
   });
 
   const teardown = useCallback(() => {
@@ -69,6 +71,7 @@ export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerNam
     }
     seen.current = new Set(latest.current.turns.map((t) => t.id));
     lastCaption.current = latest.current.captionText;
+    pausedTold.current = false;
     publisher.current = new PartnerPublisher(made, {
       onEnded: () => {
         teardown();
@@ -79,7 +82,10 @@ export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerNam
       onError: () => setMessage("Some words may not have reached their phone."),
     });
     stopListening.current = listenFromPartner(made, {
-      onLine: (text) => latest.current.onTyped(text, typedByLabel(latest.current.partnerName)),
+      // Off the record, what the other person types is dropped: it never reaches the thread.
+      onLine: (text) => {
+        if (!latest.current.offTheRecord) latest.current.onTyped(text, typedByLabel(latest.current.partnerName));
+      },
       onEnded: () => {
         teardown();
         setHeld(null);
@@ -101,9 +107,23 @@ export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerNam
   }, [room, teardown]);
 
   // First, so that going off the record drops what is waiting before anything below can queue more.
+  // The other person's page is told, with no words, that sharing is paused and when it is back.
   useEffect(() => {
-    if (offTheRecord) publisher.current?.pause();
-    else publisher.current?.resume();
+    const p = publisher.current;
+    if (!p || !room) return;
+    if (offTheRecord) {
+      p.pause();
+      if (!pausedTold.current) {
+        pausedTold.current = true;
+        void p.sendPaused(true);
+      }
+    } else {
+      p.resume();
+      if (pausedTold.current) {
+        pausedTold.current = false;
+        void p.sendPaused(false);
+      }
+    }
   }, [offTheRecord, room]);
 
   useEffect(() => {
@@ -140,7 +160,10 @@ export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerNam
   // The room is closed when the page goes away; it also ends by itself after two hours.
   useEffect(() => {
     if (!room) return;
-    const leave = () => endRoomOnLeave(room);
+    // A page kept for the back button (persisted) may come back, so its room stays.
+    const leave = (e: PageTransitionEvent) => {
+      if (!e.persisted) endRoomOnLeave(room);
+    };
     window.addEventListener("pagehide", leave);
     return () => window.removeEventListener("pagehide", leave);
   }, [room]);

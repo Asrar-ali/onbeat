@@ -1,5 +1,6 @@
 import { fetchWithSession } from "@/lib/session-client";
-import { cleanText, PUBLISH_TEXT_MAX, type CreatedRoom } from "./protocol";
+import { cleanText, HOST_TOKEN_HEADER, PUBLISH_TEXT_MAX, type CreatedRoom } from "./protocol";
+import { followStream } from "./sse-client";
 
 /**
  * The person's device side of the partner view: make a room, publish what is said, hear what the
@@ -66,6 +67,7 @@ export class PartnerPublisher {
   private dead = false;
   private lastTyping = -Infinity;
   private abort: AbortController | null = null;
+  private noticeAbort: AbortController | null = null;
   private generation = 0;
   private readonly fetchImpl: typeof fetch;
 
@@ -111,9 +113,31 @@ export class PartnerPublisher {
     this.paused = false;
   }
 
+  /**
+   * Tells the other person's page that sharing is paused (off the record is on) or back. It says only
+   * that, no words, and is sent even while paused: it is the one thing that is. Not retried.
+   */
+  async sendPaused(on: boolean): Promise<void> {
+    if (this.dead) return;
+    this.noticeAbort?.abort();
+    const abort = new AbortController();
+    this.noticeAbort = abort;
+    try {
+      await this.fetchImpl("/api/partner", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ op: "publish", code: this.room.code, hostToken: this.room.hostToken, events: [{ t: "paused", text: on ? "on" : "off" }] }),
+        signal: abort.signal,
+      });
+    } catch {
+      // The other person's page just doesn't say so; nothing else was shared.
+    }
+  }
+
   /** The end: like pause, for good. */
   close(): void {
     this.dead = true;
+    this.noticeAbort?.abort();
     this.discard();
   }
 
@@ -178,71 +202,28 @@ export class PartnerPublisher {
   }
 }
 
-/** The parts of the browser's EventSource that are used, so a test can stand in for it. */
-export interface EventSourceLike {
-  readyState: number;
-  onmessage: ((e: { data: string; lastEventId: string }) => void) | null;
-  onerror: (() => void) | null;
-  close(): void;
-}
-
 interface ListenOptions {
   /** A line the other person typed. */
   onLine: (text: string) => void;
-  /** The room ended or expired. */
+  /** The room ended, expired or is gone. */
   onEnded: () => void;
-  EventSource?: new (url: string) => EventSourceLike;
+  fetchImpl?: typeof fetch;
 }
 
-const CLOSED = 2;
-const REOPEN_AFTER_MS = 3000;
-const REOPEN_LIMIT = 5;
-
-/** Listens for what the other person types. Returns a function that stops listening. */
+/**
+ * Listens for what the other person types, with the host token in a header (not in the address).
+ * It mends its own connection. Returns a function that stops listening.
+ */
 export function listenFromPartner(room: HostRoom, opts: ListenOptions): () => void {
-  const Source = opts.EventSource ?? (typeof EventSource === "undefined" ? undefined : (EventSource as unknown as new (url: string) => EventSourceLike));
-  if (!Source) return () => {};
-  let stopped = false;
-  let source: EventSourceLike | null = null;
-  let lastId = 0;
-  let reopens = 0;
-  let reopenTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const open = () => {
-    const after = lastId > 0 ? `&after=${lastId}` : "";
-    const s = new Source(`/api/partner?code=${room.code}&token=${encodeURIComponent(room.hostToken)}${after}`);
-    source = s;
-    s.onmessage = (e) => {
-      reopens = 0;
-      const id = Number(e.lastEventId);
-      if (Number.isSafeInteger(id) && id > lastId) lastId = id;
-      let event: { t?: unknown; text?: unknown };
-      try {
-        event = JSON.parse(e.data);
-      } catch {
-        return;
-      }
+  return followStream({
+    url: `/api/partner?code=${room.code}`,
+    headers: { [HOST_TOKEN_HEADER]: room.hostToken },
+    fetchImpl: opts.fetchImpl ?? fetchWithSession,
+    onEvent: (event) => {
       if (event.t === "from_partner" && typeof event.text === "string" && event.text) opts.onLine(event.text);
-      else if (event.t === "ended") {
-        stop();
-        opts.onEnded();
-      }
-    };
-    s.onerror = () => {
-      // The browser reconnects by itself unless the server refused (a session that ran out, say): then try again, a few times.
-      if (stopped || s.readyState !== CLOSED || reopens >= REOPEN_LIMIT) return;
-      reopens++;
-      reopenTimer = setTimeout(() => {
-        if (!stopped) open();
-      }, REOPEN_AFTER_MS);
-    };
-  };
-
-  function stop() {
-    stopped = true;
-    clearTimeout(reopenTimer);
-    source?.close();
-  }
-  open();
-  return stop;
+    },
+    onEnded: opts.onEnded,
+    // No such room, or not ours: nothing more will come.
+    onGone: opts.onEnded,
+  });
 }

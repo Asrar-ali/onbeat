@@ -21,7 +21,7 @@ async function startSharing(host: Page): Promise<string> {
   await sheet.getByRole("button", { name: "Start sharing" }).click();
   await expect(sheet.getByRole("img", { name: /QR code/ })).toBeVisible();
   const link = await sheet.getByLabel("Link for their phone").inputValue();
-  expect(link).toMatch(/\/p\/[A-Z0-9]{6}\?k=/);
+  expect(link).toMatch(/\/p\/[A-Z0-9]{6}#k=/);
   await sheet.getByRole("button", { name: "Close sharing" }).click();
   await expect(sheet).toBeHidden();
   return link;
@@ -105,17 +105,27 @@ test("off the record stops the sharing at once, and what was said meanwhile neve
     if (r.url().endsWith("/api/partner") && r.method() === "POST") publishes.push(r.postData() ?? "");
   });
   await page.getByRole("button", { name: "Off the record" }).click();
+  // Their page is told sharing is paused, with no words.
+  await expect(partner.getByRole("status", { name: "Connection" })).toHaveText("Sharing is paused");
   await hear(page, "partial", "Heard off the record");
   await page.getByLabel("Type a reply").fill("Private line.");
   await page.getByLabel("Type a reply").press("Enter");
   await expect(page.getByRole("list", { name: "Conversation lines" })).toContainText("Private line.");
   await page.waitForTimeout(1500);
-  expect(publishes).toEqual([]);
+  // The only thing sent was that sharing is paused.
+  expect(publishes.map((body) => JSON.parse(body).events)).toEqual([[{ t: "paused", text: "on" }]]);
   await expect(replies.getByText("Private line.")).toHaveCount(0);
+
+  // What they type meanwhile is refused, and they are told.
+  await partner.getByLabel("Your message").fill("Are you there?");
+  await partner.getByRole("button", { name: "Send" }).click();
+  await expect(partner.getByText("Sharing is paused, so your message wasn't sent.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Conversation lines" })).not.toContainText("Are you there?");
   await expect(partner.getByText("Heard off the record")).toHaveCount(0);
 
   // Back on the record: the next line is shared, the private ones never are.
   await page.getByRole("button", { name: "Off the record" }).click();
+  await expect(partner.getByRole("status", { name: "Connection" })).toBeEmpty();
   await page.getByLabel("Type a reply").fill("Public again.");
   await page.getByLabel("Type a reply").press("Enter");
   await expect(replies.getByText("Public again.")).toBeVisible();
@@ -148,18 +158,26 @@ test("the rooms refuse a wrong key or host token, and the other person's phone n
   const link = await startSharing(page);
   const url = new URL(link);
   const code = url.pathname.split("/").pop()!;
+  const key = new URLSearchParams(url.hash.slice(1)).get("k")!;
 
   // Requests made the way the app's own pages make them: from this site.
   const headers = { origin: baseURL ?? "", "sec-fetch-site": "same-origin" };
 
-  // A phone with no cookie at all: a wrong key is refused, the person's own endpoint wants a session.
+  // A phone with no cookie at all. A wrong key looks exactly like a room that is not there (404), and
+  // the person's own endpoint wants a session.
   const stranger = await browser.newContext({ baseURL, serviceWorkers: "block", extraHTTPHeaders: ownAddress() });
-  expect((await stranger.request.post(`/api/partner/${code}?k=wrong-key-wrong-key-wrong`, { headers, data: { text: "hi" } })).status()).toBe(403);
+  const asPartner = (k: string) => ({ ...headers, "x-partner-key": k });
+  const wrong = await stranger.request.post(`/api/partner/${code}`, { headers: asPartner("wrong-key-wrong-key-wrong"), data: { text: "hi" } });
+  const missing = await stranger.request.post("/api/partner/ZZZZZZ", { headers: asPartner(key), data: { text: "hi" } });
+  expect([wrong.status(), missing.status()]).toEqual([404, 404]);
+  expect(await wrong.text()).toBe(await missing.text());
+  // The key in the address is no key.
+  expect((await stranger.request.post(`/api/partner/${code}?k=${key}`, { headers, data: { text: "hi" } })).status()).toBe(404);
   expect((await stranger.request.post("/api/partner", { headers, data: { op: "create" } })).status()).toBe(401);
   // The right key needs no cookie.
-  expect((await stranger.request.post(`/api/partner/${code}?k=${url.searchParams.get("k")}`, { headers, data: { text: "I have no session." } })).status()).toBe(204);
+  expect((await stranger.request.post(`/api/partner/${code}`, { headers: asPartner(key), data: { text: "I have no session." } })).status()).toBe(204);
   // Another site is refused outright, key or not.
-  expect((await stranger.request.post(`/api/partner/${code}?k=${url.searchParams.get("k")}`, { headers: { origin: "https://evil.example" }, data: { text: "hi" } })).status()).toBe(403);
+  expect((await stranger.request.post(`/api/partner/${code}`, { headers: { ...asPartner(key), origin: "https://evil.example" }, data: { text: "hi" } })).status()).toBe(403);
 
   // The person's device: the right host token is accepted, a wrong one is refused.
   const publish = (hostToken: string) => page.request.post("/api/partner", { headers, data: { op: "publish", code, hostToken, events: [{ t: "typing" }] } });

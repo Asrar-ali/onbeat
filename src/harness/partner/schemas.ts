@@ -3,10 +3,13 @@ import { CODE_PATTERN, PUBLISH_BATCH_MAX } from "./protocol";
 
 /** The request bodies the routes accept. Server only: the browser side sends plain objects. */
 
-const HostEvent = z.object({
-  t: z.enum(["caption", "spoken", "typing"]),
-  text: z.string().max(20_000).optional(),
-});
+const HostEvent = z
+  .object({
+    t: z.enum(["caption", "spoken", "typing", "paused"]),
+    text: z.string().max(20_000).optional(),
+  })
+  // "paused" says only that off the record is on or off.
+  .refine((e) => e.t !== "paused" || e.text === "on" || e.text === "off");
 
 const Code = z.string().regex(CODE_PATTERN);
 const Token = z.string().min(16).max(64);
