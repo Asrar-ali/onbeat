@@ -67,6 +67,7 @@ import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
+import { KeywordsComposer } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
 import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
 import { NotesEditor } from "./notes-editor";
@@ -1015,6 +1016,12 @@ function Screen() {
                 before={<TheySaidButton compact={!wide} onOpen={openTheySaid} />}
               />
             </div>
+            <KeywordsComposer
+              profileId={activeProfileId}
+              notes={notes}
+              lastPartnerLine={heldPartnerTurn?.text}
+              onSpeak={(text) => speak(text, { quick: true })}
+            />
             <div className="typing-hide">
               <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />
             </div>

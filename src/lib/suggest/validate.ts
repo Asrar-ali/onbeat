@@ -72,6 +72,16 @@ export function extractClaims(text: string): string[] {
   return claims;
 }
 
+/** What a claim from extractClaims is about, for callers that say why a sentence was refused. */
+export function claimKind(claim: string): "number" | "health" | "date" | "name" {
+  const lower = normalize(claim).replace(/'s$/, "");
+  if (isDose(claim)) return "number";
+  if (isHealthClaim(claim)) return "health";
+  if (/^\d/.test(claim) || NUMBER_WORDS.has(lower)) return "number";
+  if (DAYS_AND_MONTHS.has(lower) || RELATIVE_DAYS.has(lower) || new RegExp(`^(?:${RELATIVE_TIMES.source})$`, "i").test(claim)) return "date";
+  return "name";
+}
+
 export function claimSupported(claim: string, sourceText: string): boolean {
   if (isDose(claim)) return doseSupported(claim, sourceText);
   if (/\s/.test(claim)) {

@@ -68,7 +68,7 @@ function serverFiles(): string[] {
 describe("server code never logs what people say", () => {
   it("scans the routes and the server library", () => {
     const files = serverFiles().map((f) => relative(".", f).replaceAll("\\", "/"));
-    for (const route of ["suggest", "transcribe", "speak", "learn", "assist", "notes-from-document", "warm", "agent"]) expect(files).toContain(`src/app/api/${route}/route.ts`);
+    for (const route of ["suggest", "transcribe", "speak", "learn", "assist", "notes-from-document", "warm", "agent", "keywords"]) expect(files).toContain(`src/app/api/${route}/route.ts`);
     expect(files).toEqual(expect.arrayContaining(["src/lib/server/guard.ts", "src/lib/server/providers.ts", "src/proxy.ts"]));
     // The agent: its runtime, the policy layer and the tools.
     for (const dir of ["agent", "policy", "tools"]) expect(files.some((f) => f.startsWith(`src/harness/${dir}/`)), dir).toBe(true);

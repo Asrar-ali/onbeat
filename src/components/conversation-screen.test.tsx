@@ -1819,3 +1819,27 @@ describe("ConversationScreen restore after a reload", () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 });
+
+describe("ConversationScreen words", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has a Words toggle, off until chosen, and says a sentence made from the words", async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        url === "/api/keywords" ? new Response(JSON.stringify({ sentences: ["I would like some tea."] }), { status: 200 }) : real(url, init),
+      ),
+    );
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    const words = screen.getByRole("button", { name: "Words" });
+    expect(words).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(words);
+    await userEvent.click(within(screen.getByRole("group", { name: "Your words" })).getByRole("button", { name: "tea" }));
+    await userEvent.click(screen.getByRole("button", { name: "Make sentences" }));
+    await userEvent.click(await screen.findByRole("button", { name: "I would like some tea." }));
+    expect(speak).toHaveBeenLastCalledWith("I would like some tea.");
+    speak.mockRestore();
+  });
+});
