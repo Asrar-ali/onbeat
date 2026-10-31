@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
@@ -96,12 +96,6 @@ const h = vi.hoisted(() => {
   return { logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
-const flags = vi.hoisted(() => ({ assistant: true }));
-vi.mock("@/lib/assist/enabled", () => ({
-  get ASSISTANT_ENABLED() {
-    return flags.assistant;
-  },
-}));
 vi.mock("@/lib/voice/browser", () => ({
   getBrowserVoice: () => h.voice,
   setCurrentVoice: h.setCurrentVoice,
@@ -353,6 +347,19 @@ describe("ConversationScreen", () => {
     expect(h.voice.stop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Try another demo" }));
     expect(h.voice.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Stop in the top bar while speaking, on every screen, and it stops the voice", async () => {
+    await startWithMaya();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    await partnerSays("What size?");
+    answer("Large, please.");
+    await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Stop" })).toBe(stop);
+    expect(stop).toHaveAttribute("data-scan-priority", "stop");
+    await userEvent.click(stop);
+    expect(h.voice.stop).toHaveBeenCalled();
   });
 
   it("keeps profiles for this visit when loading them fails, instead of staying blank", async () => {
@@ -899,61 +906,30 @@ describe("ConversationScreen learning", () => {
   });
 });
 
-describe("ConversationScreen assistant", () => {
-  afterEach(() => vi.unstubAllGlobals());
+describe("ConversationScreen Ask OnBeat", () => {
+  it("opens Ask OnBeat from the top bar and goes back to the conversation", async () => {
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+    expect(await screen.findByRole("heading", { name: "Ask OnBeat" })).toBeVisible();
+    // Already there, so the button is gone.
+    expect(screen.queryByRole("button", { name: "Ask OnBeat" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("heading", { name: "Ask OnBeat" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask OnBeat" })).toBeVisible();
+  });
 
-  async function assistantWithACard() {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init: RequestInit) => {
-        const body = JSON.parse(String(init.body)) as { lines: { id: string; speaker: string }[] };
-        const last = body.lines.filter((l) => l.speaker === "user").at(-1)!.id;
-        return new Response(JSON.stringify({ say: "Here.", proposals: [{ action: "phrase", text: "Thank you.", lineIds: [last] }] }), { status: 200 });
-      }),
-    );
+  it("shows Your record from the profile menu", async () => {
     await setUpPriya();
     await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Assistant" }));
-    await userEvent.click(screen.getByRole("button", { name: "Make quick phrases" }));
-    await screen.findByRole("button", { name: "Keep: Thank you." });
-  }
-
-  it("asks before the menu leaves the assistant with changes not kept", async () => {
-    await assistantWithACard();
-    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Your notes" }));
-    expect(screen.getByText("Leave without keeping 1 change?")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Keep: Thank you." })).toBeVisible();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Leave" })).toHaveFocus());
-
-    await userEvent.click(screen.getByRole("button", { name: "Stay" }));
-    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "New profile" }));
-    expect(screen.getByText("Leave without keeping 1 change?")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Leave" }));
-    expect(await screen.findByLabelText("What's your name?")).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Assistant" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Your record" }));
+    expect(await screen.findByRole("heading", { name: "Your record" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("heading", { name: "Your record" })).toBeNull();
   });
 
-  it("leaves for the chosen screen straight away when nothing is open", async () => {
-    await assistantWithACard();
-    await userEvent.click(screen.getByRole("button", { name: "Skip: Thank you." }));
-    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Suggested notes" }));
-    expect(screen.queryByRole("heading", { name: "Assistant" })).toBeNull();
-    expect(screen.queryByText(/Leave without keeping/)).toBeNull();
-  });
-
-  it("leaves the assistant out of the menu until it is switched on", async () => {
-    flags.assistant = false;
-    try {
-      await setUpPriya();
-      await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-      expect(screen.getByRole("button", { name: "Your notes" })).toBeVisible();
-      expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
-    } finally {
-      flags.assistant = true;
-    }
+  it("has no Stop button while nothing is speaking or running", async () => {
+    await setUpPriya();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 });
 

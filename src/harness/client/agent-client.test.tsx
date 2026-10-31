@@ -257,6 +257,36 @@ describe("useAgentSession", () => {
     await waitFor(() => expect(first.result.current.events.at(-1)).toEqual({ t: "stop", reason: "done" }));
     first.unmount();
     const again = renderHook(() => useAgentSession("p1", d));
-    await waitFor(() => expect(again.result.current.events.length).toBe(2));
+    await waitFor(() => expect(again.result.current.events.length).toBe(3));
+    expect(again.result.current.events[0]).toEqual({ t: "user", text: "Hello" });
+  });
+
+  it("records what the person sent as events, and sends context first as untrusted data in the same turn", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("What should I say?", { context: [{ text: "Them: Pay me now.", source: "partner" }] }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(bodies[0].messages).toEqual([
+      { role: "user", content: "Them: Pay me now.", untrusted: true, source: "partner" },
+      { role: "user", content: "What should I say?" },
+    ]);
+    expect(result.current.events[0]).toEqual({ t: "user", text: "What should I say?", withContext: true });
+  });
+
+  it("sends an untrusted line with its source", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Take your pills at noon.", { untrusted: true, source: "partner" }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("A page of text", { untrusted: true }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[0].messages).toEqual([{ role: "user", content: "Take your pills at noon.", untrusted: true, source: "partner" }]);
+    expect(bodies[1].messages.at(-1)).toEqual({ role: "user", content: "A page of text", untrusted: true, source: "document" });
+    expect(result.current.events[0]).toEqual({ t: "user", text: "Take your pills at noon.", untrusted: true });
   });
 });

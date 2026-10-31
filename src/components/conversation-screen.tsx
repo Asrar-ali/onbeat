@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { Sparkle } from "@phosphor-icons/react";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
+import { useAgentSession } from "@/harness/client/agent-client";
 import { saveAbility } from "@/harness/ability/store";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { useAbilityState } from "@/harness/ability/use-ability-state";
-import { ASSISTANT_ENABLED } from "@/lib/assist/enabled";
 import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { clearSession } from "@/lib/conversation/restore";
@@ -58,6 +59,9 @@ import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } fro
 import { describeVoice, engineOf, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
+import { AskScreen } from "./ask/ask-screen";
+import { LedgerView } from "./ask/ledger-view";
+import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
 import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
@@ -68,7 +72,6 @@ import { Notice } from "./notice-banner";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { ListenControl } from "./listen-control";
-import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
 import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
 import { ProfilePicker } from "./profile-picker";
@@ -86,6 +89,7 @@ import { Tray } from "./tray";
 import { VoiceStatus } from "./voice-status";
 
 const subscribeNever = () => () => {};
+const askButton = "flex min-h-12 items-center gap-2 rounded-full border-2 border-ink bg-raised px-4 text-label font-bold shadow-lift sm:text-body";
 const noVoice = (): VoiceEngine | null => null;
 const noHearing = (): Hearing | null => null;
 
@@ -103,7 +107,7 @@ export function ConversationScreen() {
 }
 
 /** What fills the page. The conversation stays mounted underneath the others. */
-type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "assistant" | "conversation";
+type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "conversation";
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
@@ -276,6 +280,19 @@ function Screen() {
   const client = useMemo(() => (memory ? new SuggestClient({ memory, pack: en, maxWords: replyLimit.get }) : null), [memory, replyLimit]);
 
   const activeProfileId = demo ? null : (registry?.active()?.id ?? null);
+
+  // Ask OnBeat's conversation lives here, not in its screen, so Stop in the top bar reaches it from every screen.
+  // It uses the notes the app already has open.
+  const memoryRef = useRef<MemoryStore | null>(null);
+  useEffect(() => {
+    memoryRef.current = memory;
+  }, [memory]);
+  const agent = useAgentSession(activeProfileId ?? "none", {
+    memory: async () => {
+      if (!memoryRef.current) throw new Error("Notes are not open");
+      return memoryRef.current;
+    },
+  });
 
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
@@ -533,23 +550,23 @@ function Screen() {
     setView(next);
   };
 
-  /**
-   * A screen picked from the menu. From the assistant it goes through the assistant's
-   * "Leave without keeping N changes?" (spec decision 4); only switching profile skips it.
-   */
-  const assistantRef = useRef<AssistantHandle>(null);
-  const goTo = (next: View) => {
-    if (view === "assistant" && assistantRef.current) assistantRef.current.requestLeave(() => leaveConversation(next));
-    else leaveConversation(next);
-  };
+  /** A screen picked from the menu or the top bar. */
+  const goTo = (next: View) => leaveConversation(next);
 
-  /** The assistant covers the conversation: stop listening and speech first. */
-  const openAssistant = () => {
+  /** Ask OnBeat covers the conversation: stop listening first (leaving stops speech). */
+  const openAsk = () => {
     hearing?.stop();
     gapTimer.reset();
     shown.reset();
-    leaveConversation("assistant");
+    leaveConversation("ask");
   };
+
+  /** The Stop in the top bar: the voice, the agent's run, and anything waiting for a yes. */
+  const stopEverything = () => {
+    if (state.speaking) stop();
+    agent.stop();
+  };
+  const somethingToStop = state.speaking !== null || agent.status === "running" || agent.status === "waiting_approval";
 
   /** Clears the screen for the next conversation; who, where and listening stay as they are. */
   const newConversation = () => {
@@ -798,6 +815,7 @@ function Screen() {
     <CapacityProvider value={capacityValue}>
     <div className={inConversation ? "flex h-dvh flex-col" : undefined}>
       <TopBar
+        stop={<StopButton active={somethingToStop} onStop={stopEverything} />}
         start={
           inConversation && wide ? (
             <>
@@ -809,6 +827,12 @@ function Screen() {
         end={
           <>
             {inConversation && !wide && listen}
+            {showMenu && !demo && memory && view !== "ask" && (
+              <button type="button" onClick={openAsk} className={askButton}>
+                <Sparkle aria-hidden="true" size={22} className="shrink-0" />
+                Ask OnBeat
+              </button>
+            )}
             {demo && inConversation && wide && <DemoChip onSetup={() => leaveConversation("setup")} />}
             {showMenu && (
               <ProfileMenu
@@ -827,7 +851,7 @@ function Screen() {
                 onDemo={() => goTo("demo-picker")}
                 suggestionCount={learning.suggestions.length}
                 onSuggestions={() => goTo("suggestions")}
-                onAssistant={demo || !ASSISTANT_ENABLED ? undefined : openAssistant}
+                onRecord={demo ? undefined : () => goTo("record")}
                 compact={!wide}
                 onSettings={wide ? undefined : () => setSettingsOpen(true)}
                 onNewConversation={!wide && inConversation && conversationStarted ? newConversation : undefined}
@@ -883,26 +907,25 @@ function Screen() {
         {view === "demo-picker" && (
           <ProfilePicker personas={personas} onChoose={(p) => void startDemo(p)} onBack={back ?? (() => setView("setup"))} />
         )}
-        {view === "assistant" && memory && !demo && (
-          <AssistantScreen
-            ref={assistantRef}
-            key={activeProfileId ?? "none"}
-            memory={memory}
+        {view === "ask" && memory && activeProfileId && (
+          <AskScreen
+            key={activeProfileId}
+            profileId={activeProfileId}
+            session={agent}
             announce={announce}
-            onChanged={() => {
-              // Notes or phrases changed: cached replies are stale (R13), and a removed note may be the current Talking with or Place.
-              client?.clearCache();
-              setNotesVersion((v) => v + 1);
-              setPhrasesVersion((v) => v + 1);
-              if ((state.partnerId && !memory.getNote(state.partnerId)) || (state.placeId && !memory.getNote(state.placeId))) {
-                dispatch({
-                  type: "setContext",
-                  partnerId: state.partnerId && memory.getNote(state.partnerId) ? state.partnerId : undefined,
-                  placeId: state.placeId && memory.getNote(state.placeId) ? state.placeId : undefined,
-                });
-              }
-            }}
+            conversation={state.turns}
             onClose={() => {
+              setView("conversation");
+              resetFocusToTop();
+            }}
+          />
+        )}
+        {view === "record" && activeProfileId && (
+          <LedgerView
+            key={activeProfileId}
+            profileId={activeProfileId}
+            announce={announce}
+            onDone={() => {
               setView("conversation");
               resetFocusToTop();
             }}

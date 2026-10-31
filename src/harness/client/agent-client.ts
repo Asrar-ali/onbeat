@@ -24,9 +24,19 @@ export interface AgentSessionDeps {
   privateMode?: boolean;
 }
 
+export interface SendOptions {
+  untrusted?: boolean;
+  source?: "document" | "partner";
+  context?: { text: string; source: "document" | "partner" }[];
+}
+
 export interface AgentSessionApi {
   events: AgentEvent[];
-  send(text: string, opts?: { untrusted?: boolean }): void;
+  /**
+   * `untrusted`: the text is a document or another person's line, shown to the model as data; `source` says which.
+   * `context`: lines sent first as untrusted data (for example the conversation so far), in the same turn.
+   */
+  send(text: string, opts?: SendOptions): void;
   approve(a: ProposedAction, token: string): void;
   deny(actionId: string): void;
   stop(): void;
@@ -91,8 +101,9 @@ export class AgentSession {
 
   /** Loads the kept conversation. Safe to call more than once. */
   start(): Promise<void> {
-    this.loaded ??= this.deps.kv
-      .get<Stored>(sessionKey(this.profileId))
+    // Run inside a promise: a browser with no storage throws at once, and that must not break the page.
+    this.loaded ??= Promise.resolve()
+      .then(() => this.deps.kv.get<Stored>(sessionKey(this.profileId)))
       .then((stored) => {
         if (stored?.v !== 1) return;
         this.sessionId = stored.sessionId;
@@ -111,14 +122,20 @@ export class AgentSession {
     this.controller = null;
   }
 
-  send = (text: string, opts: { untrusted?: boolean } = {}): void => {
+  send = (text: string, opts: SendOptions = {}): void => {
     const trimmed = text.trim();
     if (!trimmed) return;
     // The server takes 16,000 characters a message. A document says it was cut; typing just stops there.
-    const long = trimmed.length > MESSAGE_MAX_CHARS;
-    const content = long ? (opts.untrusted ? `${trimmed.slice(0, MESSAGE_MAX_CHARS)}\n${CUT_NOTE}` : trimmed.slice(0, MESSAGE_MAX_CHARS)) : trimmed;
-    this.messages.push(opts.untrusted ? { role: "user", content, untrusted: true, source: "document" } : { role: "user", content });
+    const cut = (t: string, untrusted: boolean) => (t.length > MESSAGE_MAX_CHARS ? (untrusted ? `${t.slice(0, MESSAGE_MAX_CHARS)}\n${CUT_NOTE}` : t.slice(0, MESSAGE_MAX_CHARS)) : t);
+    const context = (opts.context ?? []).flatMap((c) =>
+      c.text.trim() ? [{ role: "user" as const, content: cut(c.text.trim(), true), untrusted: true as const, source: c.source }] : [],
+    );
+    this.messages.push(...context);
+    const content = cut(trimmed, !!opts.untrusted);
+    this.messages.push(opts.untrusted ? { role: "user", content, untrusted: true, source: opts.source ?? "document" } : { role: "user", content });
     this.steps = 0;
+    // Kept in order with what comes back, so the conversation reads the same after a reload.
+    this.push({ t: "user", text: content, ...(opts.untrusted ? { untrusted: true } : {}), ...(context.length ? { withContext: true } : {}) });
     void this.turn();
   };
 
@@ -143,7 +160,9 @@ export class AgentSession {
     this.steps = 0;
     this.sessionId = crypto.randomUUID();
     this.setStatus("idle");
-    void this.deps.kv.del(sessionKey(this.profileId)).catch(() => {});
+    void Promise.resolve()
+      .then(() => this.deps.kv.del(sessionKey(this.profileId)))
+      .catch(() => {});
   };
 
   stop = (): void => {

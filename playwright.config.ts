@@ -12,9 +12,8 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
     command: `npm run build && npm run start -- -p ${port}`,
-    // The assistant is hidden in production; the end-to-end tests build with it shown.
     // The production server needs a secret to sign the session cookie with; this one is for tests only.
-    env: { NEXT_PUBLIC_ASSISTANT: "1", SESSION_SECRET: "end-to-end-tests-only-not-a-secret-0123456789" },
+    env: { SESSION_SECRET: "end-to-end-tests-only-not-a-secret-0123456789" },
     url: `http://localhost:${port}`,
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
