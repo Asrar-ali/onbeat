@@ -5,7 +5,7 @@
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "document";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "document" | "partner" | "partner-room" | "partner-ip";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -22,6 +22,12 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   warm: 10,
   agent: 30,
   document: 10,
+  // The person's device publishes captions as they come, a few a second while someone talks.
+  partner: 600,
+  // The other person's phone has no session. The room spends 60 a minute (counted by the route, only for a request with the right key) ...
+  "partner-room": 60,
+  // ... and any one address 120 a minute across all rooms, counted by the guard whether the key is right or not.
+  "partner-ip": 120,
 };
 
 const DAILY_DEFAULTS = { suggest: 1500, speak: 600, agent: 200 } as const;
@@ -128,9 +134,19 @@ export function decodedPath(pathname: string): string | null {
   }
 }
 
+/** The other person's phone asks for /api/partner/<6 character room code>. */
+const PARTNER_ROOM_PATH = /^\/api\/partner\/[A-Z0-9]{6}$/;
+
+/** The room code in a partner path, or null. */
+export function partnerRoomCode(url: URL): string | null {
+  const path = decodedPath(url.pathname);
+  return path !== null && PARTNER_ROOM_PATH.test(path) ? path.slice("/api/partner/".length) : null;
+}
+
 /** The quota route for an API path, or null for one that has no quota. */
 export function quotaRoute(url: URL): QuotaRoute | null {
-  switch (decodedPath(url.pathname)) {
+  const path = decodedPath(url.pathname);
+  switch (path) {
     case "/api/suggest":
       return "suggest";
     case "/api/transcribe":
@@ -149,8 +165,10 @@ export function quotaRoute(url: URL): QuotaRoute | null {
       return "agent";
     case "/api/document":
       return "document";
+    case "/api/partner":
+      return "partner";
     default:
-      return null;
+      return path !== null && PARTNER_ROOM_PATH.test(path) ? "partner-room" : null;
   }
 }
 

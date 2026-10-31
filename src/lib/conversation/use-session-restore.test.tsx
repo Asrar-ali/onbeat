@@ -32,6 +32,16 @@ describe("useSessionRestore", () => {
     expect(loadSession(Date.now())?.lines.map((l) => l.text)).toEqual(["Hello"]);
   });
 
+  it("saves where a typed-on-their-phone line came from, and puts it back marked untrusted", () => {
+    const typed: Turn = { id: "1", speaker: "partner", text: "Breathe in", at: 1, via: "Typed by Dr. Patel's phone", untrusted: true };
+    setup({ profileId: "a", turns: [typed] });
+    act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS));
+    expect(loadSession(Date.now())?.lines).toEqual([{ who: "partner", text: "Breathe in", at: 1, via: "Typed by Dr. Patel's phone", untrusted: true }]);
+    const { dispatch } = setup({ profileId: "a", turns: [] });
+    const restored = dispatch.mock.calls.map(([a]) => a).find((a) => a.type === "restore");
+    expect(restored && restored.type === "restore" && restored.turns[0]).toMatchObject({ text: "Breathe in", via: "Typed by Dr. Patel's phone", untrusted: true });
+  });
+
   it("drops a pending save when the profile changes: nothing is written at the old save time, and none under the old profile", () => {
     const { rerender } = setup({ profileId: "a", turns: [turn("1", "Hello from A")] });
     act(() => void vi.advanceTimersByTime(SAVE_DEBOUNCE_MS - 50));

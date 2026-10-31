@@ -11,6 +11,22 @@ describe("conversationReducer", () => {
     expect(r(s1, { type: "partnerSaid", id: "2", text: "   ", at: 2 })).toBe(s1);
   });
 
+  describe("a line typed on the other person's phone", () => {
+    it("is a partner line labelled with where it came from, and marked untrusted so an agent treats it as data", () => {
+      const s1 = r(s0, { type: "partnerSaid", id: "1", text: "Does it hurt?", at: 1, via: "Typed by Dr. Patel's phone" });
+      expect(s1.turns).toEqual([{ id: "1", speaker: "partner", text: "Does it hurt?", at: 1, via: "Typed by Dr. Patel's phone", untrusted: true }]);
+    });
+
+    it("never carries on a heard line, and a heard line never carries it on", () => {
+      const heard = r(s0, { type: "partnerSaid", id: "1", text: "Hello", at: 1, heard: { startedAt: 0, endedAt: 1000 }, join: true });
+      const typed = r(heard, { type: "partnerSaid", id: "2", text: "Typed words", at: 2, via: "Typed on their phone" });
+      expect(typed.turns.map((t) => t.text)).toEqual(["Hello", "Typed words"]);
+      const after = r(typed, { type: "partnerSaid", id: "3", text: "More", at: 3, heard: { startedAt: 1500, endedAt: 2000 }, join: true });
+      expect(after.turns.map((t) => t.text)).toEqual(["Hello", "Typed words", "More"]);
+      expect(after.turns[2].untrusted).toBeUndefined();
+    });
+  });
+
   it("shows suggestions and marks them ready", () => {
     const s1 = r(s0, { type: "suggestions", replies: [reply("A")], reactions: [], done: false, hold: false });
     expect(s1.replies).toEqual([reply("A")]);

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
+import { ScanProvider } from "@/harness/input/use-scanning";
 import { saveAbility } from "@/harness/ability/store";
+import { usePartnerRoom } from "@/harness/partner/use-partner-room";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { useAbilityState } from "@/harness/ability/use-ability-state";
 import { ASSISTANT_ENABLED } from "@/lib/assist/enabled";
@@ -68,6 +70,7 @@ import { Notice } from "./notice-banner";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { ListenControl } from "./listen-control";
+import { PartnerShare } from "./partner-share";
 import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
 import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
@@ -452,7 +455,22 @@ function Screen() {
   );
   const places = notes.filter((n) => n.kind === "place");
   const people = notes.filter((n) => n.kind === "person");
-  const partnerName = (state.partnerId && memory?.getNote(state.partnerId)?.entities[0]) || "Them";
+  const pickedPartner = (state.partnerId && memory?.getNote(state.partnerId)?.entities[0]) || undefined;
+  const partnerName = pickedPartner ?? "Them";
+  // The partner view (QR code): shares captions and the lines said while a room is open, never off the record.
+  const partnerRoom = usePartnerRoom({
+    turns: state.turns,
+    partial: state.partnerPartial,
+    typed: state.typed,
+    offTheRecord: settings.offTheRecord,
+    partnerName: pickedPartner,
+    ownerKey: memoryOwner,
+    onTyped: (text, label) => {
+      dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now(), via: label });
+      shown.reset();
+      logEvent({ type: "partner_turn_end", at: Date.now() });
+    },
+  });
   // The conversation view stays mounted (useStableTargets attaches to the reply
   // list once, on mount); it is only hidden while another view is showing.
   const conversationHidden = memory === null || view !== "conversation";
@@ -479,7 +497,8 @@ function Screen() {
   const learnedTurns = useRef(new Map<string, string>());
   useEffect(() => {
     for (const turn of state.turns) {
-      if (turn.speaker !== "partner") continue;
+      // Lines typed on a phone nobody here controls are never learned from.
+      if (turn.speaker !== "partner" || turn.untrusted) continue;
       const before = learnedTurns.current.get(turn.id);
       if (before === turn.text) continue;
       learnedTurns.current.set(turn.id, turn.text);
@@ -806,6 +825,7 @@ function Screen() {
 
   return (
     <CapacityProvider value={capacityValue}>
+    <ScanProvider>
     <div className={inConversation ? "flex h-dvh flex-col" : undefined}>
       <TopBar
         start={
@@ -820,6 +840,7 @@ function Screen() {
           <>
             {showMenu && memory && view !== "read-fill" && <ReadFillEntry onOpen={openReadFill} />}
             {inConversation && !wide && listen}
+            {inConversation && <PartnerShare room={partnerRoom} offTheRecord={settings.offTheRecord} />}
             {demo && inConversation && wide && <DemoChip onSetup={() => leaveConversation("setup")} />}
             {showMenu && (
               <ProfileMenu
@@ -1103,6 +1124,7 @@ function Screen() {
         }}
       />
     </div>
+    </ScanProvider>
     </CapacityProvider>
   );
 }

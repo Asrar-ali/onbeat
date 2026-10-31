@@ -1,0 +1,223 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { streamFetch } from "@/harness/partner/fake-stream.test-util";
+import { PartnerView } from "./partner-view";
+
+let fake: ReturnType<typeof streamFetch>;
+let posts: { url: string; init?: RequestInit }[];
+let postStatus: number;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  posts = [];
+  postStatus = 204;
+  fake = streamFetch((url, init) => {
+    posts.push({ url, init });
+    return postStatus === 204 ? new Response(null, { status: 204 }) : Response.json({ error: "x" }, { status: postStatus });
+  });
+  vi.stubGlobal("fetch", fake.fetch);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  window.location.hash = "";
+});
+
+const tick = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+const push = async (event: object, id?: string) => {
+  fake.last.push(event, id);
+  await tick();
+};
+/** `key: null` gives the page no key to read from its props, so it reads the address. */
+async function setup(opts: { key?: string | null } = {}) {
+  render(<PartnerView code="ABC234" partnerKey={opts.key === undefined ? "the-key" : (opts.key ?? undefined)} />);
+  await tick();
+}
+const connection = () => screen.getByRole("status", { name: "Connection" });
+const type = (text: string) => fireEvent.change(screen.getByLabelText("Your message"), { target: { value: text } });
+const send = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await tick();
+};
+
+describe("PartnerView", () => {
+  it("opens the stream for its room with the key in a header, not in the address", async () => {
+    await setup();
+    expect(fake.last.url).toBe("/api/partner/ABC234");
+    expect(fake.last.headers["x-partner-key"]).toBe("the-key");
+  });
+
+  it("reads the key from the link's fragment when it is not given", async () => {
+    window.location.hash = "#k=from-the-link";
+    await setup({ key: null });
+    expect(fake.last.headers["x-partner-key"]).toBe("from-the-link");
+  });
+
+  it("with no key in the link, says the link is not right and opens nothing", async () => {
+    window.location.hash = "";
+    await setup({ key: null });
+    expect(connection()).toHaveTextContent("This link isn't right");
+    expect(fake.connections).toHaveLength(0);
+    expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
+  });
+
+  it("gives tips for talking with them", async () => {
+    await setup();
+    const tips = screen.getByRole("region", { name: "Tips for talking with them" });
+    expect(within(tips).getByText("Give them time. Ask one question at a time.")).toBeInTheDocument();
+  });
+
+  it("shows captions in large text, replacing them as they change, and clears them", async () => {
+    await setup();
+    await push({ t: "caption", text: "Where does it hurt", at: 1 });
+    const captions = screen.getByRole("region", { name: "Captions" });
+    expect(within(captions).getByText("Where does it hurt").className).toContain("text-caption");
+    await push({ t: "caption", text: "Where does it hurt?", at: 2 });
+    expect(within(captions).queryByText("Where does it hurt")).not.toBeInTheDocument();
+    expect(within(captions).getByText("Where does it hurt?")).toBeInTheDocument();
+    await push({ t: "caption", at: 3 });
+    expect(within(captions).queryByText("Where does it hurt?")).not.toBeInTheDocument();
+    expect(within(captions).getByText(/appear here/i)).toBeInTheDocument();
+  });
+
+  it("lists the lines they speak, in order", async () => {
+    await setup();
+    await push({ t: "spoken", text: "My left knee.", at: 1 }, "1");
+    await push({ t: "spoken", text: "Since Tuesday.", at: 2 }, "2");
+    const replies = screen.getByRole("log", { name: "Their replies" });
+    expect(within(replies).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["My left knee.", "Since Tuesday."]);
+  });
+
+  it("shows that they are typing, for a few seconds, and not once their line arrives", async () => {
+    await setup();
+    await push({ t: "typing", at: 1 });
+    expect(screen.getByRole("status", { name: "Typing" })).toHaveTextContent("They are typing…");
+    await tick(4100);
+    expect(screen.getByRole("status", { name: "Typing" })).toBeEmptyDOMElement();
+    await push({ t: "typing", at: 2 });
+    await push({ t: "spoken", text: "Done.", at: 3 });
+    expect(screen.getByRole("status", { name: "Typing" })).toBeEmptyDOMElement();
+  });
+
+  it("sends what is typed in the type it to me box, with the key in a header, and says so", async () => {
+    await setup();
+    type("Take a deep breath");
+    await send();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe("/api/partner/ABC234");
+    expect(posts[0].init?.method).toBe("POST");
+    expect((posts[0].init?.headers as Record<string, string>)["x-partner-key"]).toBe("the-key");
+    expect(JSON.parse(String(posts[0].init?.body))).toEqual({ text: "Take a deep breath" });
+    expect(screen.getByText("Sent.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Your message")).toHaveValue("");
+  });
+
+  it("does not send an empty message", async () => {
+    await setup();
+    await send();
+    expect(posts).toHaveLength(0);
+  });
+
+  it("says when a message did not go, and keeps it", async () => {
+    postStatus = 503;
+    await setup();
+    type("Hello");
+    await send();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't send");
+    expect(screen.getByLabelText("Your message")).toHaveValue("Hello");
+  });
+
+  it("ending the room shows This conversation has ended, stops the stream and takes the box away", async () => {
+    await setup();
+    await push({ t: "spoken", text: "Goodbye.", at: 1 });
+    await push({ t: "ended", at: 2 });
+    expect(connection()).toHaveTextContent("This conversation has ended");
+    expect(fake.last.closed).toBe(true);
+    expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
+    // What was said stays readable.
+    expect(screen.getByText("Goodbye.")).toBeInTheDocument();
+    await tick(120_000);
+    expect(fake.connections).toHaveLength(1);
+  });
+
+  it("a send that finds the room ended shows it ended too", async () => {
+    postStatus = 410;
+    await setup();
+    type("Hello");
+    await send();
+    expect(screen.getByText("This conversation has ended")).toBeInTheDocument();
+  });
+
+  it("a room that is not there, or a wrong key, says it has ended or the link is wrong, and stops asking", async () => {
+    fake.refuse(404);
+    await setup();
+    expect(connection()).toHaveTextContent("This conversation has ended, or this link isn't right.");
+    await tick(120_000);
+    expect(fake.connections).toHaveLength(0);
+    expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
+  });
+
+  it("says Reconnecting only when the connection stays down, and drops it when it is back", async () => {
+    await setup();
+    fake.refuse(500);
+    fake.last.close();
+    await tick(300);
+    expect(connection()).not.toHaveTextContent(/reconnecting/i);
+    // The retry after 250 ms was refused; it is asked again after 1 s.
+    await tick(3000);
+    expect(fake.connections.length).toBeGreaterThanOrEqual(1);
+    await tick(5000);
+    expect(connection()).not.toHaveTextContent(/reconnecting/i);
+  });
+
+  it("a 429 and then recovery: captions resume without a reload", async () => {
+    // Refused at 0 s, 1 s and 3 s; the fourth try, at 7 s, gets through.
+    fake.refuse(429, 429, 429);
+    await setup();
+    expect(fake.connections).toHaveLength(0);
+    await tick(6100);
+    expect(connection()).toHaveTextContent("Reconnecting…");
+    expect(fake.connections).toHaveLength(0);
+    await tick(1000);
+    expect(fake.connections).toHaveLength(1);
+    await push({ t: "caption", text: "Captions are back", at: 1 });
+    expect(within(screen.getByRole("region", { name: "Captions" })).getByText("Captions are back")).toBeInTheDocument();
+    expect(connection()).toBeEmptyDOMElement();
+  });
+
+  it("a 503 (sharing paused by the server) is waited out and retried, with the longer waits, for as long as it takes", async () => {
+    fake.refuse(503, 503, 503, 503, 503, 503, 503, 503, 503);
+    await setup();
+    await tick(6100);
+    expect(connection()).toHaveTextContent("Sharing isn't available right now");
+    await tick(200_000);
+    expect(fake.connections).toHaveLength(1);
+    await push({ t: "caption", text: "Back", at: 1 });
+    expect(connection()).toBeEmptyDOMElement();
+  });
+
+  it("when the connection drops after it was open, it opens again from the last event", async () => {
+    await setup();
+    await push({ t: "spoken", text: "one", at: 1 }, "5");
+    fake.last.close();
+    await tick(300);
+    expect(fake.connections).toHaveLength(2);
+    expect(fake.last.headers["last-event-id"]).toBe("5");
+    await push({ t: "spoken", text: "two", at: 2 }, "6");
+    expect(within(screen.getByRole("log", { name: "Their replies" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["one", "two"]);
+  });
+
+  it("shows Sharing is paused while off the record, clears the captions, and says a message was not sent", async () => {
+    await setup();
+    await push({ t: "caption", text: "Stale words", at: 1 });
+    await push({ t: "paused", text: "on", at: 2 });
+    expect(connection()).toHaveTextContent("Sharing is paused");
+    expect(screen.queryByText("Stale words")).not.toBeInTheDocument();
+    postStatus = 409;
+    type("Are you there?");
+    await send();
+    expect(screen.getByRole("alert")).toHaveTextContent("Sharing is paused, so your message wasn't sent.");
+    await push({ t: "paused", text: "off", at: 3 });
+    expect(connection()).toBeEmptyDOMElement();
+  });
+});

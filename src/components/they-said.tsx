@@ -2,13 +2,15 @@
 
 import { Plus } from "@phosphor-icons/react";
 import { useState } from "react";
+import { Selectable, useSelectable } from "@/harness/input/selectable";
 
 /** Opens the box for typing what the other person said. `compact` is a square + button, so the type box keeps its width on phones. */
 export function TheySaidButton({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
+    <Selectable
+      group="composer"
+      order={0}
+      onSelect={onOpen}
       // Focus stays in "Type a reply" until the click lands: on phones, leaving it brings the reactions back
       // and moves this button between mouse down and up.
       onMouseDown={(e) => e.preventDefault()}
@@ -18,7 +20,7 @@ export function TheySaidButton({ onOpen, compact = false }: { onOpen: () => void
     >
       <Plus aria-hidden="true" size={compact ? 22 : 18} weight="bold" />
       <span className={compact ? "sr-only" : undefined}>They said</span>
-    </button>
+    </Selectable>
   );
 }
 
@@ -28,6 +30,7 @@ export function TheySaidButton({ onOpen, compact = false }: { onOpen: () => void
  */
 export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) => void; onClose: () => void }) {
   const [value, setValue] = useState("");
+  const { register, size } = useSelectable<HTMLInputElement>({ group: "composer", order: 0 });
   return (
     <form
       className="flex flex-col gap-2 border-l-4 border-partner pl-3"
@@ -50,6 +53,8 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
       </label>
       <div className="flex flex-wrap gap-3">
         <input
+          ref={register}
+          style={size}
           id="partner-input"
           name="partner"
           type="text"
@@ -60,12 +65,12 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
           onChange={(e) => setValue(e.target.value)}
           className="min-h-14 min-w-0 flex-1 basis-0 rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted"
         />
-        <button type="submit" className="min-h-14 rounded-control border-2 border-partner bg-partner px-5 text-body font-bold text-ground">
+        <Selectable group="composer" order={1} type="submit" className="min-h-14 rounded-control border-2 border-partner bg-partner px-5 text-body font-bold text-ground">
           Add
-        </button>
-        <button type="button" onClick={onClose} className="min-h-14 rounded-control border-2 border-edge bg-raised px-5 text-body font-bold">
+        </Selectable>
+        <Selectable group="composer" order={2} onSelect={onClose} className="min-h-14 rounded-control border-2 border-edge bg-raised px-5 text-body font-bold">
           Cancel
-        </button>
+        </Selectable>
       </div>
     </form>
   );

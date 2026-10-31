@@ -1371,6 +1371,56 @@ describe("ConversationScreen capacity", () => {
     expect(maxWords()).toBe(8);
   });
 
+  it("with a switch scanning by itself, Stop is one step away while a reply is speaking", async () => {
+    render(<ConversationScreen />);
+    await userEvent.type(await screen.findByLabelText("What's your name?"), "Priya{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("radio", { name: "A switch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await screen.findByRole("heading", { name: "Replies" });
+    // The energy question is the first thing a switch reaches, since it waits for an answer.
+    const status = () => within(screen.getByRole("group", { name: "Switch controls" })).getByRole("status");
+    await waitFor(() => expect(status()).toHaveTextContent("Questions"));
+    await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    await partnerSays("What size?");
+    answer("Large.", "Medium.", "Small.");
+    await waitFor(() => expect(status()).toHaveTextContent("Replies"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Large." }));
+    expect(screen.getByRole("button", { name: "Stop saying: Large." })).toBeInTheDocument();
+    // Speech has started: the highlight is on Stop, and a bar button of its own is there too.
+    await waitFor(() => expect(status()).toHaveTextContent("Stop"));
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    // Speaking a line clears the voice first; only what comes after is the switch's doing.
+    vi.mocked(h.voice.stop).mockClear();
+    // One press of the switch (any key in auto mode) stops it.
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "x", code: "KeyX" });
+    });
+    expect(h.voice.stop).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
+  it("with a switch, the bar's own Stop button stops speech", async () => {
+    render(<ConversationScreen />);
+    await userEvent.type(await screen.findByLabelText("What's your name?"), "Priya{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("radio", { name: "A switch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await screen.findByRole("heading", { name: "Replies" });
+    await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    await partnerSays("What size?");
+    answer("Large.", "Medium.", "Small.");
+    await userEvent.click(screen.getByRole("button", { name: "Large." }));
+    const stopButton = await screen.findByRole("button", { name: "Stop" });
+    vi.mocked(h.voice.stop).mockClear();
+    await userEvent.click(stopButton);
+    expect(h.voice.stop).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
   it("Good changes nothing", async () => {
     await setUpPriya();
     await userEvent.click(await screen.findByRole("button", { name: "Good" }));

@@ -155,7 +155,8 @@ async function setUpTom(page) {
   await page.getByLabel("What's your name?").fill("Tom");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("radio", { name: "Male", exact: true }).check();
+  // The abilities step, which asks nothing of someone who skips past it.
+  await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   // The page is busy for a moment as the profile is made: do not wait on what the click leads to.
   await page.getByRole("button", { name: "Finish" }).click({ noWaitAfter: true });
