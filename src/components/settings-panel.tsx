@@ -2,6 +2,7 @@
 
 import type { AbilityProfile } from "@/harness/ability/types";
 import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import { InputSettings } from "@/harness/input/input-settings";
 import { AbilityFields } from "./ability-setup";
 import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
@@ -228,6 +229,7 @@ export function SettingsPanel({
           </div>
           <p className="text-label text-muted">OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
           <AbilityFields value={ability} onChange={onAbility} idPrefix="settings-ability" />
+          <InputSettings input={ability.input} />
         </section>
       )}
       <div className="flex flex-col gap-1">
