@@ -1,6 +1,7 @@
 "use client";
 
 import type { Energy } from "@/harness/ability/types";
+import { useScanRegion } from "@/harness/input/selectable";
 import { quietButton } from "./ui";
 
 const CHOICES: { energy: Energy; label: string }[] = [
@@ -17,8 +18,10 @@ interface Props {
 
 /** One tap, once a day: how much energy there is today. */
 export function EnergyCheckIn({ onPick, onSkip }: Props) {
+  // A question like any other: a switch reaches it in the Questions group.
+  const region = useScanRegion<HTMLDivElement>("cards");
   return (
-    <div role="group" aria-labelledby="energy-heading" className="flex flex-col gap-3 rounded-2xl border-2 border-edge bg-raised p-4 shadow-lift">
+    <div ref={region} role="group" aria-labelledby="energy-heading" className="flex flex-col gap-3 rounded-2xl border-2 border-edge bg-raised p-4 shadow-lift">
       <p id="energy-heading" className="text-reply font-bold">
         How is your energy today?
       </p>

@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
+import { Selectable } from "@/harness/input/selectable";
 import type { ProposedAction } from "@/harness/agent/types";
 import { primaryButton, secondaryButton } from "../ui";
 
@@ -16,7 +17,7 @@ const WHAT_HAPPENS: Record<ProposedAction["tier"], string> = {
  * A question the person answers before anything happens. It shows everything that would go out
  * (the whole preview, not only the short summary), and "Do it" or "Don't".
  */
-export function ApprovalCard({ action, token, onApprove, onDeny }: { action: ProposedAction; token: string; onApprove: (a: ProposedAction, token: string) => void; onDeny: (id: string) => void }) {
+export function ApprovalCard({ action, token, position = 0, onApprove, onDeny }: { action: ProposedAction; token: string; /** Which card this is when several wait, so a switch goes through them in order. */ position?: number; onApprove: (a: ProposedAction, token: string) => void; onDeny: (id: string) => void }) {
   const id = useId();
   const { adaptation } = useCapacity();
   const size = { minHeight: adaptation.targetPx };
@@ -38,12 +39,12 @@ export function ApprovalCard({ action, token, onApprove, onDeny }: { action: Pro
       </div>
       <p className="text-label text-muted">{WHAT_HAPPENS[action.tier]}</p>
       <div className="flex flex-wrap gap-3">
-        <button type="button" data-scan-group="cards" aria-describedby={`${id}-summary`} style={size} className={primaryButton} onClick={() => onApprove(action, token)}>
+        <Selectable group="cards" order={position * 2} data-scan-group="cards" aria-describedby={`${id}-summary`} style={size} className={primaryButton} onSelect={() => onApprove(action, token)}>
           Do it
-        </button>
-        <button type="button" data-scan-group="cards" aria-describedby={`${id}-summary`} style={size} className={secondaryButton} onClick={() => onDeny(action.id)}>
+        </Selectable>
+        <Selectable group="cards" order={position * 2 + 1} data-scan-group="cards" aria-describedby={`${id}-summary`} style={size} className={secondaryButton} onSelect={() => onDeny(action.id)}>
           Don&apos;t
-        </button>
+        </Selectable>
       </div>
     </section>
   );

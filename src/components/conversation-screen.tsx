@@ -5,6 +5,7 @@ import { Sparkle } from "@phosphor-icons/react";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
 import { useAgentSession } from "@/harness/client/agent-client";
+import { ScanProvider } from "@/harness/input/use-scanning";
 import { saveAbility } from "@/harness/ability/store";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { useAbilityState } from "@/harness/ability/use-ability-state";
@@ -813,6 +814,7 @@ function Screen() {
 
   return (
     <CapacityProvider value={capacityValue}>
+    <ScanProvider>
     <div className={inConversation ? "flex h-dvh flex-col" : undefined}>
       <TopBar
         stop={<StopButton active={somethingToStop} onStop={stopEverything} />}
@@ -1095,6 +1097,7 @@ function Screen() {
         }}
       />
     </div>
+    </ScanProvider>
     </CapacityProvider>
   );
 }

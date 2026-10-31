@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
+import { ScanRegion } from "@/harness/input/selectable";
 import type { AgentSessionApi } from "@/harness/client/agent-client";
 import type { ProposedAction } from "@/harness/agent/types";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
@@ -133,6 +134,7 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
   const statusText = offline ? OFFLINE_TEXT : status === "running" ? "OnBeat is working on it." : status === "waiting_approval" ? "Waiting for your OK." : "";
 
   return (
+    <ScanRegion group="composer">
     <section aria-labelledby="ask-heading" className={`${screenCard} flex max-w-3xl flex-col gap-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="ask-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance">
@@ -180,7 +182,7 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
               )}
               {item.kind === "note" && <p className="text-body font-bold break-words">{item.text}</p>}
               {item.kind === "approval" && cards.some((c) => c.action.id === item.action.id) && (
-                <ApprovalCard action={item.action} token={item.token} onApprove={onApprove} onDeny={onDeny} />
+                <ApprovalCard action={item.action} token={item.token} position={cards.findIndex((c) => c.action.id === item.action.id)} onApprove={onApprove} onDeny={onDeny} />
               )}
               {item.kind === "receipt" && (
                 <ReceiptCard summary={item.summary} at={item.at} handoff={item.handoff} onOpen={(h) => void openHandoff(h).then((r) => announce(handoffSaid(r)))} />
@@ -232,5 +234,6 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
         </div>
       </form>
     </section>
+    </ScanRegion>
   );
 }

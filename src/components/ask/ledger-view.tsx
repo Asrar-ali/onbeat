@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ScanRegion } from "@/harness/input/selectable";
 import { exportLedger, keepMyWords, readLedger, setKeepMyWords, type LedgerEntry } from "@/harness/ledger/ledger";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { hint, primaryButton, screenCard, secondaryButton } from "../ui";
@@ -75,6 +76,7 @@ export function LedgerView({ profileId, kv, onDone, announce }: { profileId: str
 
   const list = entries ?? [];
   return (
+    <ScanRegion group="composer">
     <section aria-labelledby="record-heading" className={`${screenCard} flex max-w-3xl flex-col gap-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="record-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance">
@@ -122,5 +124,6 @@ export function LedgerView({ profileId, kv, onDone, announce }: { profileId: str
         </button>
       </div>
     </section>
+    </ScanRegion>
   );
 }

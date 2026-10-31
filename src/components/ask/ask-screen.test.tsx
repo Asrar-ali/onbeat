@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
@@ -6,6 +6,10 @@ import { adaptation, capacityMode } from "@/harness/ability/capacity";
 import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 import { encodeEvent } from "@/harness/agent/events";
 import type { AgentEvent, AgentTurnRequest, ProposedAction } from "@/harness/agent/types";
+import { ScanProvider } from "@/harness/input/use-scanning";
+import { forgetSettings, setScanMode } from "@/lib/settings";
+import { TopBar } from "../top-bar";
+import { StopButton } from "./stop-button";
 import { useAgentSession } from "@/harness/client/agent-client";
 import { hashText, keepMyWords, readLedger, setKeepMyWords } from "@/harness/ledger/ledger";
 import { MemoryStore } from "@/lib/memory/store";
@@ -64,6 +68,8 @@ beforeEach(() => {
   onClose.mockClear();
   ledgerKv = memoryKeyValue();
   Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+  localStorage.clear();
+  forgetSettings();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -298,5 +304,60 @@ describe("AskScreen", () => {
     await ask("Hello");
     expect(await screen.findByText("OnBeat couldn't finish that. Nothing was sent.")).toBeVisible();
     act(() => {});
+  });
+});
+
+describe("AskScreen with a switch", () => {
+  /** The top bar's Stop and the screen, the way the app puts them together. */
+  function Bar() {
+    const session = useAgentSession("p1", { fetchImpl: fetchImpl as unknown as typeof fetch, memory: () => MemoryStore.create(), ability: async () => ({ summary: "", mode: "minimal", lowEnergy: true }), kv: memoryKeyValue(), online: () => true });
+    const running = session.status === "running" || session.status === "waiting_approval";
+    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: { ...adaptation("minimal", DEFAULT_ABILITY), scanning: true, confirmAmbiguous: false } };
+    return (
+      <CapacityProvider value={value}>
+        <ScanProvider>
+          <TopBar stop={<StopButton active={running} onStop={session.stop} />} />
+          <AskScreen profileId="p1" session={session} onClose={onClose} announce={announce} ledgerKv={ledgerKv} />
+        </ScanProvider>
+      </CapacityProvider>
+    );
+  }
+  beforeEach(() => setScanMode("step"));
+  const key = (k: string, code = k === " " ? "Space" : k) => fireEvent.keyDown(document.body, { key: k, code });
+  const marked = (kind: string) => [...document.querySelectorAll(`[data-scan="${kind}"]`)].map((el) => el.getAttribute("aria-label") ?? el.textContent?.replace(/s+/g, " ").trim());
+
+  it("scans Stop and the waiting question first, Stop before the answers", async () => {
+    replies = [async () => ndjson(asks())];
+    render(<Bar />);
+    // Nothing is running yet: the top bar and the screen are scanned in their usual order.
+    expect(screen.getByRole("group", { name: "Switch controls" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    await userEvent.click(screen.getByLabelText("What do you need?"));
+    await userEvent.type(screen.getByLabelText("What do you need?"), "Text Sam");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await screen.findByRole("button", { name: "Do it" });
+    // The highlight starts on the urgent group: Stop and the card, before everything else.
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Switch controls" })).getByRole("status")).toHaveTextContent("Stop"));
+    key("Enter");
+    expect(marked("item")).toEqual(["Stop"]);
+    key(" ");
+    expect(marked("item")).toEqual(["Do it"]);
+    key(" ");
+    expect(marked("item")).toEqual(["Don't"]);
+  });
+
+  it("Stop, chosen by the switch, drops the waiting question", async () => {
+    replies = [async () => ndjson(asks())];
+    render(<Bar />);
+    await userEvent.type(screen.getByLabelText("What do you need?"), "Text Sam");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Do it" });
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Switch controls" })).getByRole("status")).toHaveTextContent("Stop"));
+    key("Enter");
+    key("Enter");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Do it" })).toBeNull());
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
