@@ -33,8 +33,9 @@ export type ConversationAction =
   /**
    * `heard`: the line came from the microphone, with when this piece of speech started (if known) and ended.
    * `join`: the setting to keep the partner's pauses in one line is on.
+   * `via`: the line was typed on the other person's phone (partner view): its label, and it is marked untrusted.
    */
-  | { type: "partnerSaid"; id: string; text: string; at: number; heard?: { startedAt?: number; endedAt: number }; join?: boolean }
+  | { type: "partnerSaid"; id: string; text: string; at: number; heard?: { startedAt?: number; endedAt: number }; join?: boolean; via?: string }
   | { type: "partnerPartial"; text: string; startedAt?: number; join?: boolean }
   /** Cloud captions heard a finished piece differently: the piece shown as `from` should read `to`. */
   | { type: "partnerRevised"; from: string; to: string }
@@ -115,7 +116,14 @@ export function conversationReducer(state: ConversationState, action: Conversati
         const grown = { ...joined, text: `${joined.text} ${text}`, endedAt: heard.endedAt };
         return { ...state, partnerPartial: "", partialJoins: false, turns: [...state.turns.slice(0, -1), grown] };
       }
-      const turn = { id: action.id, speaker: "partner" as const, text, at: action.at, ...(heard ? { endedAt: heard.endedAt } : {}) };
+      const turn: Turn = {
+        id: action.id,
+        speaker: "partner",
+        text,
+        at: action.at,
+        ...(heard ? { endedAt: heard.endedAt } : {}),
+        ...(action.via ? { via: action.via, untrusted: true as const } : {}),
+      };
       return { ...state, partnerPartial: "", partialJoins: false, turns: addTurn(state.turns, turn) };
     }
     case "partnerRevised": {

@@ -21,6 +21,15 @@ describe("conversation restore", () => {
     expect(loadSession(5000)).toEqual({ ...snap, savedAt: 5000 });
   });
 
+  it("keeps where a line typed on the other person's phone came from, so it stays untrusted after a reload", () => {
+    const withTyped: SessionSnapshot = { ...snap, lines: [...snap.lines, { who: "partner", text: "Breathe in", at: 3000, via: "Typed on their phone", untrusted: true }] };
+    saveSession(withTyped, 5000);
+    expect(loadSession(5000)?.lines.at(-1)).toEqual({ who: "partner", text: "Breathe in", at: 3000, via: "Typed on their phone", untrusted: true });
+    // Nothing else is passed along from storage.
+    sessionStorage.setItem("onbeat.session", JSON.stringify({ ...snap, savedAt: 0, lines: [{ who: "partner", text: "x", at: 1, via: 7, untrusted: "yes", extra: 1 }] }));
+    expect(loadSession(0)?.lines).toEqual([{ who: "partner", text: "x", at: 1 }]);
+  });
+
   it("keeps a snapshot for exactly 15 minutes and drops it 1 ms later", () => {
     saveSession(snap, 1000);
     expect(loadSession(1000 + RESTORE_TTL_MS)).not.toBeNull();

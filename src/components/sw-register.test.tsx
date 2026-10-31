@@ -30,6 +30,18 @@ describe("setUpOfflineShell", () => {
     render(<SwRegister />);
   });
 
+  it("does not set itself up on the partner page: the other person is a visitor, and the page's link holds a key", async () => {
+    const { workers } = fakeWorkers();
+    window.history.pushState({}, "", "/p/ABC234?k=secret");
+    try {
+      await setUpOfflineShell();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+    expect(workers.register).not.toHaveBeenCalled();
+    expect(workers.getRegistrations).not.toHaveBeenCalled();
+  });
+
   it("registers /sw.js for the whole site and tells it what the page loaded", async () => {
     const { workers, active } = fakeWorkers();
     vi.spyOn(performance, "getEntriesByType").mockReturnValue([

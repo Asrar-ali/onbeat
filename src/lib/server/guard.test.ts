@@ -163,3 +163,48 @@ describe("isSameOrigin (kept for the routes)", () => {
     expect(isSameOrigin(new Request("http://localhost/api/suggest", { headers: { host: "localhost", origin: "https://evil.example" } }))).toBe(false);
   });
 });
+
+describe("guard: the partner view", () => {
+  let n = 0;
+  /** A room code nobody else in this file has used, so each test counts its own minute. */
+  const room = () => `T${(++n).toString(36).toUpperCase().padStart(4, "A")}K`;
+
+  it("lets the other person's phone in with no session cookie, from this site only", async () => {
+    const code = room();
+    expect((await guard(req({ path: `/api/partner/${code}?k=secret`, cookie: null }))).ok).toBe(true);
+    expect((await guard(req({ path: `/api/partner/${code}?k=secret`, method: "GET", cookie: null, origin: null, site: "same-origin" }))).ok).toBe(true);
+    expect((await denied(guard(req({ path: `/api/partner/${code}`, cookie: null, origin: "https://evil.example" })))).status).toBe(403);
+    expect((await denied(guard(req({ path: `/api/partner/${code}`, cookie: null, origin: null })))).status).toBe(403);
+  });
+
+  /** A request from one address, with no cookie. */
+  const from = (ip: string, code = room()) =>
+    new Request(`https://onbeat.test/api/partner/${code}`, { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test", "x-forwarded-for": ip } });
+
+  it("counts 120 requests a minute for each address, across rooms, and then says 429", async () => {
+    for (let i = 0; i < 120; i++) expect((await guard(from("203.0.113.7"))).ok, `request ${i + 1}`).toBe(true);
+    expect(await denied(guard(from("203.0.113.7")))).toEqual({ status: 429, body: { error: "rate_limited" }, cache: "no-store" });
+    // Another address has its own count.
+    expect((await guard(from("203.0.113.8"))).ok).toBe(true);
+  });
+
+  it("does not count a room's own limit: that is the route's, spent only by requests with the right key", async () => {
+    const code = room();
+    for (let i = 0; i < 100; i++) expect((await guard(from("203.0.113.9", code))).ok).toBe(true);
+  });
+
+  it("keeps the person's endpoint behind the session cookie", async () => {
+    expect((await denied(guard(req({ path: "/api/partner", cookie: null })))).status).toBe(401);
+    expect((await guard(req({ path: "/api/partner" }))).ok).toBe(true);
+    // A path that is not a room code is no room: it needs a cookie and then is not found.
+    expect((await denied(guard(req({ path: "/api/partner/abc", cookie: null })))).status).toBe(401);
+    expect((await denied(guard(req({ path: "/api/partner/abc" })))).status).toBe(404);
+  });
+
+  it("503 for both when PARTNER_DISABLED is set, and only for them", async () => {
+    vi.stubEnv("PARTNER_DISABLED", "1");
+    expect((await denied(guard(req({ path: `/api/partner/${room()}`, cookie: null })))).body).toEqual({ error: "paused" });
+    expect((await denied(guard(req({ path: "/api/partner" })))).status).toBe(503);
+    expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
+  });
+});
