@@ -24,12 +24,12 @@ function fakeClient(fixed: SuggestUpdate | Error, next?: () => SuggestUpdate | E
 
 const done: SuggestUpdate = { replies: [{ text: "Large, please.", noteIds: [], source: "model" }], reactions: [], done: true };
 
-async function setup(client: SuggestClient) {
+async function setup(client: SuggestClient, pack?: string) {
   const memory = await MemoryStore.create();
   await memory.replaceAll([], [{ id: "p", text: "My usual, please.", context: { timeOfDay: "morning" }, timesUsed: 3, lastUsed: 1 }]);
   return renderHook(() => {
     const [state, dispatch] = useReducer(conversationReducer, initialConversation);
-    const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
+    const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300, pack });
     return { state, dispatch, replyService };
   });
 }
@@ -38,6 +38,31 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("useSuggestions", () => {
+  it("asks in the situation the person picked", async () => {
+    const client = fakeClient(done);
+    const { result } = await setup(client, "pharmacy");
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size?", at: 1 }));
+    expect(client.calls[0]).toMatchObject({ situation: "pharmacy" });
+  });
+
+  it("asks again when the situation changes and there is something to answer", async () => {
+    const client = fakeClient(done);
+    const memory = await MemoryStore.create();
+    const { result, rerender } = renderHook(
+      ({ pack }: { pack?: string }) => {
+        const [state, dispatch] = useReducer(conversationReducer, initialConversation);
+        useSuggestions({ client, memory, state, dispatch, isHolding: () => false, pack });
+        return { dispatch, state };
+      },
+      { initialProps: {} as { pack?: string } },
+    );
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What size?", at: 1 }));
+    const before = client.calls.length;
+    rerender({ pack: "cafe" });
+    await act(async () => {});
+    expect(client.calls.length).toBe(before + 1);
+    expect(client.calls.at(-1)).toMatchObject({ situation: "cafe", partnerSaid: "What size?" });
+  });
   it("asks for replies and reactions right after the partner speaks", async () => {
     const client = fakeClient(done);
     const { result } = await setup(client);

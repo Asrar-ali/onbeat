@@ -213,3 +213,45 @@ describe("POST /api/suggest", () => {
     expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("groq"))).toHaveLength(1);
   });
 });
+
+describe("POST /api/suggest in a situation pack", () => {
+  /** The router notes each decision as one JSON line on stdout when ROUTER_LOG=1. */
+  async function routed(data: unknown): Promise<{ status: number; tasks: string[] }> {
+    vi.stubEnv("ROUTER_LOG", "1");
+    const written: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse('{"reply":"Large, please.","notes":[]}' + "\n")));
+    try {
+      const res = await POST(req(data));
+      await res.text();
+      return { status: res.status, tasks: written.flatMap((w) => [...w.matchAll(/"route":"([a-z.]+)"/g)].map((m) => m[1])) };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("routes a pharmacy request as reply.careful", async () => {
+    expect(await routed({ ...body, pack: "pharmacy" })).toEqual({ status: 200, tasks: ["reply.careful"] });
+  });
+
+  it("routes the other careful packs the same way, and the café and no pack as reply.fast", async () => {
+    for (const pack of ["doctor", "physio", "front-desk"]) expect((await routed({ ...body, pack })).tasks, pack).toEqual(["reply.careful"]);
+    expect((await routed({ ...body, pack: "cafe" })).tasks).toEqual(["reply.fast"]);
+    expect((await routed(body)).tasks).toEqual(["reply.fast"]);
+  });
+
+  it("treats a pack it does not know as no pack", async () => {
+    expect(await routed({ ...body, pack: "unknown-pack" })).toEqual({ status: 200, tasks: ["reply.fast"] });
+  });
+
+  it("puts the careful style in the prompt it sends", async () => {
+    const fetchMock = vi.fn(async () => sseResponse('{"reply":"Large, please.","notes":[]}' + "\n"));
+    vi.stubGlobal("fetch", fetchMock);
+    await (await POST(req({ ...body, pack: "pharmacy" }))).text();
+    const sent = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(JSON.stringify(sent.messages)).toContain("Setting: Pharmacy. Be careful here");
+  });
+});

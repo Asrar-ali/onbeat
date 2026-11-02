@@ -6,8 +6,10 @@ description: Someone is in danger or needs urgent help - make calling for help f
 
 Goal: help reach emergency services or a trusted person fast. Keep every line very short.
 
-1. If the person may be in danger now, say first: "Call 911 now." (or the local emergency number).
-   Offer handoff_share with kind "call" and the emergency number. The person presses call.
+1. If the person may be in danger now, say first: "Press the Emergency button now." It is always on
+   the screen. It speaks their emergency message and dials the local emergency number, which
+   differs by country, so never write a number yourself. Use handoff_call only for a number
+   the notes or the person gave you.
 2. Prepare what to say with script_prepare. Very short lines:
    - "I need help."
    - "I can't speak well. I use a device."

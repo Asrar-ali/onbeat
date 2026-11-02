@@ -17,6 +17,8 @@ export interface RequestInput {
   context: ConversationContext;
   /** The conversation apart from the line being answered, oldest first. Only the last HISTORY_TURNS are sent. */
   history?: readonly HistoryTurn[];
+  /** The id of the situation pack the person picked (doctor, pharmacy, ...), if any. */
+  situation?: string;
 }
 
 /** How many earlier turns the reply prompt sees (C3), and how much of each. */
@@ -65,6 +67,7 @@ export async function buildSuggestRequest(args: {
     reactions: pack.reactions,
     maxWords: Math.min(args.maxWords ?? Infinity, simple ? pack.simpleMaxWords : pack.maxWords),
     history,
+    ...(args.input.situation ? { pack: args.input.situation } : {}),
   };
   const sources: ValidationSources = {
     notes: new Map(notes.map((n) => [n.id, n.text])),

@@ -152,3 +152,17 @@ describe("createObjectSplitter", () => {
     expect(run(["  \n\n"])).toEqual({ objects: [], stray: [], parsed: [] });
   });
 });
+
+describe("SuggestRequestSchema pack", () => {
+  const base = { mode: "replies", typed: "", partnerSaid: "Hi", contextLine: "It is Tuesday.", notes: [], examples: [], reactions: [], maxWords: 15 };
+
+  it("takes a situation pack id, or none", () => {
+    expect(SuggestRequestSchema.safeParse(base).success).toBe(true);
+    expect(SuggestRequestSchema.parse({ ...base, pack: "pharmacy" }).pack).toBe("pharmacy");
+    expect(SuggestRequestSchema.parse({ ...base, pack: "front-desk" }).pack).toBe("front-desk");
+  });
+
+  it("refuses anything that is not shaped like an id", () => {
+    for (const pack of ["Pharmacy", "phar macy", "x".repeat(31), "", "a;b", 5]) expect(SuggestRequestSchema.safeParse({ ...base, pack }).success, String(pack)).toBe(false);
+  });
+});

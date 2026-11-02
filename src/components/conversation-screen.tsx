@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
+import { useEmergencyCard } from "@/harness/emergency/use-emergency";
+import { packById } from "@/harness/packs/packs";
 import { ScanProvider } from "@/harness/input/use-scanning";
 import { saveAbility } from "@/harness/ability/store";
 import { usePartnerRoom } from "@/harness/partner/use-partner-room";
@@ -14,7 +16,7 @@ import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/respo
 import { clearSession } from "@/lib/conversation/restore";
 import { useSessionRestore } from "@/lib/conversation/use-session-restore";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
-import { useMedia, WIDE } from "@/lib/use-media";
+import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
 import { currentLine, OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
 import { getBrowserHearing } from "@/lib/hearing/browser";
@@ -62,11 +64,13 @@ import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
-import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
+import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
 import { DemoChip } from "./demo-chip";
+import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
+import { PackPhrases } from "./pack-picker";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { ListenControl } from "./listen-control";
@@ -131,7 +135,11 @@ function Screen() {
   const [voiceWaiting, setVoiceWaiting] = useState(false);
   const [state, dispatch] = useReducer(conversationReducer, initialConversation);
   const wide = useMedia(WIDE);
+  /** Room at each side of the conversation column: the emergency button and the situation sit there. */
+  const gutter = useMedia(GUTTER);
   const [theySaidOpen, setTheySaidOpen] = useState(false);
+  /** The situation pack picked (doctor, pharmacy, ...): replies are asked for in that setting. */
+  const [packId, setPackId] = useState<string | undefined>(undefined);
   /** Set when "+ They said" closes, so focus goes back to the reply box once it is shown again. */
   const refocusComposer = useRef(false);
   useEffect(() => {
@@ -283,6 +291,7 @@ function Screen() {
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
   const capacityValue = useMemo(() => ({ profile: capacity.profile, mode: capacity.mode, adaptation: capacity.adaptation }), [capacity.profile, capacity.mode, capacity.adaptation]);
+  const emergency = useEmergencyCard(activeProfileId, registry?.keyValue);
   const replies = useMemo(() => state.replies.slice(0, capacity.adaptation.options), [state.replies, capacity.adaptation.options]);
   useEffect(() => {
     replyLimit.set(capacity.adaptation.maxReplyWords);
@@ -334,7 +343,7 @@ function Screen() {
   const replyListRef = useRef<HTMLElement>(null);
   const releaseHeld = useCallback(() => dispatch({ type: "releaseHeld" }), []);
   const isHolding = useStableTargets(replyListRef, releaseHeld);
-  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding });
+  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding, pack: packId });
   useEffect(() => {
     if (replyService === "offline") announce(OFFLINE_NOTICE);
   }, [replyService, announce]);
@@ -807,6 +816,11 @@ function Screen() {
       setOffTheRecord(on);
       announce(on ? OFF_THE_RECORD_ON : "Back on the record.");
     },
+    packId,
+    onPack: (id: string | undefined) => {
+      setPackId(id);
+      announce(id ? `Situation: ${packById(id)?.label ?? id}.` : "No situation.");
+    },
   };
   const listen = (
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
@@ -821,13 +835,14 @@ function Screen() {
         start={
           inConversation && wide ? (
             <>
-              <ContextChips {...contextProps} />
+              <ContextChips {...contextProps} onPack={gutter ? undefined : contextProps.onPack} />
               {listen}
             </>
           ) : undefined
         }
         end={
           <>
+            {inConversation && !gutter && <EmergencyButton card={emergency.card} onBeforeSpeak={stop} />}
             {inConversation && !wide && listen}
             {inConversation && <PartnerShare room={partnerRoom} offTheRecord={settings.offTheRecord} />}
             {demo && inConversation && wide && <DemoChip onSetup={() => leaveConversation("setup")} />}
@@ -867,6 +882,13 @@ function Screen() {
           ) : undefined
         }
       />
+      {inConversation && gutter && (
+        // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
+        <div className="fixed top-24 left-4 z-30 flex flex-col gap-3">
+          <EmergencyButton card={emergency.card} onBeforeSpeak={stop} />
+          <SituationChip packId={packId} onPack={contextProps.onPack} />
+        </div>
+      )}
       <main
         id="main"
         className={
@@ -1017,7 +1039,12 @@ function Screen() {
               onStop={stop}
               onPrefetch={(text) => voice?.prepareReply(text)}
               aside={<ReactionBar reactions={reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
-              below={<PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />}
+              below={
+                <>
+                  <PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />
+                  <PackPhrases packId={packId} onSpeak={(text) => speak(text, { quick: true })} />
+                </>
+              }
             />
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
             {theySaidOpen && (
@@ -1062,6 +1089,8 @@ function Screen() {
         autoHold={settings.autoHold}
         captionSize={settings.captionSize}
         ability={activeProfileId && capacity.ready ? capacity.profile : undefined}
+        emergency={activeProfileId && emergency.ready ? emergency.card : undefined}
+        onEmergency={(card) => void emergency.save?.(card).catch(() => dispatch({ type: "notice", text: SAVE_FAILED }))}
         onAbility={(next) => void capacity.changeProfile(next)}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceEngine={engineOf(currentChoice)}

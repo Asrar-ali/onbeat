@@ -1869,3 +1869,82 @@ describe("ConversationScreen restore after a reload", () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 });
+
+describe("situation packs", () => {
+  it("asks for replies in the situation the person picked, and in none after they clear it", async () => {
+    await startWithMaya();
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "pharmacy");
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Situation: Pharmacy."));
+    await partnerSays("Which pharmacy do you use?");
+    expect(h.requests.at(-1)!.input.situation).toBe("pharmacy");
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "");
+    await waitFor(() => expect(h.requests.at(-1)!.input.situation).toBeUndefined());
+  });
+
+  it("offers the pack's phrases, one tap to say each", async () => {
+    await startWithMaya();
+    expect(screen.queryByRole("group", { name: /^Phrases for/ })).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "doctor");
+    const speak = vi.spyOn(h.voice, "speak");
+    const group = within(screen.getByRole("group", { name: "Phrases for Doctor" }));
+    await userEvent.click(group.getByRole("button", { name: "Can you write that down?" }));
+    expect(speak).toHaveBeenCalledWith("Can you write that down?");
+    speak.mockRestore();
+  });
+});
+
+describe("the emergency button", () => {
+  class Utterance {
+    lang = "";
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(public text: string) {}
+  }
+  let speak: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    speak = vi.fn();
+    vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
+    vi.stubGlobal("speechSynthesis", { speak, cancel: vi.fn() });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("is on the conversation screen and says its words in the device voice with the network off", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const fetchSpy = vi.fn(async () => Promise.reject(new TypeError("offline")));
+    vi.stubGlobal("fetch", fetchSpy);
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect((speak.mock.calls[0][0] as Utterance).text).toMatch(/I need help/);
+    // The app's own voice is stopped first, and nothing goes out on the network.
+    expect(h.voice.stop).toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Call 911" })).toHaveAttribute("href", "tel:911");
+    online.mockRestore();
+  });
+
+  it("says the profile's own message and offers its contacts, as edited in Settings", async () => {
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const message = await screen.findByRole("textbox", { name: "Emergency message" });
+    await userEvent.clear(message);
+    await userEvent.type(message, "I had a stroke. Call my brother.");
+    await userEvent.click(screen.getByRole("button", { name: "Add a contact" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Contact 1 name" }), "Omar");
+    await userEvent.type(screen.getByRole("textbox", { name: "Contact 1 phone" }), "555 0100");
+    await userEvent.click(screen.getByRole("button", { name: "Save emergency card" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
+    expect((speak.mock.calls.at(-1)![0] as Utterance).text).toBe("I had a stroke. Call my brother.");
+    expect(screen.getByRole("link", { name: "Call Omar" })).toHaveAttribute("href", "tel:5550100");
+  });
+
+  it("stays on the screen while typing", async () => {
+    await startWithMaya();
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Large");
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
+  });
+});

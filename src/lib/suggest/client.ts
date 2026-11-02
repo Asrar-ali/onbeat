@@ -95,6 +95,7 @@ export class SuggestClient {
       clamped.context.placeId ?? "",
       clamped.context.partnerId ?? "",
       maxWords ?? null,
+      input.situation ?? null,
       line,
       clampHistory(input.history).map((t) => [t.speaker, normalize(t.text.trim())]),
     ]);

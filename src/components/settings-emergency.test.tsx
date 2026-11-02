@@ -1,0 +1,48 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { SettingsPanel } from "./settings-panel";
+
+const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): ComponentProps<typeof SettingsPanel> => ({
+  theme: "system",
+  digitKeys: true,
+  cloudCaptions: false,
+  learning: true,
+  joinLines: true,
+  floorTone: "polite",
+  autoHold: false,
+  captionSize: "m",
+  metricsLog: false,
+  stats: null,
+  gaps: [],
+  onTheme: () => {},
+  onDigitKeys: () => {},
+  onCloudCaptions: () => {},
+  onLearning: () => {},
+  onJoinLines: () => {},
+  onFloorTone: () => {},
+  onAutoHold: () => {},
+  onCaptionSize: () => {},
+  onMetricsLog: () => {},
+  onClearStats: () => {},
+  ...over,
+});
+
+describe("SettingsPanel emergency card", () => {
+  it("edits and saves the profile's emergency card", async () => {
+    const onEmergency = vi.fn();
+    render(<SettingsPanel {...panelProps({ emergency: { message: "Please call Sam.", contacts: [] }, onEmergency })} />);
+    expect(screen.getByRole("heading", { name: "Emergency card" })).toBeVisible();
+    const message = screen.getByRole("textbox", { name: "Emergency message" });
+    await userEvent.clear(message);
+    await userEvent.type(message, "Call my sister.");
+    await userEvent.click(screen.getByRole("button", { name: "Save emergency card" }));
+    expect(onEmergency).toHaveBeenCalledWith({ message: "Call my sister.", contacts: [] });
+  });
+
+  it("is not shown without a profile to keep it for (a demo)", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    expect(screen.queryByRole("heading", { name: "Emergency card" })).toBeNull();
+  });
+});

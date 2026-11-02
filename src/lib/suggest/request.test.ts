@@ -111,3 +111,15 @@ describe("buildSuggestRequest maxWords", () => {
     expect((await buildSuggestRequest(base)).body.maxWords).toBe(en.maxWords);
   });
 });
+
+describe("buildSuggestRequest with a situation", () => {
+  it("sends the pack id in the body, and nothing when there is none", async () => {
+    const memory = await MemoryStore.create();
+    const input = { mode: "replies" as const, typed: "", partnerSaid: "Hi", context: { now: new Date(2026, 8, 29, 8) } };
+    const withPack = await buildSuggestRequest({ memory, pack: en, input: { ...input, situation: "pharmacy" }, simple: false });
+    expect(withPack.body.pack).toBe("pharmacy");
+    expect(SuggestRequestSchema.safeParse(withPack.body).success).toBe(true);
+    const without = await buildSuggestRequest({ memory, pack: en, input, simple: false });
+    expect(without.body).not.toHaveProperty("pack");
+  });
+});

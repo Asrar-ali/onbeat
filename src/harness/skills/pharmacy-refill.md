@@ -20,6 +20,8 @@ Goal: the person gets their medication refilled without having to say everything
    - "I use this device to talk. Please give me time."
 5. If they would rather send a message, draft it with message_draft, then offer handoff_share.
    The person sends it from their own phone. You never send anything.
-6. Offer to save a line they will use again with phrase_save.
+6. To phone the pharmacy: handoff_call with the number from the notes and the same lines as the
+   script. The person presses call; you never dial.
+7. Offer to save a line they will use again with phrase_save.
 
 Never add a medication, dose or allergy the person or their notes did not give you.

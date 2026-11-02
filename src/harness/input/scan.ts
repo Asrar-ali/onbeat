@@ -3,8 +3,11 @@
  * picks. It knows nothing about the page. It works on ids, so it can be tested without a DOM.
  */
 
-/** The groups a control can belong to, in the order they are scanned. */
-export const SCAN_GROUPS = ["replies", "floor", "composer", "top", "cards"] as const;
+/**
+ * The groups a control can belong to, in the order they are scanned. "emergency" is right after the
+ * replies: one step from the start of every pass, but never in the way of the replies themselves.
+ */
+export const SCAN_GROUPS = ["replies", "emergency", "floor", "composer", "top", "cards"] as const;
 export type ScanGroup = (typeof SCAN_GROUPS)[number];
 
 /** Groups that take over scanning while they exist: the "Did you mean?" question and an open panel. */
@@ -14,6 +17,7 @@ export type AnyGroup = ScanGroup | ModalGroup | "stop";
 
 export const GROUP_NAMES: Record<AnyGroup, string> = {
   replies: "Replies",
+  emergency: "Emergency",
   floor: "Quick lines",
   composer: "Type a reply",
   top: "Menu",

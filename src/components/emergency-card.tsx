@@ -1,0 +1,101 @@
+"use client";
+
+import { PhoneCall, Siren } from "@phosphor-icons/react";
+import { useState } from "react";
+import { emergencyNumber } from "@/harness/emergency/numbers";
+import { canSpeak, speakEmergency, stopEmergency } from "@/harness/emergency/speak";
+import { telHref, type EmergencyCard } from "@/harness/emergency/store";
+import { Selectable } from "@/harness/input/selectable";
+import { Sheet } from "./sheet";
+import { primaryButton, secondaryButton } from "./ui";
+
+const callLink =
+  "flex min-h-16 items-center gap-3 rounded-control border-2 border-ink bg-raised px-5 text-reply font-bold shadow-lift";
+
+/** The device's language and region, e.g. "en-CA". */
+function deviceLocale(): string {
+  return typeof navigator === "undefined" ? "" : (navigator.language ?? "");
+}
+
+/**
+ * The emergency button, always on the screen. One press says the stored message out loud in the device's
+ * voice and opens a big card with the same words and a link to call the local emergency number and each
+ * contact. It uses nothing from the network, so it works offline. The links only open the phone's dialler;
+ * the person presses call.
+ *
+ * Switch scanning: the button is its own scan group, "Emergency", right after the replies (see scan.ts),
+ * so a switch user is never more than one step from it. It is not a "stop" control, which would make the
+ * Stop button in the Select bar press it.
+ */
+export function EmergencyButton({ card, locale, onBeforeSpeak }: { card: EmergencyCard; locale?: string; onBeforeSpeak?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const lang = locale ?? deviceLocale();
+  const number = emergencyNumber(lang);
+  const deviceCanSpeak = canSpeak();
+
+  const say = () => {
+    onBeforeSpeak?.();
+    speakEmergency(card.message, lang);
+  };
+  const stop = () => {
+    stopEmergency();
+  };
+
+  return (
+    <>
+      <Selectable
+        group="emergency"
+        order={0}
+        onSelect={() => {
+          setOpen(true);
+          say();
+        }}
+        title="Emergency"
+        className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-ink bg-cue text-on-cue shadow-lift active:translate-y-px"
+      >
+        {/* The top bar has to stay one row, so the button is the siren alone; its name is there for everyone who reads it. */}
+        <Siren aria-hidden="true" size={24} weight="fill" />
+        <span className="sr-only">Emergency</span>
+      </Selectable>
+      <Sheet
+        open={open}
+        onClose={() => {
+          stop();
+          setOpen(false);
+        }}
+        title="Emergency"
+        closeLabel="Close emergency card"
+      >
+        <p className="text-caption font-bold break-words">{card.message}</p>
+        {!deviceCanSpeak && <p className="text-body font-bold">This device can&apos;t speak. Show this screen.</p>}
+        <div className="flex flex-wrap gap-3">
+          {deviceCanSpeak && (
+            <>
+              <button type="button" onClick={say} className={`${primaryButton} min-h-14`}>
+                Say it again
+              </button>
+              <button type="button" onClick={stop} className={`${secondaryButton} min-h-14`}>
+                Stop
+              </button>
+            </>
+          )}
+        </div>
+        <nav aria-label="Call for help" className="flex flex-col gap-3">
+          <a href={telHref(number)} aria-label={`Call ${number}`} className={`${callLink} bg-cue text-on-cue`}>
+            <PhoneCall aria-hidden="true" size={28} weight="fill" />
+            Call {number}
+          </a>
+          {card.contacts.map((c) => (
+            <a key={`${c.name}:${c.phone}`} href={telHref(c.phone)} aria-label={`Call ${c.name}`} className={callLink}>
+              <PhoneCall aria-hidden="true" size={28} />
+              <span className="flex min-w-0 flex-col">
+                <span>{c.name}</span>
+                <span className="text-body font-normal break-words">{c.phone}</span>
+              </span>
+            </a>
+          ))}
+        </nav>
+      </Sheet>
+    </>
+  );
+}

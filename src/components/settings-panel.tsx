@@ -2,8 +2,10 @@
 
 import type { AbilityProfile } from "@/harness/ability/types";
 import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import type { EmergencyCard } from "@/harness/emergency/store";
 import { InputSettings } from "@/harness/input/input-settings";
 import { AbilityFields } from "./ability-setup";
+import { EmergencyEditor } from "./emergency-editor";
 import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
 import type { EngineChoice } from "@/lib/voice/choices";
@@ -50,6 +52,9 @@ interface Props {
   captionSize: CaptionSize;
   /** The open profile's abilities. The Abilities section shows only when this and onAbility are given (not in a demo). */
   ability?: AbilityProfile;
+  /** The open profile's emergency card. The editor shows only when this and onEmergency are given (not in a demo). */
+  emergency?: EmergencyCard;
+  onEmergency?: (card: EmergencyCard) => void;
   metricsLog: boolean;
   /** The last 7 days of the timing log; null until it has been read. */
   stats: MetricsSummary | null;
@@ -83,6 +88,8 @@ export function SettingsPanel({
   autoHold,
   captionSize,
   ability,
+  emergency,
+  onEmergency,
   metricsLog,
   stats,
   gaps,
@@ -232,6 +239,7 @@ export function SettingsPanel({
           <InputSettings input={ability.input} />
         </section>
       )}
+      {emergency && onEmergency && <EmergencyEditor card={emergency} onSave={onEmergency} />}
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
