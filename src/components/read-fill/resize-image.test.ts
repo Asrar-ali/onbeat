@@ -5,7 +5,10 @@ import { uploadDocument } from "./upload";
 const photo = (bytes: number, name = "IMG_0001.HEIC.png", type = "image/png") => new File([new Uint8Array(bytes)], name, { type });
 
 function ops(width: number, height: number, outBytes: number | null) {
-  const encode = vi.fn(async (_i: unknown, _w: number, _h: number, _t: string, _q: number) => (outBytes === null ? null : new Blob([new Uint8Array(outBytes)])));
+  const encode = vi.fn(async (...args: unknown[]) => {
+    void args;
+    return outBytes === null ? null : new Blob([new Uint8Array(outBytes)]);
+  });
   const close = vi.fn();
   const impl: ImageOps = { decode: async () => ({ width, height, source: {}, close }), encode };
   return { impl, encode, close };
