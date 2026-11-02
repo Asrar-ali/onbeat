@@ -19,6 +19,10 @@ const items = (voice: EngineChoice): [feature: string, sentence: string][] => [
   ],
   ["Notes from a document", "Only when you import one: its text is sent to the AI service, which suggests short notes."],
   [
+    "Letters and forms",
+    "Only when you choose one to read: its words (or the photo) and the few notes that fit are sent to the AI service, which explains it and suggests answers. Nothing is sent to whoever wrote it, and the printed copy is yours to hand over.",
+  ],
+  [
     "Timing stats",
     "Off until you turn it on. Only times and counts are kept, never what anyone said. They stay on this device. You can delete them in Settings.",
   ],

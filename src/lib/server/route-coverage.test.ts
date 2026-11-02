@@ -15,7 +15,7 @@ const routes = readdirSync(apiDir).filter((name) => existsSync(`${apiDir}${name}
  */
 describe("every API route is behind the guard", () => {
   it("finds the routes", () => {
-    expect(routes.sort()).toEqual(["agent", "assist", "keywords", "learn", "notes-from-document", "partner", "speak", "suggest", "transcribe", "warm"]);
+    expect(routes.sort()).toEqual(["agent", "assist", "document", "keywords", "learn", "notes-from-document", "partner", "speak", "suggest", "transcribe", "warm"]);
   });
 
   for (const name of routes) {

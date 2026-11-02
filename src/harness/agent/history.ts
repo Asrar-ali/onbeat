@@ -134,3 +134,15 @@ export function toModelMessages(history: History): ModelMessage[] {
   flush();
   return out;
 }
+
+/** The fields of the latest successful form.extract in the history, as it gave them. */
+export function formFieldsIn(history: History): { id: string; label: string }[] | undefined {
+  let found: { id: string; label: string }[] | undefined;
+  for (const item of history.items) {
+    if (item.kind !== "call" || item.call.tool !== "form.extract" || !item.call.outcome?.ok) continue;
+    const fields = (item.call.outcome.result as { fields?: unknown } | undefined)?.fields;
+    if (!Array.isArray(fields)) continue;
+    found = fields.flatMap((f) => (f && typeof f.id === "string" && typeof f.label === "string" ? [{ id: f.id, label: f.label }] : []));
+  }
+  return found;
+}

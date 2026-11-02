@@ -261,6 +261,18 @@ function sameValue(topic: Identity, a: string, b: string): boolean {
 }
 
 /**
+ * True when `value` (a date of birth, a phone number or a street) is one `note` gives as the
+ * person's own, written the way the guard's allow-list reads it ("My birthday is March 2nd, 1960").
+ * A value with no date, number or street in it is never backed, and neither is one the note gives
+ * for someone else. Used to fill a form's identity fields.
+ */
+export function identityValueBacked(topic: "birth" | "phone" | "address", note: string, value: string): boolean {
+  const own = ownValues(note, topic).flatMap((v) => valuesIn(topic, v));
+  const given = valuesIn(topic, value);
+  return own.length > 0 && given.length > 0 && given.every((g) => own.some((o) => sameValue(topic, g, o)));
+}
+
+/**
  * A number, date or street in the reply must be one the note gives as the person's own.
  */
 function valuesBound(note: string, reply: string): boolean {

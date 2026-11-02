@@ -28,6 +28,8 @@ export interface ToolContext {
   /** Longest line the person should be given to say, in words. */
   maxReplyWords: number;
   signal?: AbortSignal;
+  /** The fields form.extract gave earlier in this request, so form.fill uses their labels rather than the model's. */
+  readonly formFields?: { id: string; label: string }[];
   /** The agent.check pass for health packs: does a draft add health facts nothing backs? */
   checkHealth?: (draft: string) => Promise<ClaimVerdict>;
 }
