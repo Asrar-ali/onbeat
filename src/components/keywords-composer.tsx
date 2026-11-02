@@ -1,8 +1,10 @@
 "use client";
 
-import { Check, SpeakerHigh, Sparkle } from "@phosphor-icons/react";
+import { Check, ListChecks, SpeakerHigh, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
+import type { AbilityProfile } from "@/harness/ability/types";
+import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
 import { KEYWORD_MAX_CHARS, KEYWORDS_MAX, type KeywordsRequest } from "@/harness/keywords/protocol";
 import { chipWords } from "@/harness/keywords/vocabulary";
@@ -11,12 +13,17 @@ import type { Note } from "@/lib/types";
 import { useAnnounce } from "./announcer";
 
 interface Props {
+  /** The Words toggle is on (see useWordsOpen). */
+  open: boolean;
+  /** Shows the Words toggle above the picker, for a screen with no room for it beside the type box. */
+  onToggle?: () => void;
   /** Whose ledger the spoken lines go to; none (a demo) means nothing is written. */
   profileId: string | null;
   notes: readonly Note[];
   /** What the other person said last. */
   lastPartnerLine?: string;
-  onSpeak: (text: string) => void;
+  /** Says the line. Returns false when nothing is being said (no voice yet), so nothing is recorded. */
+  onSpeak: (text: string) => boolean | void;
   /** Where the ledger is kept; the profile database unless a test gives another. */
   kv?: KeyValue;
   pack?: string;
@@ -31,17 +38,43 @@ const NO_SENTENCES = "I could not make a safe sentence from these words. You can
 const FAILED = "Could not make sentences now. You can say your words as they are.";
 
 /**
- * The "Words" toggle and, when it is on, the picker: choose or type one to four of your own words,
+ * Whether the Words picker is open. Until the person decides, it follows their profile (open for
+ * someone who reads key words), which may load after the screen does.
+ */
+export function useWordsOpen(reading: AbilityProfile["reading"]): { open: boolean; toggle: () => void } {
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const open = choice ?? reading === "keywords";
+  return { open, toggle: () => setChoice(!open) };
+}
+
+/** The "Words" toggle, for the row beside the type box. `compact` is a square, so the type box keeps its width on phones. */
+export function WordsToggle({ open, onToggle, compact = false }: { open: boolean; onToggle: () => void; compact?: boolean }) {
+  return (
+    <Selectable
+      group="composer"
+      order={0}
+      onSelect={onToggle}
+      aria-pressed={open}
+      // Focus stays where it is until the click lands, as for "They said".
+      onMouseDown={(e) => e.preventDefault()}
+      className={`flex min-h-14 shrink-0 items-center gap-2 rounded-control border-2 text-label font-bold transition-[border-color] duration-150 ${
+        open ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-muted hover:border-ink"
+      } ${compact ? "w-14 justify-center" : "px-4"}`}
+    >
+      <ListChecks aria-hidden="true" size={compact ? 22 : 18} weight="bold" />
+      <span className={compact ? "sr-only" : undefined}>Words</span>
+    </Selectable>
+  );
+}
+
+/**
+ * The Words picker, when it is on: choose or type one to four of your own words,
  * ask for sentences, tap one to say it. The words as they are can always be said. Chips come first,
  * then the sentences, then Speak, in the page and in the order a scanning switch steps through them.
  */
-export function KeywordsComposer({ profileId, notes, lastPartnerLine, onSpeak, kv, pack = "en" }: Props) {
-  const { profile, mode, adaptation } = useCapacity();
+export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartnerLine, onSpeak, kv, pack = "en" }: Props) {
+  const { mode, adaptation } = useCapacity();
   const announce = useAnnounce();
-  const [choice, setChoice] = useState<boolean | null>(null);
-  // Until the person decides, the Words toggle follows their profile, which may load after the screen does.
-  const open = choice ?? profile.reading === "keywords";
-
   const [picked, setPicked] = useState<string[]>([]);
   const [typed, setTyped] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
@@ -84,8 +117,8 @@ export function KeywordsComposer({ profileId, notes, lastPartnerLine, onSpeak, k
   };
 
   const say = (text: string, aiDrafted: boolean) => {
-    onSpeak(text);
-    if (!profileId) return;
+    // Only a line that is actually being said goes in the ledger.
+    if (onSpeak(text) === false || !profileId) return;
     void hashText(text)
       .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", how: "keywords", aiDrafted, textHash, text }, kv))
       .catch(() => {});
@@ -138,108 +171,102 @@ export function KeywordsComposer({ profileId, notes, lastPartnerLine, onSpeak, k
   const lineClass = "flex w-full items-center gap-3 rounded-2xl border-2 border-edge bg-raised px-4 py-3 text-left text-reply font-semibold text-ink shadow-lift hover:border-ink/50 max-sm:text-body";
 
   return (
-    <div className="flex flex-col gap-3">
-      <button
-        type="button"
-        aria-pressed={open}
-        onClick={() => {
-          reset();
-          setChoice(!open);
-        }}
-        style={sized}
-        className={`${chipClass(open)} self-start`}
-      >
-        Words
-      </button>
-      {open && (
-        <div role="group" aria-label="Your words" className="flex flex-col gap-3 border-l-4 border-ink pl-3">
-          <div className="flex flex-wrap gap-2">
-            {chips.map((word) => {
-              const on = picked.some((w) => same(w, word));
-              return (
-                <button key={word} type="button" aria-pressed={on} disabled={full && !on} onClick={() => toggle(word)} style={sized} className={chipClass(on)}>
-                  {on && <Check aria-hidden="true" size={18} weight="bold" />}
-                  {word}
-                </button>
-              );
-            })}
+    // After the type box and Speak (composer 1 and 2); the controls keep the page order among themselves.
+    <ScanRegion group="composer" order={3}>
+      <div className="flex flex-col gap-3">
+        {onToggle && (
+          <div className="self-start">
+            <WordsToggle open={open} onToggle={onToggle} />
           </div>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              addTyped();
-            }}
-          >
-            <input
-              type="text"
-              aria-label="Type a word"
-              aria-describedby={full ? hintId : undefined}
-              autoComplete="off"
-              enterKeyHint="done"
-              maxLength={KEYWORD_MAX_CHARS}
-              placeholder="Type a word…"
-              disabled={full}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+        )}
+        {open && (
+          <div role="group" aria-label="Your words" className="flex flex-col gap-3 border-l-4 border-ink pl-3">
+            <div className="flex flex-wrap gap-2">
+              {chips.map((word) => {
+                const on = picked.some((w) => same(w, word));
+                return (
+                  <button key={word} type="button" aria-pressed={on} disabled={full && !on} onClick={() => toggle(word)} style={sized} className={chipClass(on)}>
+                    {on && <Check aria-hidden="true" size={18} weight="bold" />}
+                    {word}
+                  </button>
+                );
+              })}
+            </div>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                addTyped();
+              }}
+            >
+              <input
+                type="text"
+                aria-label="Type a word"
+                aria-describedby={full ? hintId : undefined}
+                autoComplete="off"
+                enterKeyHint="done"
+                maxLength={KEYWORD_MAX_CHARS}
+                placeholder="Type a word…"
+                disabled={full}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                style={sized}
+                className="min-w-0 flex-1 rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted disabled:opacity-50"
+              />
+              <button type="submit" disabled={full || !draft.trim()} aria-label="Add word" style={sized} className={`${chipClass(false)} shrink-0`}>
+                Add
+              </button>
+            </form>
+            {full && (
+              <p id={hintId} className="text-label text-muted">
+                That is four words. Remove one to add another.
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={picked.length === 0 || status === "loading"}
+              onClick={() => void makeSentences()}
               style={sized}
-              className="min-w-0 flex-1 rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted disabled:opacity-50"
-            />
-            <button type="submit" disabled={full || !draft.trim()} aria-label="Add word" style={sized} className={`${chipClass(false)} shrink-0`}>
-              Add
+              className={`${chipClass(false)} self-start`}
+            >
+              <Sparkle aria-hidden="true" size={20} weight="bold" />
+              {status === "loading" ? "Making…" : "Make sentences"}
             </button>
-          </form>
-          {full && (
-            <p id={hintId} className="text-label text-muted">
-              That is four words. Remove one to add another.
-            </p>
-          )}
-          <button
-            type="button"
-            disabled={picked.length === 0 || status === "loading"}
-            aria-label="Make sentences"
-            onClick={() => void makeSentences()}
-            style={sized}
-            className={`${chipClass(false)} self-start`}
-          >
-            <Sparkle aria-hidden="true" size={20} weight="bold" />
-            {status === "loading" ? "Making…" : "Make sentences"}
-          </button>
-          {status === "done" && sentences.length === 0 && <p className="text-body text-ink">{NO_SENTENCES}</p>}
-          {status === "failed" && <p className="text-body text-ink">{FAILED}</p>}
-          {(sentences.length > 0 || status === "done" || status === "failed") && (
-            <ol aria-label="Sentences" className="flex flex-col gap-3">
-              {sentences.length > 0 ? (
-                sentences.map((s) => (
-                  <li key={s}>
-                    <button type="button" onClick={() => say(s, true)} style={sized} className={lineClass}>
-                      {s}
+            {status === "done" && sentences.length === 0 && <p className="text-body text-ink">{NO_SENTENCES}</p>}
+            {status === "failed" && <p className="text-body text-ink">{FAILED}</p>}
+            {(sentences.length > 0 || status === "done" || status === "failed") && (
+              <ol aria-label="Sentences" className="flex flex-col gap-3">
+                {sentences.length > 0 ? (
+                  sentences.map((s) => (
+                    <li key={s}>
+                      <button type="button" onClick={() => say(s, true)} style={sized} className={lineClass}>
+                        {s}
+                      </button>
+                    </li>
+                  ))
+                ) : (
+                  // Nothing safe to offer: the words themselves, as one line the person can say.
+                  <li>
+                    <button type="button" onClick={() => say(asIs, false)} style={sized} className={lineClass}>
+                      {asIs}
                     </button>
                   </li>
-                ))
-              ) : (
-                // Nothing safe to offer: the words themselves, as one line the person can say.
-                <li>
-                  <button type="button" onClick={() => say(asIs, false)} style={sized} className={lineClass}>
-                    {asIs}
-                  </button>
-                </li>
-              )}
-            </ol>
-          )}
-          <button
-            type="button"
-            disabled={picked.length === 0}
-            aria-label="Speak my words"
-            onClick={() => say(asIs, false)}
-            style={sized}
-            className="flex items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
-            Speak my words
-          </button>
-        </div>
-      )}
-    </div>
+                )}
+              </ol>
+            )}
+            <button
+              type="button"
+              disabled={picked.length === 0}
+              onClick={() => say(asIs, false)}
+              style={sized}
+              className="flex items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
+              Speak my words
+            </button>
+          </div>
+        )}
+      </div>
+    </ScanRegion>
   );
 }

@@ -4,7 +4,7 @@ import { claimKind, claimSupported, extractClaims } from "@/lib/suggest/validate
 export type MeaningProblem = "negation" | "number" | "name" | "health" | "date";
 
 /** Words and endings that turn a meaning around. "no" and "know" differ because only whole words count. */
-const NEGATION = /(?<![\p{L}'])(?:not|no|never|none|nobody|nothing|nowhere|neither|nor|without|cannot|cant|wont|dont|doesnt|didnt|isnt|arent|wasnt|werent|havent|hasnt|hadnt|shouldnt|wouldnt|couldnt|mustnt|ain't)(?![\p{L}'])|n't(?![\p{L}])/u;
+const NEGATION = /(?<![\p{L}'])(?:not|no|never|none|nobody|nothing|nowhere|neither|nor|without|unable|hardly|barely|rarely|seldom|refus(?:e|es|ed|ing)|nope|nah|stopped|cannot|cant|wont|dont|doesnt|didnt|isnt|arent|wasnt|werent|havent|hasnt|hadnt|shouldnt|wouldnt|couldnt|mustnt|ain't)(?![\p{L}'])|n't(?![\p{L}])/u;
 
 function negates(text: string): boolean {
   return NEGATION.test(normalize(text));

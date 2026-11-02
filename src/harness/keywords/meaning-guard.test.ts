@@ -18,6 +18,16 @@ describe("meaningGuard", () => {
     expect(meaningGuard("I cant sleep at night.", kw, [])).toEqual({ ok: false, reason: "negation" });
   });
 
+  it("counts words that deny without saying no as negation", () => {
+    expect(meaningGuard("I am unable to sleep.", ["sleep"], [])).toEqual({ ok: false, reason: "negation" });
+    for (const sentence of ["I can hardly sleep.", "I barely sleep.", "I rarely sleep.", "I seldom sleep.", "I refuse to sleep.", "She refused my sleep.", "Nope, sleep.", "Nah, sleep.", "I stopped sleep.", "Tea without sleep."]) {
+      expect(meaningGuard(sentence, ["sleep"], []), sentence).toEqual({ ok: false, reason: "negation" });
+    }
+    // The person can still say it themselves.
+    expect(meaningGuard("I am unable to sleep.", ["unable", "sleep"], [])).toEqual({ ok: true });
+    expect(meaningGuard("I stopped the tea.", ["stopped", "tea"], [])).toEqual({ ok: true });
+  });
+
   it("allows a negation when a keyword is a negation", () => {
     expect(meaningGuard("I don't want tea.", ["no", "tea"], [])).toEqual({ ok: true });
     expect(meaningGuard("I do not want tea.", ["not", "tea"], [])).toEqual({ ok: true });

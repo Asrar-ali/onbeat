@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ScanContext, type ScanApi, type ScanEntry } from "@/harness/input/scan-context";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
 import { adaptation, capacityMode } from "@/harness/ability/capacity";
 import { DEFAULT_ABILITY } from "@/harness/ability/profile";
@@ -8,7 +9,8 @@ import type { AbilityProfile } from "@/harness/ability/types";
 import { hashText, readLedger } from "@/harness/ledger/ledger";
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import type { Note } from "@/lib/types";
-import { KeywordsComposer } from "./keywords-composer";
+import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
+import { useCapacity } from "@/harness/ability/capacity-context";
 
 const notes: Note[] = [
   { id: "n1", kind: "person", text: "My sister Rita lives in Thunder Bay and visits on Sundays.", entities: ["Rita"], updatedAt: 200 },
@@ -24,15 +26,32 @@ afterEach(() => vi.unstubAllGlobals());
 
 const reply = (sentences: string[]) => new Response(JSON.stringify({ sentences }), { status: 200 });
 
-function setup(over: Partial<React.ComponentProps<typeof KeywordsComposer>> = {}, profile: AbilityProfile = DEFAULT_ABILITY) {
+/** The toggle and the picker as the conversation screen wires them. */
+function Harness(props: Omit<React.ComponentProps<typeof KeywordsComposer>, "open">) {
+  const words = useWordsOpen(useCapacity().profile.reading);
+  return (
+    <>
+      <WordsToggle open={words.open} onToggle={words.toggle} />
+      <KeywordsComposer open={words.open} {...props} />
+    </>
+  );
+}
+
+function setup(
+  over: Partial<React.ComponentProps<typeof Harness>> = {},
+  profile: AbilityProfile = DEFAULT_ABILITY,
+  wrap: (ui: React.ReactElement) => React.ReactElement = (ui) => ui,
+) {
   const kv = memoryKeyValue();
   const onSpeak = vi.fn();
   const mode = capacityMode({ profile });
   const value = { profile, mode, adaptation: adaptation(mode, profile) };
   render(
-    <CapacityProvider value={value}>
-      <KeywordsComposer profileId="p1" kv={kv} notes={notes} lastPartnerLine="Where does it hurt?" onSpeak={onSpeak} {...over} />
-    </CapacityProvider>,
+    wrap(
+      <CapacityProvider value={value}>
+        <Harness profileId="p1" kv={kv} notes={notes} lastPartnerLine="Where does it hurt?" onSpeak={onSpeak} {...over} />
+      </CapacityProvider>,
+    ),
   );
   return { kv, onSpeak, user: userEvent.setup() };
 }
@@ -57,6 +76,16 @@ describe("Words toggle", () => {
     setup({}, { ...DEFAULT_ABILITY, reading: "keywords" });
     expect(screen.getByRole("button", { name: "Words" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("group", { name: "Your words" })).toBeInTheDocument();
+  });
+
+  it("can carry its own toggle for a screen with no room beside the type box", async () => {
+    const onToggle = vi.fn();
+    const user = userEvent.setup();
+    render(<KeywordsComposer open={false} onToggle={onToggle} profileId={null} notes={notes} onSpeak={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Words" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Words" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("group", { name: "Your words" })).toBeNull();
   });
 
   it("stays where the person put it", async () => {
@@ -205,6 +234,55 @@ describe("making and speaking sentences", () => {
     await screen.findByRole("button", { name: "My arm hurts." });
     await user.click(chip("tea"));
     expect(screen.queryByRole("button", { name: "My arm hurts." })).toBeNull();
+  });
+
+  it("writes nothing to the ledger when nothing was said", async () => {
+    const { user, onSpeak, kv } = setup();
+    onSpeak.mockReturnValue(false);
+    await pick(user, "pain");
+    await user.click(screen.getByRole("button", { name: "Speak my words" }));
+    expect(onSpeak).toHaveBeenCalledWith("pain");
+    // Give a wrongly started write time to land.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await readLedger("p1", kv)).toEqual([]);
+    onSpeak.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "Speak my words" }));
+    await waitFor(async () => expect(await readLedger("p1", kv)).toHaveLength(1));
+  });
+
+  it("names the button by what it shows, also while it works", async () => {
+    let finish: (r: Response) => void = () => {};
+    fetchMock.mockReturnValue(new Promise<Response>((r) => (finish = r)));
+    const { user } = setup();
+    await pick(user, "pain");
+    await user.click(screen.getByRole("button", { name: "Make sentences" }));
+    const working = screen.getByRole("button", { name: "Making…" });
+    expect(working).toBeDisabled();
+    expect(working).not.toHaveAttribute("aria-label");
+    finish(reply(["My arm hurts."]));
+    expect(await screen.findByRole("button", { name: "Make sentences" })).toBeEnabled();
+  });
+
+  it("registers its controls for switch scanning and dwell, after the type box and Speak", async () => {
+    const registered: ScanEntry[] = [];
+    const api: ScanApi = {
+      register: (e) => {
+        registered.push(e);
+        return () => {};
+      },
+      has: () => false,
+      active: true,
+      targetPx: 44,
+    };
+    const { user } = setup({}, DEFAULT_ABILITY, (ui) => <ScanContext.Provider value={api}>{ui}</ScanContext.Provider>);
+    await openWords(user);
+    await waitFor(() => expect(registered.some((e) => e.el.textContent === "pain")).toBe(true));
+    expect(registered.every((e) => e.group === "composer")).toBe(true);
+    // The toggle sits with "They said" beside the type box; the picker follows the type box and Speak.
+    expect(registered.filter((e) => e.order === 0).map((e) => e.el.textContent)).toEqual(["Words"]);
+    expect(registered.filter((e) => e.order !== 0).every((e) => e.order === 3)).toBe(true);
+    const names = registered.map((e) => e.el.getAttribute("aria-label") ?? e.el.textContent);
+    expect(names).toEqual(expect.arrayContaining(["Words", "pain", "Type a word", "Add word", "Speak my words"]));
   });
 
   it("does not write to the ledger without a profile, and still speaks", async () => {
