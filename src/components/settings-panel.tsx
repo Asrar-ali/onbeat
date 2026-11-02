@@ -9,6 +9,8 @@ import type { MetricsSummary } from "@/lib/metrics/derive";
 import type { EngineChoice } from "@/lib/voice/choices";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { secondaryButton } from "./ui";
+import { ResearchSection } from "./research/research-section";
+import type { KeyValue } from "@/lib/profiles/kv";
 import { WhatLeavesDevice } from "./what-leaves-device";
 import { YourNumbers } from "./your-numbers";
 
@@ -50,6 +52,8 @@ interface Props {
   captionSize: CaptionSize;
   /** The open profile's abilities. The Abilities section shows only when this and onAbility are given (not in a demo). */
   ability?: AbilityProfile;
+  /** Where the open profile's record lives, for the Research study section. It shows only with this and `ability` (not in a demo). */
+  research?: { profileId: string | null; kv?: KeyValue };
   metricsLog: boolean;
   /** The last 7 days of the timing log; null until it has been read. */
   stats: MetricsSummary | null;
@@ -83,6 +87,7 @@ export function SettingsPanel({
   autoHold,
   captionSize,
   ability,
+  research,
   metricsLog,
   stats,
   gaps,
@@ -295,6 +300,7 @@ export function SettingsPanel({
         </p>
       </div>
       <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
+      {ability && research && <ResearchSection profileId={research.profileId} kv={research.kv} ability={ability} />}
       <WhatLeavesDevice voice={voiceEngine} />
       <div className="flex flex-col gap-2">
         <h2 className="text-label font-bold">Keyboard shortcuts</h2>
