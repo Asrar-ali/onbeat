@@ -1,9 +1,9 @@
 import type { ChatMessage } from "@/lib/suggest/prompt";
-import type { NoteKind } from "@/lib/types";
+import type { FactKind } from "@/lib/types";
 import { hasName, NOTE_MAX, type DraftNote } from "./notes";
 
 export const DOCUMENT_NOTES_MAX = 40;
-const KINDS: NoteKind[] = ["about-me", "person", "place", "routine", "preference"];
+const KINDS: FactKind[] = ["about-me", "person", "place", "routine", "preference"];
 
 export function buildDocumentMessages(text: string): ChatMessage[] {
   const prompt = [
@@ -48,8 +48,8 @@ export function parseDocumentNotes(output: string): DraftNote[] {
     }
     if (!item || typeof item !== "object") continue;
     const { kind, name, text } = item as Record<string, unknown>;
-    if (!KINDS.includes(kind as NoteKind) || typeof text !== "string" || !text.trim()) continue;
-    const note: DraftNote = { kind: kind as NoteKind, text: text.trim().slice(0, NOTE_MAX) };
+    if (!KINDS.includes(kind as FactKind) || typeof text !== "string" || !text.trim()) continue;
+    const note: DraftNote = { kind: kind as FactKind, text: text.trim().slice(0, NOTE_MAX) };
     if (hasName(note.kind) && typeof name === "string" && name.trim()) note.name = name.trim().slice(0, 60);
     notes.push(note);
   }

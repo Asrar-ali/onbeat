@@ -1,0 +1,145 @@
+import AxeBuilder from "@axe-core/playwright";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { expect, test, type Page } from "@playwright/test";
+import { prepare, settle } from "./helpers";
+
+/**
+ * Ask OnBeat end to end with the scripted model (AGENT_MOCK only works outside a production build,
+ * so this file starts its own development server on E2E_PORT + 200, like agent.spec.ts does on + 100).
+ * The mock answers "/share <text>" with a handoff.share that needs a yes, and anything else with "You said: <text>".
+ */
+const port = Number(process.env.E2E_PORT ?? 3100) + 200;
+const base = `http://localhost:${port}`;
+let server: ChildProcess | null = null;
+
+const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(240_000);
+test.use({ baseURL: base });
+
+test.beforeAll(async () => {
+  test.setTimeout(300_000);
+  server = spawn(`npx next dev -p ${port}`, {
+    shell: true,
+    stdio: "ignore",
+    env: { ...process.env, NODE_ENV: "development", AGENT_MOCK: "1", SESSION_SECRET: "end-to-end-tests-only-not-a-secret-0123456789" },
+  });
+  const until = Date.now() + 240_000;
+  for (;;) {
+    try {
+      const res = await fetch(`${base}/api/agent`, { method: "POST" });
+      if (res.status > 0) break;
+    } catch {}
+    if (Date.now() > until) throw new Error("The development server did not start");
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+});
+
+test.afterAll(() => {
+  if (!server?.pid) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"]);
+  else server.kill("SIGTERM");
+});
+
+// The development server adds its own tools button, which is not OnBeat's.
+const axe = (page: Page) => new AxeBuilder({ page }).withTags(WCAG).exclude("nextjs-portal").analyze();
+
+async function setUp(page: Page) {
+  await prepare(page);
+  // A share sheet that records what it was given.
+  await page.addInitScript(() => {
+    const shared: { title: string; text: string }[] = [];
+    (window as unknown as { __shared: typeof shared }).__shared = shared;
+    Object.defineProperty(navigator, "share", { value: async (d: { title: string; text: string }) => void shared.push(d), configurable: true });
+  });
+  await page.goto("/", { timeout: 180_000 });
+  await page.getByLabel("What's your name?").fill("Tom");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByLabel("About you", { exact: true }).fill("I type to talk. I can hear fine.");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Ask OnBeat" }).click();
+  await expect(page.getByRole("heading", { name: "Ask OnBeat" })).toBeFocused();
+}
+
+const say = async (page: Page, text: string) => {
+  await page.getByLabel("What do you need?").fill(text);
+  await page.keyboard.press("Enter");
+};
+
+test("asks first, shares only after Do it, gives a receipt and adds to your record", async ({ page }) => {
+  await setUp(page);
+  await settle(page);
+  expect((await axe(page)).violations).toEqual([]);
+
+  await say(page, "/share Can I walk further?");
+  const card = page.getByRole("region", { name: "Needs your OK" });
+  await expect(card).toBeVisible();
+  // Everything that would go out, not only the summary.
+  await expect(card).toContainText("Title: From OnBeat");
+  await expect(card).toContainText("Can I walk further?");
+  expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared.length)).toBe(0);
+  await settle(page);
+  expect((await axe(page)).violations).toEqual([]);
+
+  await card.getByRole("button", { name: "Do it" }).click();
+  await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Share again" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared)).toEqual([{ title: "From OnBeat", text: "Can I walk further?" }]);
+  await settle(page);
+  expect((await axe(page)).violations).toEqual([]);
+
+  // Your record: what was approved, and an export.
+  await page.getByRole("button", { name: /^Tom/ }).click();
+  await page.getByRole("button", { name: "Your record" }).click();
+  await expect(page.getByRole("heading", { name: "Your record" })).toBeFocused();
+  const item = page.getByRole("list", { name: "Your record" }).getByRole("listitem");
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText("You approved: handoff.share");
+  await expect(item).toContainText("OnBeat drafted it and you said yes");
+  await settle(page);
+  expect((await axe(page)).violations).toEqual([]);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export my record" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^onbeat-record-\d{4}-\d{2}-\d{2}\.json$/);
+});
+
+test("Don't shares nothing", async ({ page }) => {
+  await setUp(page);
+  await say(page, "/share Running late");
+  await page.getByRole("button", { name: "Don't" }).click();
+  await expect(page.getByRole("region", { name: "Needs your OK" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Done" })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared.length)).toBe(0);
+});
+
+test("Stop in the top bar drops a question that is waiting", async ({ page }) => {
+  await setUp(page);
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await say(page, "/share Running late");
+  await expect(page.getByRole("button", { name: "Do it" })).toBeVisible();
+  const stop = page.getByRole("banner").getByRole("button", { name: "Stop", exact: true });
+  await expect(stop).toBeVisible();
+  // It is there on every screen, not only this one.
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await page.getByRole("button", { name: "Ask OnBeat" }).click();
+  await expect(page.getByRole("button", { name: "Do it" })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared.length)).toBe(0);
+});
+
+test("says you're offline, and the rest of OnBeat still works", async ({ page, context }) => {
+  await setUp(page);
+  await context.setOffline(true);
+  await say(page, "Hello");
+  await expect(page.getByRole("main").getByText("You're offline. Talk and your phrases still work.")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await settle(page);
+  expect((await axe(page)).violations).toEqual([]);
+  await context.setOffline(false);
+});

@@ -270,6 +270,145 @@ describe("useAgentSession", () => {
     await waitFor(() => expect(first.result.current.events.at(-1)).toEqual({ t: "stop", reason: "done" }));
     first.unmount();
     const again = renderHook(() => useAgentSession("p1", d));
-    await waitFor(() => expect(again.result.current.events.length).toBe(2));
+    await waitFor(() => expect(again.result.current.events.length).toBe(3));
+    expect(again.result.current.events[0]).toEqual({ t: "user", text: "Hello" });
+  });
+
+  it("records what the person sent as events, and sends context first as untrusted data in the same turn", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("What should I say?", { context: [{ text: "Them: Pay me now.", source: "partner" }] }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(bodies[0].messages).toEqual([
+      { role: "user", content: "Them: Pay me now.", untrusted: true, source: "partner" },
+      { role: "user", content: "What should I say?" },
+    ]);
+    expect(result.current.events[0]).toEqual({ t: "user", text: "What should I say?", withContext: true });
+  });
+
+  it("writes nothing to the device, and loads nothing, while shouldPersist says no; what was said then is never kept", async () => {
+    replies = [
+      async () => ndjson([{ t: "text", delta: "One." }, { t: "stop", reason: "done" }]),
+      async () => ndjson([{ t: "text", delta: "Two." }, { t: "stop", reason: "done" }]),
+    ];
+    const d = await deps();
+    const kept = { v: 1, sessionId: "s", messages: [], events: [{ t: "user", text: "Earlier" }] };
+    await d.kv.set("agent-session:p1", kept);
+    const set = vi.spyOn(d.kv, "set");
+    let keeping = false;
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, shouldPersist: () => keeping }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(result.current.events).toEqual([]);
+    act(() => result.current.send("Off the record"));
+    await waitFor(() => expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "done" }));
+    // Back on the record: this conversation still stays off the device, even for what is said next.
+    keeping = true;
+    act(() => result.current.send("Now on the record"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(set).not.toHaveBeenCalled();
+    expect(await d.kv.get("agent-session:p1")).toEqual(kept);
+
+    // A fresh conversation is kept again.
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }])];
+    act(() => result.current.clear());
+    act(() => result.current.send("New"));
+    await waitFor(() => expect(set).toHaveBeenCalled());
+  });
+
+  it("keeps a conversation off the device when the reply arrives off the record, though it was sent on the record", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    replies = [
+      async () => {
+        await gate;
+        return ndjson([{ t: "text", delta: "Hi." }, { t: "stop", reason: "done" }]);
+      },
+    ];
+    const d = await deps();
+    const set = vi.spyOn(d.kv, "set");
+    let keeping = true;
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, shouldPersist: () => keeping }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Hello"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    keeping = false;
+    release();
+    await waitFor(() => expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "done" }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    // On the record again: what was sent and answered off the record is still not written.
+    keeping = true;
+    replies = [async () => ndjson([{ t: "text", delta: "Again." }, { t: "stop", reason: "done" }])];
+    act(() => result.current.send("Once more"));
+    await waitFor(() => expect(result.current.events.at(-2)).toEqual({ t: "text", delta: "Again." }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("tells the caller which tool the browser ran, and what came of it", async () => {
+    replies = [
+      async () => ndjson([{ t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Thank you." } }, { t: "stop", reason: "client_tool", steps: 1 }]),
+      async () => ndjson([{ t: "stop", reason: "done" }]),
+    ];
+    const d = await deps();
+    const onClientTool = vi.fn();
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, onClientTool }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Save it"));
+    await waitFor(() => expect(onClientTool).toHaveBeenCalledWith("phrase.save", { id: "c1", ok: true, result: { saved: true } }));
+  });
+
+  it("sends an untrusted line with its source", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Take your pills at noon.", { untrusted: true, source: "partner" }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("A page of text", { untrusted: true }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[0].messages).toEqual([{ role: "user", content: "Take your pills at noon.", untrusted: true, source: "partner" }]);
+    expect(bodies[1].messages.at(-1)).toEqual({ role: "user", content: "A page of text", untrusted: true, source: "document" });
+    expect(result.current.events[0]).toEqual({ t: "user", text: "Take your pills at noon.", untrusted: true });
+  });
+
+  it("hands the person's own messages to onEnd when the session ends, never a document's", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
+    const onEnd = vi.fn();
+    const d = { ...(await deps()), onEnd };
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("My shoulder aches at night."));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Dear patient, take 500 mg.", { untrusted: true }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("It started two weeks ago."));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(onEnd).not.toHaveBeenCalled();
+    act(() => result.current.clear());
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledWith([
+      { speaker: "user", text: "My shoulder aches at night." },
+      { speaker: "user", text: "It started two weeks ago." },
+    ]);
+  });
+
+  it("says nothing to onEnd in private mode", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }])];
+    const onEnd = vi.fn();
+    const d = { ...(await deps()), onEnd, privateMode: true };
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("My shoulder aches at night."));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.clear());
+    expect(onEnd).not.toHaveBeenCalled();
   });
 });

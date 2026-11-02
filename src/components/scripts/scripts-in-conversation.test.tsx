@@ -49,7 +49,6 @@ const h = vi.hoisted(() => {
   return { hearing, hear, voice, spoken, opened };
 });
 
-vi.mock("@/lib/assist/enabled", () => ({ ASSISTANT_ENABLED: false }));
 vi.mock("@/lib/voice/browser", () => ({
   getBrowserVoice: () => h.voice,
   setCurrentVoice: () => {},

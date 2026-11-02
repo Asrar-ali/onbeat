@@ -1,4 +1,8 @@
-export type NoteKind = "person" | "place" | "routine" | "preference" | "about-me";
+/** An "episode" is a short note of what the person said in one conversation they chose to keep. It is never pinned. */
+export type NoteKind = "person" | "place" | "routine" | "preference" | "about-me" | "episode";
+
+/** The kinds of note that are facts about the person's life. Episodes are not: they are never sent to be learned from or changed by the assistant. */
+export type FactKind = Exclude<NoteKind, "episode">;
 
 export interface Note {
   id: string;
@@ -10,6 +14,9 @@ export interface Note {
   /** Always sent with suggestion requests: the note that says who the user is and how they communicate. */
   pinned?: boolean;
 }
+
+export type FactNote = Note & { kind: FactKind };
+export const isFactNote = (n: Note): n is FactNote => n.kind !== "episode";
 
 export type TimeOfDay = "morning" | "afternoon" | "evening" | "night";
 

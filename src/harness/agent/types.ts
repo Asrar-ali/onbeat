@@ -54,6 +54,8 @@ export interface ToolDef<A, R> {
 export type StopReason = "done" | "needs_approval" | "client_tool" | "max_steps" | "budget" | "error" | "aborted";
 
 export type AgentEvent =
+  /** The person's own message, added by the browser (never by the server) so a kept conversation reads in order. */
+  | { t: "user"; text: string; untrusted?: boolean; withContext?: boolean }
   | { t: "text"; delta: string }
   | { t: "tool_call"; id: string; tool: string; args: unknown }
   | { t: "tool_result"; id: string; ok: boolean; result?: unknown; error?: string }
