@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Handoff, ProposedAction } from "@/harness/agent/types";
 import { useAgentSession, type AgentSessionApi, type AgentSessionDeps } from "@/harness/client/agent-client";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
+import type { EpisodeLine } from "@/harness/memory/episodes";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { handoffSaid, openHandoff } from "./handoff";
@@ -33,6 +34,8 @@ interface Props {
   onChanged?: () => void;
   /** The situation pack picked on the conversation screen, by id. */
   pack?: string;
+  /** The Ask conversation ended (New chat): what the person typed in it, never a document's text. Not called off the record. */
+  onEnd?: (lines: EpisodeLine[]) => void;
   onState: (state: AgentHostState | null) => void;
   /** Replaces the browser's own storage and network (tests). */
   deps?: Partial<AgentSessionDeps>;
@@ -44,10 +47,10 @@ interface Props {
  * receipt for something the person approved opens their app (or offers to) and joins their record,
  * even if they went Back while it ran. Loaded the first time Ask OnBeat is opened; renders nothing.
  */
-export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce, onChanged, pack, onState, deps, ledgerKv }: Props) {
-  const latest = useRef({ offTheRecord, autoOpen, announce, onChanged, pack });
+export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce, onChanged, pack, onEnd, onState, deps, ledgerKv }: Props) {
+  const latest = useRef({ offTheRecord, autoOpen, announce, onChanged, pack, onEnd });
   useEffect(() => {
-    latest.current = { offTheRecord, autoOpen, announce, onChanged, pack };
+    latest.current = { offTheRecord, autoOpen, announce, onChanged, pack, onEnd };
   });
 
   const session = useAgentSession(profileId, {
@@ -56,6 +59,9 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
     pack: () => latest.current.pack,
     onClientTool: (tool, result) => {
       if (result.ok && CHANGING_TOOLS.has(tool)) latest.current.onChanged?.();
+    },
+    onEnd: (lines) => {
+      if (!latest.current.offTheRecord) latest.current.onEnd?.(lines);
     },
     ...deps,
   });

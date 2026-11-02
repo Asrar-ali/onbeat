@@ -992,6 +992,8 @@ function Screen() {
             announce={announce}
             onChanged={onAgentChanged}
             pack={packId}
+            // An Ask conversation ended: suggest one note of what was typed in it, if Suggest notes is on.
+            onEnd={(lines) => void learning.session?.askEnded(lines).catch(() => {})}
             onState={setAgent}
           />
         )}

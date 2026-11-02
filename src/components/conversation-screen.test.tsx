@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeEvent } from "@/harness/agent/events";
 import type { AgentEvent } from "@/harness/agent/types";
 import * as forgetSession from "@/harness/client/forget-session";
+import { LearningSession } from "@/lib/learning/session";
 import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
@@ -944,6 +945,72 @@ describe("ConversationScreen Ask OnBeat", () => {
     expect(forget).not.toHaveBeenCalled();
     act(() => setOffTheRecord(true));
     await waitFor(() => expect(forget).toHaveBeenCalledWith(expect.any(String)));
+  });
+
+  describe("episode notes", () => {
+    const typedTwice = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+      const box = await screen.findByLabelText("What do you need?");
+      await userEvent.type(box, "My shoulder aches at night{Enter}");
+      await screen.findByText("Done one.");
+      await userEvent.type(box, "It started two weeks ago{Enter}");
+      await screen.findByText("Done two.");
+    };
+    const twoTurns = () => agentSays([{ t: "text", delta: "Done one." }, { t: "stop", reason: "done" }], [{ t: "text", delta: "Done two." }, { t: "stop", reason: "done" }]);
+
+    it("hands what you typed to learning when the conversation ends, with Suggest notes on", async () => {
+      saved(OPTED_INTO_NOTES);
+      twoTurns();
+      const askEnded = vi.spyOn(LearningSession.prototype, "askEnded");
+      await setUpPriya();
+      await typedTwice();
+      expect(askEnded).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+      await waitFor(() => expect(askEnded).toHaveBeenCalledTimes(1));
+      expect(askEnded).toHaveBeenCalledWith([
+        { speaker: "user", text: "My shoulder aches at night" },
+        { speaker: "user", text: "It started two weeks ago" },
+      ]);
+      expect(await screen.findByRole("button", { name: "Priya, 1 suggested note" })).toBeVisible();
+    });
+
+    it("hands nothing over off the record", async () => {
+      saved(OPTED_INTO_NOTES);
+      twoTurns();
+      const askEnded = vi.spyOn(LearningSession.prototype, "askEnded");
+      await setUpPriya();
+      act(() => setOffTheRecord(true));
+      await typedTwice();
+      await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(askEnded).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: /suggested note/ })).toBeNull();
+    });
+
+    it("never feeds an episode from Read a letter or form", async () => {
+      saved(OPTED_INTO_NOTES);
+      const events: AgentEvent[] = [
+        { t: "tool_call", id: "c1", tool: "document.read", args: {} },
+        { t: "tool_result", id: "c1", ok: true, result: { plain: "It is a letter.", keyPoints: [], deadlines: [] } },
+        { t: "stop", reason: "done" },
+      ];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: RequestInfo | URL) => {
+          if (String(url).endsWith("/api/document")) return Response.json({ text: "Name: ____" });
+          if (!String(url).endsWith("/api/agent")) return new Response("", { status: 200 });
+          return new Response(events.map(encodeEvent).join(""), { status: 200, headers: { "content-type": "application/x-ndjson" } });
+        }),
+      );
+      const askEnded = vi.spyOn(LearningSession.prototype, "askEnded");
+      await setUpPriya();
+      await userEvent.click(screen.getByRole("button", { name: "Read a letter or form" }));
+      await userEvent.upload(await screen.findByLabelText(/Choose a letter or form/), new File(["Name: ____"], "form.txt", { type: "text/plain" }));
+      await screen.findByText("It is a letter.");
+      await userEvent.click(screen.getByRole("button", { name: "Choose another document" }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(askEnded).not.toHaveBeenCalled();
+    });
   });
 
   it("opens Ask OnBeat from the top bar and goes back to the conversation", async () => {
