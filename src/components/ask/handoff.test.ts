@@ -65,3 +65,19 @@ describe("openHandoff", () => {
     expect(await openHandoff({ kind: "share", title: "T", text: "Hi" })).toBe("failed");
   });
 });
+
+describe("a calendar file", () => {
+  it("is saved as a download, and a data: link on the handoff is never navigated to", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:ics");
+    URL.revokeObjectURL = vi.fn();
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(`${this.download}|${this.getAttribute("href")}`);
+    });
+    const result = await openHandoff({ kind: "ics", title: "Physio", text: "BEGIN:VCALENDAR", href: "data:text/calendar;charset=utf-8,BEGIN%3AVCALENDAR" });
+    expect(result).toBe("saved");
+    expect(open).not.toHaveBeenCalled();
+    expect(clicked).toEqual(["physio.ics|blob:ics"]);
+  });
+});

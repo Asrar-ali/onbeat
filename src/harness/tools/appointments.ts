@@ -1,6 +1,8 @@
 import { z } from "zod";
-import type { Handoff, ToolDef } from "@/harness/agent/types";
+import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
+import { meaningGuard } from "@/harness/keywords/meaning-guard";
 import { extractClaims, claimSupported } from "@/lib/suggest/validate";
+import { dayInWords, parseLocal, whenInWords } from "@/lib/local-time";
 import { normalize, tokenize } from "@/lib/text";
 import { checkDraft, PHONE, short, ToolError } from "./core";
 import { registerTool } from "./registry";
@@ -35,14 +37,18 @@ export interface PrepSheet {
 const spaced = (s: string) => normalize(s).replace(/(\d)(\p{L})/gu, "$1 $2");
 
 /**
- * True when every word and number of the entry is in the notes and it names something (a word of
- * at least three letters), so "baclofen 10mg" matches a note saying "baclofen 10 mg", while
- * "baclofen 20 mg", "warfarin" and a bare "10" do not.
+ * True when the entry, word for word and in that order, is a run of words in one note, and it names
+ * something (a word of at least three letters). "baclofen 10mg" matches a note saying "baclofen 10 mg";
+ * "baclofen 20 mg", "10 mg baclofen" (not in that order), "warfarin" and a bare "10" do not.
  */
 function namedInNotes(entry: string, notes: { text: string }[]): boolean {
-  const have = new Set(tokenize(spaced(notes.map((n) => n.text).join("\n"))));
   const words = tokenize(spaced(entry));
-  return words.some((w) => /^\p{L}{3,}/u.test(w)) && words.every((w) => have.has(w));
+  if (!words.some((w) => /^\p{L}{3,}/u.test(w))) return false;
+  return notes.some((n) => {
+    const have = tokenize(spaced(n.text));
+    for (let i = 0; i + words.length <= have.length; i++) if (words.every((w, j) => have[i + j] === w)) return true;
+    return false;
+  });
 }
 
 const visitPrepare: ToolDef<z.infer<typeof VisitPrepareArgs>, PrepSheet> = {
@@ -74,21 +80,51 @@ const VisitSummarizeArgs = z.object({
   lines: z.array(Line).min(1).max(8),
 });
 
-export type SummaryCheck = { ok: true } | { ok: false; reason: "detail" | "negation"; detail: string };
-
-const NEGATION = /\b(?:not|no|never|none|nothing|nobody|without|cannot)\b|n't\b/;
+export type SummaryCheck = { ok: true } | { ok: false; reason: "detail" | "negation" | "direction" | "unsaid"; detail: string };
 
 /**
- * One line of a summary against what the person said. Every name, number, day, dose, medication and
- * health term in it must be in their lines, and it may not say no or not unless they did. The same
- * claim checks the replies use (extractClaims, claimSupported).
+ * Words that say which way something went or how often. They are not names or numbers, so the claim
+ * checks let them pass, yet "easier" for "harder" turns what was said around.
+ */
+const DIRECTION = new Set([
+  "easier", "harder", "better", "worse", "more", "less", "faster", "slower", "stronger", "weaker", "higher", "lower", "bigger", "smaller",
+  "improved", "worsened", "increased", "decreased", "gone", "always", "often", "sometimes", "only", "all", "every", "everything", "much", "worst", "best",
+]);
+
+const contentWords = (s: string) => tokenize(s).filter((w) => w.length >= 3);
+
+/** The user line a summary line is most likely about: the one it shares most words with. Undefined when it shares none. */
+function closestLine(line: string, userLines: string[]): string | undefined {
+  const mine = new Set(contentWords(line));
+  let best: { text: string; shared: number } | undefined;
+  for (const text of userLines) {
+    const shared = contentWords(text).filter((w) => mine.has(w)).length;
+    if (shared > (best?.shared ?? 0)) best = { text, shared };
+  }
+  return best?.text;
+}
+
+/**
+ * One line of a summary against what the person said. It must be about something they said (it shares
+ * words with one of their lines). It may not add a name, number, health term or date they did not say
+ * (meaningGuard, the same claim checks the replies use). It may say no or not only if that same line of
+ * theirs does, and it may use a word like "easier", "worse" or "always" only if that line does: a
+ * check across all their lines at once would let a no or an "easier" said about something else turn it around.
  */
 export function guardSummaryLine(line: string, userLines: string[]): SummaryCheck {
-  const said = userLines.join("\n");
-  for (const claim of extractClaims(line)) {
-    if (!claimSupported(claim, said)) return { ok: false, reason: "detail", detail: claim };
+  const closest = closestLine(line, userLines);
+  if (!closest) return { ok: false, reason: "unsaid", detail: "something the person did not say" };
+  // Names, numbers, health terms and dates may come from any of their lines; negation is judged against the closest one below.
+  const all = meaningGuard(line, userLines, []);
+  if (!all.ok && all.reason !== "negation") {
+    const claim = extractClaims(line).find((c) => !claimSupported(c, userLines.join("\n")));
+    return { ok: false, reason: "detail", detail: claim ?? all.reason ?? "a detail" };
   }
-  if (NEGATION.test(normalize(line)) && !NEGATION.test(normalize(said))) return { ok: false, reason: "negation", detail: "no or not" };
+  const near = meaningGuard(line, [closest], []);
+  if (!near.ok && near.reason === "negation") return { ok: false, reason: "negation", detail: "no or not" };
+  const said = new Set(tokenize(closest));
+  const turned = tokenize(line).find((w) => DIRECTION.has(w) && !said.has(w));
+  if (turned) return { ok: false, reason: "direction", detail: turned };
   return { ok: true };
 }
 
@@ -130,28 +166,31 @@ const ReminderIcsArgs = z.object({
   remindMinutes: z.number().int().min(0).max(2880).default(60),
 });
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const pad = (n: number, len = 2) => String(n).padStart(len, "0");
 
-/** A date and time with no time zone attached: dates are worked out in UTC only so that the clock and calendar do not shift. */
-function parseLocal(start: string): Date {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(start);
-  const bad = () => new ToolError("That date and time is not real. Ask the person when it is.");
-  if (!m) throw bad();
-  const [y, mo, d, h, mi] = m.slice(1).map(Number);
-  const date = new Date(Date.UTC(y, mo - 1, d, h, mi));
-  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d || date.getUTCHours() !== h || date.getUTCMinutes() !== mi) throw bad();
+/** A date and time with no time zone attached. */
+function parseStart(start: string): Date {
+  const date = parseLocal(start);
+  if (!date) throw new ToolError("That date and time is not real. Ask the person when it is.");
   return date;
 }
 
 const icsLocal = (d: Date) =>
   `${pad(d.getUTCFullYear(), 4)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00`;
 
-/** "Tuesday, 3 November 2026 at 2:30 pm". */
-function whenInWords(d: Date): string {
-  const h = d.getUTCHours();
-  return `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} at ${h % 12 || 12}:${pad(d.getUTCMinutes())} ${h < 12 ? "am" : "pm"}`;
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Says whether a start is plausible: not already past and not more than a year off, on the person's own clock. */
+function checkAhead(start: Date, ctx: ToolContext): void {
+  // Without the person's own clock (an older browser) the server's is used, which can be a day off.
+  const now = ctx.localNow ? parseStart(ctx.localNow) : new Date();
+  const slack = ctx.localNow ? 0 : DAY_MS;
+  if (start.getTime() < now.getTime() - slack) {
+    throw new ToolError(`That time has already passed (today is ${dayInWords(now)}). Ask the person which day and time the appointment is. Do not guess.`);
+  }
+  if (start.getTime() > now.getTime() + 366 * DAY_MS + slack) {
+    throw new ToolError(`That is more than a year away (today is ${dayInWords(now)}). Ask the person which day and time the appointment is. Do not guess.`);
+  }
 }
 
 const escapeText = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
@@ -178,7 +217,7 @@ function fold(line: string): string[] {
 }
 
 function buildIcs(a: z.infer<typeof ReminderIcsArgs>, now: Date): string {
-  const start = parseLocal(a.start);
+  const start = parseStart(a.start);
   const end = new Date(start.getTime() + a.minutes * 60_000);
   const stamp = `${icsLocal(now)}Z`;
   const lines = [
@@ -211,19 +250,21 @@ const reminderIcs: ToolDef<z.infer<typeof ReminderIcsArgs>, Handoff> = {
   where: "server",
   args: ReminderIcsArgs,
   async precheck(args, ctx) {
-    parseLocal(args.start);
+    checkAhead(parseStart(args.start), ctx);
     await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
     if (args.location) await checkDraft(args.location, ctx, undefined, "The place");
     if (args.notes) await checkDraft(args.notes, ctx, undefined, "The note");
   },
   preview(a) {
-    const start = parseLocal(a.start);
-    return [`Calendar event: ${a.title}`, `When: ${whenInWords(start)}`, `Length: ${a.minutes} minutes`, ...(a.location ? [`Where: ${a.location}`] : []), ...(a.notes ? [`Note: ${a.notes}`] : []), a.remindMinutes ? `Reminder: ${a.remindMinutes} minutes before` : "No reminder"].join("\n");
+    const start = parseStart(a.start);
+    // The date in words comes first: it is what the person must check.
+    return [whenInWords(start), `Calendar event: ${a.title}`, `Length: ${a.minutes} minutes`, ...(a.location ? [`Where: ${a.location}`] : []), ...(a.notes ? [`Note: ${a.notes}`] : []), a.remindMinutes ? `Reminder: ${a.remindMinutes} minutes before` : "No reminder"].join("\n");
   },
-  summary: (a) => `Make a calendar reminder for "${short(a.title, 40)}" on ${whenInWords(parseLocal(a.start))}. You open it in your calendar.`,
+  summary: (a) => `Make a calendar reminder for "${short(a.title, 40)}" on ${whenInWords(parseStart(a.start))}. You open it in your calendar.`,
   async run(args) {
     const ics = buildIcs(args, new Date());
-    return { kind: "ics", href: `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`, title: args.title, text: ics };
+    // No link: the browser saves `text` as a file (see openHandoff). A data: address must never be navigated to.
+    return { kind: "ics", title: args.title, text: ics };
   },
 };
 

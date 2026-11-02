@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { readHistory, toModelMessages } from "./history";
+import { AgentTurnRequestSchema } from "./request";
 import { buildInstructions, wrapUntrusted } from "./prompt";
 
 describe("buildInstructions", () => {
@@ -33,6 +34,32 @@ describe("buildInstructions with a known pack", () => {
     const unknown = buildInstructions({ ability, pack: "nope", notes: [] }, 12);
     expect(unknown).toContain("Situation: nope.");
     expect(unknown).not.toContain("Setting:");
+  });
+});
+
+describe("buildInstructions with the person's clock", () => {
+  const ability = { summary: "x", mode: "full" as const, lowEnergy: false };
+
+  it("says today's date and weekday on the person's own clock, before the skills", () => {
+    const text = buildInstructions({ ability, notes: [], localNow: "2026-10-30T21:05" }, 12);
+    expect(text).toContain("Today is Friday, 30 October 2026, and it is 9:05 pm on the person's clock.");
+    expect(text.indexOf("Today is Friday")).toBeLessThan(text.indexOf("Skills you can load"));
+    expect(text).toContain("ask");
+  });
+
+  it("says nothing about the date when the browser sent no clock, or a bad one", () => {
+    expect(buildInstructions({ ability, notes: [] }, 12)).not.toContain("Today is");
+    expect(buildInstructions({ ability, notes: [], localNow: "2026-02-30T10:00" }, 12)).not.toContain("Today is");
+  });
+});
+
+describe("AgentTurnRequestSchema localNow", () => {
+  const base = { sessionId: "abcdefgh", messages: [{ role: "user", content: "hi" }], approvals: [], clientResults: [], ability: { summary: "x", mode: "full", lowEnergy: false }, notes: [], policy: { read: "auto", draft: "auto", local: "ask" } };
+
+  it("takes the person's local date and time, or none", () => {
+    expect(AgentTurnRequestSchema.safeParse(base).success).toBe(true);
+    expect(AgentTurnRequestSchema.parse({ ...base, localNow: "2026-10-30T09:00" }).localNow).toBe("2026-10-30T09:00");
+    for (const localNow of ["tomorrow", "2026-10-30", "2026-10-30T09:00:00Z"]) expect(AgentTurnRequestSchema.safeParse({ ...base, localNow }).success, localNow).toBe(false);
   });
 });
 

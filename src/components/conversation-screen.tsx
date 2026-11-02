@@ -669,6 +669,8 @@ function Screen() {
     client?.cancel();
     if (state.speaking) stop();
     dispatch({ type: "reset" });
+    // A situation belongs to one conversation of one person: a new profile starts with none.
+    setPackId(undefined);
     gapTimer.reset();
     shown.reset();
     dispatch({ type: "setContext", placeId: context.placeId, partnerId: context.partnerId });
@@ -869,6 +871,9 @@ function Screen() {
 
   const profiles = registry?.list() ?? [];
   const showMenu = view !== "loading" && (profiles.length > 0 || demo !== null);
+  /** The Emergency button is on every main screen once a profile (or a demo) is open, never on setup or the demo picker. */
+  const showEmergency = memory !== null && view !== "loading" && view !== "setup" && view !== "demo-picker";
+  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2" /> : null;
   // Setup and the demo picker can go back only to something that is open.
   const back = memory ? () => setView("conversation") : undefined;
 
@@ -907,11 +912,14 @@ function Screen() {
               <ContextChips {...contextProps} onPack={gutter ? undefined : contextProps.onPack} />
               {listen}
             </>
-          ) : undefined
+          ) : (
+            // Next to the mark, in the bar's first row: on a phone the rest of the bar wraps below it, and a button added there would add a row.
+            emergencyButton
+          )
         }
         end={
           <>
-            {inConversation && !gutter && <EmergencyButton card={emergency.card} onBeforeSpeak={stop} />}
+            {inConversation && wide && !gutter && emergencyButton}
             {showMenu && memory && view !== "read-fill" && <ReadFillEntry onOpen={openReadFill} />}
             {inConversation && !wide && listen}
             {showMenu && !demo && memory && view !== "ask" && (
@@ -961,8 +969,8 @@ function Screen() {
       {inConversation && gutter && (
         // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
         <div className="fixed top-24 left-4 z-30 flex flex-col gap-3">
-          <EmergencyButton card={emergency.card} onBeforeSpeak={stop} />
-          <SituationChip packId={packId} onPack={contextProps.onPack} />
+          <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} />
+          <SituationChip packId={packId} onPack={contextProps.onPack} compact />
         </div>
       )}
       <main
@@ -983,6 +991,7 @@ function Screen() {
             autoOpen={view === "ask"}
             announce={announce}
             onChanged={onAgentChanged}
+            pack={packId}
             onState={setAgent}
           />
         )}
@@ -1211,6 +1220,7 @@ function Screen() {
         captionSize={settings.captionSize}
         ability={activeProfileId && capacity.ready ? capacity.profile : undefined}
         emergency={activeProfileId && emergency.ready ? emergency.card : undefined}
+        emergencyFor={activeProfileId ?? undefined}
         onEmergency={(card) => void emergency.save?.(card).catch(() => dispatch({ type: "notice", text: SAVE_FAILED }))}
         onAbility={(next) => void capacity.changeProfile(next)}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}

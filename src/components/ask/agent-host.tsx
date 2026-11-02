@@ -31,6 +31,8 @@ interface Props {
   announce: (text: string) => void;
   /** Notes or phrases were changed by the agent. */
   onChanged?: () => void;
+  /** The situation pack picked on the conversation screen, by id. */
+  pack?: string;
   onState: (state: AgentHostState | null) => void;
   /** Replaces the browser's own storage and network (tests). */
   deps?: Partial<AgentSessionDeps>;
@@ -42,15 +44,16 @@ interface Props {
  * receipt for something the person approved opens their app (or offers to) and joins their record,
  * even if they went Back while it ran. Loaded the first time Ask OnBeat is opened; renders nothing.
  */
-export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce, onChanged, onState, deps, ledgerKv }: Props) {
-  const latest = useRef({ offTheRecord, autoOpen, announce, onChanged });
+export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce, onChanged, pack, onState, deps, ledgerKv }: Props) {
+  const latest = useRef({ offTheRecord, autoOpen, announce, onChanged, pack });
   useEffect(() => {
-    latest.current = { offTheRecord, autoOpen, announce, onChanged };
+    latest.current = { offTheRecord, autoOpen, announce, onChanged, pack };
   });
 
   const session = useAgentSession(profileId, {
     memory,
     shouldPersist: () => !latest.current.offTheRecord,
+    pack: () => latest.current.pack,
     onClientTool: (tool, result) => {
       if (result.ok && CHANGING_TOOLS.has(tool)) latest.current.onChanged?.();
     },

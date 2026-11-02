@@ -45,4 +45,12 @@ describe("SettingsPanel emergency card", () => {
     render(<SettingsPanel {...panelProps()} />);
     expect(screen.queryByRole("heading", { name: "Emergency card" })).toBeNull();
   });
+
+  it("starts the editor afresh for another profile, so one person's draft is never saved to another", async () => {
+    const view = render(<SettingsPanel {...panelProps({ emergency: { message: "Call Sam.", contacts: [] }, onEmergency: vi.fn(), emergencyFor: "p1" })} />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Emergency message" }), " Quickly.");
+    expect(screen.getByRole("textbox", { name: "Emergency message" })).toHaveValue("Call Sam. Quickly.");
+    view.rerender(<SettingsPanel {...panelProps({ emergency: { message: "Call my brother.", contacts: [] }, onEmergency: vi.fn(), emergencyFor: "p2" })} />);
+    expect(screen.getByRole("textbox", { name: "Emergency message" })).toHaveValue("Call my brother.");
+  });
 });

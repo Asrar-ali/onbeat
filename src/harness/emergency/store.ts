@@ -1,3 +1,4 @@
+import { isPhone } from "@/lib/phone";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 
 /**
@@ -21,10 +22,7 @@ export const emergencyKey = (profileId: string) => `emergency:${profileId}`;
 let browserKv: KeyValue | null = null;
 const defaultKv = () => (browserKv ??= idbKeyValue());
 
-const PHONE = /^\+?[\d\s().-]{2,30}$/;
-
-/** Digits, spaces and + ( ) . - only, with at least three digits. */
-export const isPhone = (phone: string) => PHONE.test(phone) && phone.replace(/\D/g, "").length >= 3;
+export { isPhone };
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max).trim() : "");
 

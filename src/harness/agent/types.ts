@@ -25,6 +25,8 @@ export interface ToolContext {
   /** The other person's latest line, or "". */
   partnerSaid: string;
   pack?: string;
+  /** The person's own clock when the turn was asked, "2026-11-03T14:30" with no time zone. Missing from an older browser. */
+  localNow?: string;
   /** Longest line the person should be given to say, in words. */
   maxReplyWords: number;
   signal?: AbortSignal;
@@ -91,6 +93,8 @@ export interface AgentTurnRequest {
   /** Client-picked, at most 20. */
   notes: { id: string; kind: string; text: string }[];
   pack?: string;
+  /** The person's own clock when the browser asked, "2026-11-03T14:30" with no time zone. */
+  localNow?: string;
   policy: StandingPolicy;
   privateMode?: boolean;
   /** Steps already used on this request by earlier turns (browser tools, approvals). Reset on each new message. */

@@ -27,7 +27,7 @@ function deviceLocale(): string {
  * so a switch user is never more than one step from it. It is not a "stop" control, which would make the
  * Stop button in the Select bar press it.
  */
-export function EmergencyButton({ card, locale, onBeforeSpeak }: { card: EmergencyCard; locale?: string; onBeforeSpeak?: () => void }) {
+export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, className = "" }: { card: EmergencyCard; locale?: string; ready?: boolean; onBeforeSpeak?: () => void; className?: string }) {
   const [open, setOpen] = useState(false);
   const lang = locale ?? deviceLocale();
   const number = emergencyNumber(lang);
@@ -46,12 +46,14 @@ export function EmergencyButton({ card, locale, onBeforeSpeak }: { card: Emergen
       <Selectable
         group="emergency"
         order={0}
+        // Not until the profile's own message has been read, so the default is never said over what the person wrote.
+        disabled={!ready}
         onSelect={() => {
           setOpen(true);
           say();
         }}
         title="Emergency"
-        className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-ink bg-cue text-on-cue shadow-lift active:translate-y-px"
+        className={`grid size-12 shrink-0 place-items-center rounded-full border-2 border-ink bg-cue text-on-cue shadow-lift active:translate-y-px disabled:opacity-60 ${className}`}
       >
         {/* The top bar has to stay one row, so the button is the siren alone; its name is there for everyone who reads it. */}
         <Siren aria-hidden="true" size={24} weight="fill" />

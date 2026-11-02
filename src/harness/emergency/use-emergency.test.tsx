@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import { DEFAULT_EMERGENCY_MESSAGE, saveEmergency } from "./store";
-import { useEmergencyCard } from "./use-emergency";
+import { READ_WAIT_MS, useEmergencyCard } from "./use-emergency";
 
 describe("useEmergencyCard", () => {
   it("starts with the default card, then the profile's own", async () => {
@@ -40,5 +40,41 @@ describe("useEmergencyCard", () => {
       await expect(result.current.save?.({ message: "Help me.", contacts: [] })).rejects.toThrow("full");
     });
     expect(result.current.card.message).toBe("Help me.");
+  });
+});
+
+describe("useEmergencyCard ready", () => {
+  it("is not ready until the profile's own card has been read, so the default is never said over it", async () => {
+    const kv = memoryKeyValue();
+    await saveEmergency("p1", { message: "Please call Sam.", contacts: [] }, kv);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = { ...kv, get: async <T,>(key: string) => (await gate, kv.get<T>(key)) };
+    const { result } = renderHook(() => useEmergencyCard("p1", slow));
+    expect(result.current.ready).toBe(false);
+    await act(async () => release());
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.card.message).toBe("Please call Sam.");
+  });
+
+  it("is ready at once with no profile, since the default is all there is", () => {
+    const { result } = renderHook(() => useEmergencyCard(null, memoryKeyValue()));
+    expect(result.current.ready).toBe(true);
+  });
+
+  it("turns ready after a short wait even if storage never answers, so the button is never dead", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = { ...memoryKeyValue(), get: () => new Promise<never>(() => {}) };
+      const { result } = renderHook(() => useEmergencyCard("p1", never));
+      expect(result.current.ready).toBe(false);
+      await act(async () => {
+        vi.advanceTimersByTime(READ_WAIT_MS + 10);
+      });
+      expect(result.current.ready).toBe(true);
+      expect(result.current.card.message).toBe(DEFAULT_EMERGENCY_MESSAGE);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

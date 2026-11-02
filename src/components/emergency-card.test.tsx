@@ -112,3 +112,15 @@ describe("EmergencyButton", () => {
     expect(screen.getByRole("link", { name: "Call 000" })).toBeVisible();
   });
 });
+
+describe("EmergencyButton before the card is read", () => {
+  it("is disabled, and says nothing, until the profile's card has loaded", async () => {
+    const { rerender } = render(<EmergencyButton card={card} locale="en-CA" ready={false} />);
+    const button = screen.getByRole("button", { name: "Emergency" });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(speak).not.toHaveBeenCalled();
+    rerender(<EmergencyButton card={card} locale="en-CA" ready />);
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeEnabled();
+  });
+});

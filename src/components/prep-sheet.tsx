@@ -19,8 +19,8 @@ function Part({ heading, items, empty }: { heading: string; items: string[]; emp
       </h3>
       {items.length ? (
         <ul className="flex list-disc flex-col gap-1 pl-6 text-body">
-          {items.map((item) => (
-            <li key={item}>{item}</li>
+          {items.map((item, i) => (
+            <li key={`${i}:${item}`}>{item}</li>
           ))}
         </ul>
       ) : (

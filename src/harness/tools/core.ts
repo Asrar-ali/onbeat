@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
 import { checkSpoken, HEALTH_PACKS, HEALTH_REJECTED, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
+import { PHONE } from "@/lib/phone";
 import { registerTool } from "./registry";
 import {
   HandoffShareArgs,
@@ -103,7 +104,7 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, { title: string;
   },
 };
 
-export const PHONE = /^\+?[\d\s().-]{2,30}$/;
+export { PHONE };
 const EMAIL = /^[^\s@?&#/:,;]+@[^\s@?&#/:,;]+\.[^\s@?&#/:,;]+$/;
 
 /** The link the person's device opens. Only phone numbers and email addresses are let into it. */

@@ -17,6 +17,7 @@ const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
   untrustedTexts: [],
   partnerSaid: "",
   pack: "doctor",
+  localNow: "2026-10-30T09:00",
   maxReplyWords: 12,
   ...over,
 });
@@ -67,6 +68,18 @@ describe("visit.prepare", () => {
     expect(sheet.medications).toEqual(["Baclofen 10mg", "baclofen"]);
   });
 
+  it("keeps a medication only as the notes word it: the same words in the same order", async () => {
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["10 mg baclofen", "baclofen for stiffness", "baclofen 10 mg"], changes: [] })) as { medications: string[]; notInNotes?: string[] };
+    expect(sheet.medications).toEqual(["baclofen 10 mg"]);
+    expect(sheet.notInNotes).toEqual(["10 mg baclofen", "baclofen for stiffness"]);
+  });
+
+  it("does not stitch a medication together from two different notes", async () => {
+    const c = ctx({ notes: [{ id: "a", kind: "about-me", text: "I take baclofen." }, { id: "b", kind: "about-me", text: "10 mg is the dose I was told about." }] });
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: [] }, c)) as { medications: string[] };
+    expect(sheet.medications).toEqual([]);
+  });
+
   it("drops filler that only looks like a medication, and numbers alone", async () => {
     const sheet = (await run("visit.prepare", { questions: [], medications: ["10", "some pills", "my vitamins"], changes: [] })) as { medications: string[] };
     expect(sheet.medications).toEqual([]);
@@ -114,11 +127,35 @@ describe("visit.summarize", () => {
   });
 
   it("rejects a name, number, day, medication or health term the person never said", () => {
-    const user = ["I told Dr. Patel that swallowing is harder at dinner."];
-    expect(guardSummaryLine("Dr. Lee changed my baclofen.", user)).toMatchObject({ ok: false, reason: "detail" });
+    const user = ["Dr. Patel and I talked about my medication. She changed it. I will come back and my arm is stiff."];
+    expect(guardSummaryLine("Dr. Lee changed my medication.", user)).toMatchObject({ ok: false, reason: "detail", detail: "Lee" });
     expect(guardSummaryLine("Come back in three weeks.", user)).toMatchObject({ ok: false, reason: "detail" });
     expect(guardSummaryLine("Come back on Friday.", user)).toMatchObject({ ok: false, reason: "detail" });
-    expect(guardSummaryLine("My ankle hurts.", user)).toMatchObject({ ok: false, reason: "detail" });
+    expect(guardSummaryLine("My ankle is stiff.", user)).toMatchObject({ ok: false, reason: "detail", detail: "ankle" });
+  });
+
+  it("turns nothing around: easier for harder, always for sometimes", () => {
+    const user = ["Swallowing is harder at dinner.", "Sometimes my arm shakes."];
+    expect(guardSummaryLine("Swallowing is easier at dinner.", user)).toMatchObject({ ok: false, reason: "direction", detail: "easier" });
+    expect(guardSummaryLine("Swallowing is better at dinner.", user)).toMatchObject({ ok: false, reason: "direction" });
+    expect(guardSummaryLine("My arm always shakes.", user)).toMatchObject({ ok: false, reason: "direction", detail: "always" });
+    expect(guardSummaryLine("Swallowing is harder at dinner.", user)).toEqual({ ok: true });
+    expect(guardSummaryLine("Sometimes my arm shakes.", user)).toEqual({ ok: true });
+  });
+
+  it("does not let a no said about one thing excuse a not about another", () => {
+    const user = ["Swallowing is harder at dinner.", "I do not take it with food."];
+    expect(guardSummaryLine("Swallowing is not harder at dinner.", user)).toMatchObject({ ok: false, reason: "negation" });
+    expect(guardSummaryLine("I do not take it with food.", user)).toEqual({ ok: true });
+  });
+
+  it("refuses a line that is about nothing the person said", () => {
+    expect(guardSummaryLine("I felt fine.", ["How was the visit?"])).toMatchObject({ ok: false, reason: "unsaid" });
+  });
+
+  it("takes names and numbers from any of their lines", () => {
+    const user = ["I told Dr. Patel that swallowing is harder at dinner.", "She wants to see me again in two weeks."];
+    expect(guardSummaryLine("Dr. Patel wants to see me in two weeks.", user)).toEqual({ ok: true });
   });
 
   it("rejects a line that says no or not when the person never did", () => {
@@ -148,7 +185,7 @@ describe("reminder.ics", () => {
 
   it("hands off an .ics with the start in local time and nothing sent", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const out = (await run("reminder.ics", args)) as { kind: string; href: string; text: string; title: string };
+    const out = (await run("reminder.ics", args)) as { kind: string; text: string; title: string };
     expect(out.kind).toBe("ics");
     expect(out.title).toBe("Physio");
     expect(out.text).toContain("BEGIN:VCALENDAR\r\n");
@@ -162,8 +199,8 @@ describe("reminder.ics", () => {
     expect(out.text).toMatch(/DTSTAMP:\d{8}T\d{6}Z\r\n/);
     expect(out.text).toMatch(/UID:[0-9a-f-]{36}@onbeat\r\n/);
     expect(out.text.endsWith("END:VCALENDAR\r\n")).toBe(true);
-    expect(out.href.startsWith("data:text/calendar;charset=utf-8,")).toBe(true);
-    expect(decodeURIComponent(out.href.slice("data:text/calendar;charset=utf-8,".length))).toBe(out.text);
+    // No link to navigate to: the browser saves the text as a file.
+    expect(out).not.toHaveProperty("href");
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
@@ -189,6 +226,28 @@ describe("reminder.ics", () => {
     }
   });
 
+  it("refuses a start that is already past, and one more than a year away, and tells the model to ask", async () => {
+    const t = getTool("reminder.ics")!;
+    const at = (start: string) => t.precheck!(t.args.parse({ title: "Physio", start }), ctx());
+    await expect(at("2026-10-29T14:30")).rejects.toThrow(/already passed \(today is Friday, 30 October 2026\)\. Ask the person/);
+    await expect(at("2026-10-30T08:59")).rejects.toBeInstanceOf(ToolError);
+    await expect(at("2027-11-02T09:00")).rejects.toThrow(/more than a year away.*Ask the person/);
+    // Today later on, and a year ahead less a day, are fine.
+    await expect(at("2026-10-30T14:30")).resolves.toBeUndefined();
+    await expect(at("2027-10-30T09:00")).resolves.toBeUndefined();
+  });
+
+  it("allows a day either way when the browser sent no clock, since the server's clock may be in another time zone", async () => {
+    const t = getTool("reminder.ics")!;
+    const c = ctx({ localNow: undefined });
+    const day = (offset: number) => {
+      const d = new Date(Date.now() + offset * 86_400_000);
+      return `${d.toISOString().slice(0, 10)}T12:00`;
+    };
+    await expect(t.precheck!(t.args.parse({ title: "Physio", start: day(0) }), c)).resolves.toBeUndefined();
+    await expect(t.precheck!(t.args.parse({ title: "Physio", start: day(-5) }), c)).rejects.toBeInstanceOf(ToolError);
+  });
+
   it("checks its words like words the person says", async () => {
     const t = getTool("reminder.ics")!;
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", location: "12 Elm Street" }), ctx())).rejects.toBeInstanceOf(ToolError);
@@ -202,6 +261,8 @@ describe("reminder.ics", () => {
     expect(t.summary!(a)).toMatch(/Physio/);
     expect(t.summary!(a)).toMatch(/Tuesday, 3 November 2026/);
     expect(t.summary!(a)).toMatch(/2:30 pm/);
+    // The date in words is the first thing on the card.
+    expect(t.preview!(a).split("\n")[0]).toBe("Tuesday, 3 November 2026 at 2:30 pm");
     expect(t.preview!(a)).toContain("The clinic");
     expect(t.preview!(a)).toContain("45 minutes");
   });

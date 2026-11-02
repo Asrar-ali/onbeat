@@ -64,6 +64,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
       untrustedTexts: history.untrustedTexts,
       partnerSaid: history.partnerSaid,
       pack: req.pack,
+      localNow: req.localNow,
       maxReplyWords: adaptation(req.ability.mode, DEFAULT_ABILITY).maxReplyWords,
       signal,
       get formFields() {

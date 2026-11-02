@@ -54,13 +54,14 @@ function PersonSelect({ people, placeId, partnerId, onChange, className }: Props
 }
 
 /**
- * The situation (doctor, pharmacy, ...) as a chip that is an icon until one is picked, then the icon and its name.
+ * The situation (doctor, pharmacy, ...) as a chip that is an icon until one is picked, then the icon and its name
+ * (the icon alone when `compact`, in a gutter too narrow for the name; it is filled once one is picked, and its title names it).
  * The select itself is laid over it, unseen, so a tap, a key or a switch all work as on any select.
  */
-export function SituationChip({ packId, onPack }: { packId?: string; onPack: (id: string | undefined) => void }) {
+export function SituationChip({ packId, onPack, compact = false }: { packId?: string; onPack: (id: string | undefined) => void; compact?: boolean }) {
   const label = packById(packId)?.label;
   return (
-    <div className="relative flex items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
+    <div title={label ? `Situation: ${label}` : "Situation"} className="relative flex items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
       <div
         aria-hidden="true"
         className={`pointer-events-none flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border-2 px-3 text-body font-semibold shadow-lift ${
@@ -68,7 +69,7 @@ export function SituationChip({ packId, onPack }: { packId?: string; onPack: (id
         }`}
       >
         <Stethoscope size={22} />
-        {label && <span className="max-w-[8rem] truncate">{label}</span>}
+        {label && !compact && <span className="max-w-[8rem] truncate">{label}</span>}
       </div>
       <PackSelect value={packId} onChange={onPack} className="absolute inset-0 size-full cursor-pointer opacity-0" />
     </div>

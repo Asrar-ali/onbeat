@@ -8,6 +8,7 @@ import type { ProposedAction } from "@/harness/agent/types";
 import { ApprovalCard } from "./approval-card";
 import { handoffSaid, openHandoff } from "./handoff";
 import { conversationContext, pendingApprovals, toItems } from "./model";
+import { PrepSheet, prepSheetText } from "../prep-sheet";
 import { ReceiptCard } from "./receipt-card";
 import { fieldLabel, hint, primaryButton, quietButton, screenCard, secondaryButton, textArea } from "../ui";
 
@@ -166,6 +167,13 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
               {item.kind === "note" && <p className="text-body font-bold break-words">{item.text}</p>}
               {item.kind === "approval" && cards.some((c) => c.action.id === item.action.id) && (
                 <ApprovalCard action={item.action} token={item.token} position={cards.findIndex((c) => c.action.id === item.action.id)} onApprove={onApprove} onDeny={onDeny} />
+              )}
+              {item.kind === "prep" && (
+                <PrepSheet
+                  sheet={item.sheet}
+                  onPrint={() => void openHandoff({ kind: "print", title: "Visit sheet", text: prepSheetText(item.sheet) }).then((r) => announce(handoffSaid(r)))}
+                  onShare={() => void openHandoff({ kind: "share", title: "Visit sheet", text: prepSheetText(item.sheet) }).then((r) => announce(handoffSaid(r)))}
+                />
               )}
               {item.kind === "receipt" && (
                 <ReceiptCard summary={item.summary} at={item.at} handoff={item.handoff} onOpen={(h) => void openHandoff(h).then((r) => announce(handoffSaid(r)))} />
