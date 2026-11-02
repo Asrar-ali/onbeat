@@ -69,6 +69,7 @@ import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
+import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
 import { PartnerShare } from "./partner-share";
 import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
@@ -282,6 +283,9 @@ function Screen() {
 
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
+  const words = useWordsOpen(capacity.profile.reading);
+  // Beside the type box when there is room; on phones, and with one hand, a row of its own (a third button would crowd Speak).
+  const wordsBesideTyping = wide && !capacity.adaptation.oneHand;
   const capacityValue = useMemo(() => ({ profile: capacity.profile, mode: capacity.mode, adaptation: capacity.adaptation }), [capacity.profile, capacity.mode, capacity.adaptation]);
   const replies = useMemo(() => state.replies.slice(0, capacity.adaptation.options), [state.replies, capacity.adaptation.options]);
   useEffect(() => {
@@ -393,9 +397,10 @@ function Screen() {
   }, [state.notice, announce]);
 
   const speak = useCallback(
-    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean }) => {
+    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean }): boolean => {
       const t = text.trim();
-      if (!t || !voice) return;
+      // Whether the line is being said, for callers that record it.
+      if (!t || !voice) return false;
       // Only the kind of line and its place among the replies go to the log, never the words.
       if (opts?.floor) logEvent({ type: "floor_used", at: Date.now() });
       else if (!opts?.isReaction) {
@@ -406,15 +411,18 @@ function Screen() {
       void voice.speak(t);
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
-      if (opts?.isReaction) return;
+      if (opts?.isReaction) return true;
       // A reply tapped as it is came from the notes, maybe with an invented detail, and a
       // quick phrase was made on purpose: only the user's own new words are learned from.
       if (!opts?.quick && !state.replies.some((r) => r.text.trim() === t)) void learning.session?.addLine({ speaker: "user", text: t, ...lineContext() });
+      // Sentences the AI made from keywords are not the person's own phrases, and would become style examples.
+      if (opts?.savePhrase === false) return true;
       void memory?.addPhrase(t, { now: new Date(), placeId: state.placeId, partnerId: state.partnerId }).then(() => {
         // A cached result embeds style examples drawn from phrases, so a new
         // phrase makes the cache stale (mirrors R13's reasoning for choosePersona).
         client?.clearCache();
       });
+      return true;
     },
     [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown],
   );
@@ -1033,9 +1041,22 @@ function Screen() {
                 onChange={(text) => dispatch({ type: "typed", text })}
                 onSpeak={speak}
                 onFocusReplies={focusReplies}
-                before={<TheySaidButton compact={!wide} onOpen={openTheySaid} />}
+                before={
+                  <>
+                    <TheySaidButton compact={!wide} onOpen={openTheySaid} />
+                    {wordsBesideTyping && <WordsToggle open={words.open} onToggle={words.toggle} />}
+                  </>
+                }
               />
             </div>
+            <KeywordsComposer
+              open={words.open}
+              onToggle={wordsBesideTyping ? undefined : words.toggle}
+              profileId={activeProfileId}
+              notes={notes}
+              lastPartnerLine={heldPartnerTurn?.text}
+              onSpeak={(text) => speak(text, { quick: true, savePhrase: false })}
+            />
             <div className="typing-hide">
               <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />
             </div>
