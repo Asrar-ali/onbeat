@@ -1,10 +1,10 @@
 import { dateLine } from "@/lib/learning/prompt";
 import { NOTE_MAX } from "@/lib/profiles/notes";
 import type { ChatMessage } from "@/lib/suggest/prompt";
-import type { NoteKind } from "@/lib/types";
+import type { FactKind } from "@/lib/types";
 import { ASSIST_PROPOSALS_MAX, ASSIST_SAY_MAX, PHRASE_MAX, type AssistJob, type AssistRequest } from "./protocol";
 
-const KINDS: NoteKind[] = ["about-me", "person", "place", "routine", "preference"];
+const KINDS: FactKind[] = ["about-me", "person", "place", "routine", "preference"];
 
 const JOBS: Record<AssistJob, string> = {
   update:
@@ -75,7 +75,7 @@ export function buildAssistMessages(req: AssistRequest): ChatMessage[] {
 
 export interface RawAssistProposal {
   action: "add" | "edit" | "remove" | "phrase";
-  kind?: NoteKind;
+  kind?: FactKind;
   name?: string;
   text?: string;
   /** The note id an edit or removal targets, as the model saw it. */
@@ -107,10 +107,10 @@ function readProposal(item: unknown): RawAssistProposal | null {
   if (!body) return null;
   if (action === "phrase") return body.length <= PHRASE_MAX ? { action, text: body, ...(forName ? { for: forName.slice(0, 80) } : {}), lines: ids } : null;
   if (action !== "add" && action !== "edit") return null;
-  if (!KINDS.includes(kind as NoteKind) || body.length > NOTE_MAX) return null;
+  if (!KINDS.includes(kind as FactKind) || body.length > NOTE_MAX) return null;
   if (action === "edit" && !str(note)) return null;
   const n = str(name);
-  return { action, kind: kind as NoteKind, ...(n ? { name: n.slice(0, 60) } : {}), text: body, ...(action === "edit" ? { note: str(note) } : {}), lines: ids };
+  return { action, kind: kind as FactKind, ...(n ? { name: n.slice(0, 60) } : {}), text: body, ...(action === "edit" ? { note: str(note) } : {}), lines: ids };
 }
 
 /** The model's answer, however it is wrapped. Null when there is no readable object with a message. */

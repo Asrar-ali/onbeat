@@ -6,6 +6,12 @@ import { noteForRequest, pickAssistNotes, quickPhrasesForRequest } from "./notes
 const note = (id: string, text: string, extra: Partial<Note> = {}): Note => ({ id, kind: "routine", text, entities: [], updatedAt: 0, ...extra });
 
 describe("pickAssistNotes", () => {
+  it("leaves out episode notes: the assistant's request has no place for them", async () => {
+    const m = await MemoryStore.create();
+    await m.replaceAll([note("me", "I'm Maya.", { kind: "about-me", pinned: true }), note("e1", "Said: My knee hurts when I stand.", { kind: "episode" })], []);
+    expect((await pickAssistNotes(m, ["my knee hurts"])).map((n) => n.id)).toEqual(["me"]);
+  });
+
   it("sends every note, about-me first, when they fit", async () => {
     const m = await MemoryStore.create();
     await m.replaceAll([note("b", "I swim on Mondays."), note("me", "I'm Maya.", { kind: "about-me", pinned: true })], []);

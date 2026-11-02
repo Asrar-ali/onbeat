@@ -7,6 +7,7 @@ import { DEFAULT_POLICY } from "@/harness/policy/types";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
 import { fetchWithSession } from "@/lib/session-client";
+import type { EpisodeLine } from "@/harness/memory/episodes";
 import { runClientTool, type ClientResult } from "./client-tools";
 import { agentSessionKey } from "./session-key";
 
@@ -27,6 +28,11 @@ export interface AgentSessionDeps {
   shouldPersist?: () => boolean;
   /** Called after the browser ran a tool for the agent (notes.search, notes.propose, phrase.save). */
   onClientTool?: (tool: string, result: ClientResult) => void;
+  /**
+   * Called when the conversation is cleared, with what the person typed in it (never a document's
+   * text), unless it was private. The app uses it to suggest an episode note when Suggest notes is on.
+   */
+  onEnd?: (lines: EpisodeLine[]) => void;
 }
 
 export interface SendOptions {
@@ -172,6 +178,10 @@ export class AgentSession {
   };
 
   clear = (): void => {
+    if (!this.deps.privateMode && this.deps.onEnd) {
+      const lines: EpisodeLine[] = this.messages.filter((m) => m.role === "user" && !m.untrusted).map((m) => ({ speaker: "user", text: m.content }));
+      if (lines.length) this.deps.onEnd(lines);
+    }
     this.dispose();
     this.pending.clear();
     this.grants = [];

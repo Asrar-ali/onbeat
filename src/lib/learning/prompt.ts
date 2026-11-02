@@ -1,12 +1,12 @@
 import { NOTE_MAX } from "@/lib/profiles/notes";
 import type { ChatMessage } from "@/lib/suggest/prompt";
 import { createObjectSplitter } from "@/lib/suggest/protocol";
-import type { NoteKind } from "@/lib/types";
+import type { FactKind } from "@/lib/types";
 import { PROPOSALS_MAX, type LearnRequest } from "./protocol";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const KINDS: NoteKind[] = ["about-me", "person", "place", "routine", "preference"];
+const KINDS: FactKind[] = ["about-me", "person", "place", "routine", "preference"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -84,7 +84,7 @@ export function buildLearnMessages(req: LearnRequest): ChatMessage[] {
 
 export interface RawProposal {
   action: "add" | "edit";
-  kind: NoteKind;
+  kind: FactKind;
   name?: string;
   text: string;
   /** The note id an edit changes, as the model saw it. */
@@ -107,13 +107,13 @@ export function parseProposals(output: string): RawProposal[] {
     if (!item || typeof item !== "object") return;
     const { action, kind, name, text, note, lines } = item as Record<string, unknown>;
     if (action !== "add" && action !== "edit") return;
-    if (!KINDS.includes(kind as NoteKind)) return;
+    if (!KINDS.includes(kind as FactKind)) return;
     if (typeof text !== "string" || !text.trim() || text.trim().length > NOTE_MAX) return;
     if (!Array.isArray(lines) || lines.length === 0 || !lines.every((l) => typeof l === "string")) return;
     if (action === "edit" && typeof note !== "string") return;
     found.push({
       action,
-      kind: kind as NoteKind,
+      kind: kind as FactKind,
       ...(typeof name === "string" && name.trim() ? { name: name.trim().slice(0, 60) } : {}),
       text: text.trim(),
       ...(action === "edit" ? { note: note as string } : {}),

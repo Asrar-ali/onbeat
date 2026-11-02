@@ -4,7 +4,7 @@ import type { Note, Phrase } from "@/lib/types";
 import { DEFAULT_VOICE, migrateChoice, type VoiceChoice } from "@/lib/voice/choices";
 import { cleanName } from "./registry";
 
-const Kind = z.enum(["person", "place", "routine", "preference", "about-me"]);
+const Kind = z.enum(["person", "place", "routine", "preference", "about-me", "episode"]);
 
 const NoteSchema = z.object({
   id: z.string(),
@@ -32,7 +32,7 @@ const PhraseSchema = z.object({
 const SuggestionSchema = z.object({
   id: z.string(),
   action: z.enum(["add", "edit"]),
-  draft: z.object({ kind: Kind, name: z.string().max(200).optional(), text: z.string().max(2000) }),
+  draft: z.object({ kind: Kind, name: z.string().max(200).optional(), text: z.string().max(2000), at: z.number().optional() }),
   noteId: z.string().optional(),
   oldText: z.string().max(2000).optional(),
   sources: z

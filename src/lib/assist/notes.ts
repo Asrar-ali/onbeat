@@ -1,7 +1,7 @@
 import { contentWords } from "@/lib/learning/session";
 import type { MemoryStore } from "@/lib/memory/store";
 import { hasName, NOTE_MAX, noteFields } from "@/lib/profiles/notes";
-import type { Note } from "@/lib/types";
+import { isFactNote, type FactNote, type Note } from "@/lib/types";
 import { ASSIST_NOTES_CHARS, ASSIST_NOTES_MAX, ASSIST_PHRASES_MAX, PHRASE_MAX } from "./protocol";
 
 /** Longest `for` name the route accepts. */
@@ -18,15 +18,17 @@ const size = (notes: Note[]) => notes.reduce((n, x) => n + clipped(x).text.lengt
  * the best matches for each of the user's lines in turn, up to the budget (spec decision 22).
  * Notes come back whole; the request cuts each to NOTE_MAX, and the budget counts the cut text.
  */
-export async function pickAssistNotes(memory: MemoryStore, userTexts: string[]): Promise<Note[]> {
+export async function pickAssistNotes(memory: MemoryStore, userTexts: string[]): Promise<FactNote[]> {
   const all = memory
     .notes()
+    // Episode notes are a record of past conversations; the assistant's request has no place for them.
+    .filter(isFactNote)
     .filter((n) => okId(n.id))
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   if (all.length <= ASSIST_NOTES_MAX && size(all) <= ASSIST_NOTES_CHARS) return all;
-  const picked = new Map<string, Note>();
+  const picked = new Map<string, FactNote>();
   let used = 0;
-  const add = (n: Note) => {
+  const add = (n: FactNote) => {
     const length = clipped(n).text.length;
     if (picked.has(n.id) || !okId(n.id) || picked.size >= ASSIST_NOTES_MAX || used + length > ASSIST_NOTES_CHARS) return;
     picked.set(n.id, n);
@@ -36,7 +38,7 @@ export async function pickAssistNotes(memory: MemoryStore, userTexts: string[]):
   const perLine = await Promise.all(
     [...userTexts].reverse().map((t) => {
       const q = contentWords(t);
-      return q ? memory.searchNotes(q, { now: new Date() }, 12) : Promise.resolve([]);
+      return q ? memory.searchNotes(q, { now: new Date() }, 12).then((found) => found.filter(isFactNote)) : Promise.resolve([] as FactNote[]);
     }),
   );
   for (let rank = 0; rank < 12; rank++) for (const found of perLine) if (found[rank]) add(found[rank]);
@@ -44,7 +46,7 @@ export async function pickAssistNotes(memory: MemoryStore, userTexts: string[]):
 }
 
 /** A note as the request carries it. */
-export const noteForRequest = (n: Note) => ({ id: n.id, kind: n.kind, text: clipped(n).text });
+export const noteForRequest = (n: FactNote) => ({ id: n.id, kind: n.kind, text: clipped(n).text });
 
 /**
  * Quick phrases with the name of the person or place each is for, cut to what the route
