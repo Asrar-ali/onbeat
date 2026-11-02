@@ -64,6 +64,7 @@ import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
 import type { AgentHostState } from "./ask/agent-host";
 import { HandoffBanner } from "./ask/handoff-banner";
+import { OpeningAsk } from "./ask/opening-ask";
 import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
@@ -973,6 +974,7 @@ function Screen() {
         {view === "demo-picker" && (
           <ProfilePicker personas={personas} onChoose={(p) => void startDemo(p)} onBack={back ?? (() => setView("setup"))} />
         )}
+        {view === "ask" && memory && activeProfileId && !agent && <OpeningAsk />}
         {view === "ask" && memory && activeProfileId && agent && (
           <AskScreen
             key={activeProfileId}

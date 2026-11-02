@@ -202,6 +202,8 @@ export class AgentSession {
   }
 
   private push(e: AgentEvent): void {
+    // A reply that arrives while nothing may be kept keeps the whole conversation off this device.
+    if (!this.keeping()) this.unkept = true;
     this.events = [...this.events, e];
     this.apply(e);
     this.emit();

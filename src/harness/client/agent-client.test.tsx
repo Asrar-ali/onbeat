@@ -306,6 +306,36 @@ describe("useAgentSession", () => {
     await waitFor(() => expect(set).toHaveBeenCalled());
   });
 
+  it("keeps a conversation off the device when the reply arrives off the record, though it was sent on the record", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    replies = [
+      async () => {
+        await gate;
+        return ndjson([{ t: "text", delta: "Hi." }, { t: "stop", reason: "done" }]);
+      },
+    ];
+    const d = await deps();
+    const set = vi.spyOn(d.kv, "set");
+    let keeping = true;
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, shouldPersist: () => keeping }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Hello"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    keeping = false;
+    release();
+    await waitFor(() => expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "done" }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    // On the record again: what was sent and answered off the record is still not written.
+    keeping = true;
+    replies = [async () => ndjson([{ t: "text", delta: "Again." }, { t: "stop", reason: "done" }])];
+    act(() => result.current.send("Once more"));
+    await waitFor(() => expect(result.current.events.at(-2)).toEqual({ t: "text", delta: "Again." }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it("tells the caller which tool the browser ran, and what came of it", async () => {
     replies = [
       async () => ndjson([{ t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Thank you." } }, { t: "stop", reason: "client_tool", steps: 1 }]),

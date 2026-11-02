@@ -58,14 +58,15 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
   });
 
   /** Actions the person said yes to, so their receipts open the handoff and join the record. */
-  const approved = useRef(new Map<string, ProposedAction>());
+  const approved = useRef(new Map<string, { action: ProposedAction; offTheRecord: boolean }>());
   const handled = useRef(new Set<string>());
   const [offer, setOffer] = useState<Handoff | null>(null);
 
   const { approve: approveInSession } = session;
   const approve = useCallback(
     (a: ProposedAction, token: string) => {
-      approved.current.set(a.id, a);
+      // Whether it goes in the record is decided now, when the person said yes.
+      approved.current.set(a.id, { action: a, offTheRecord: latest.current.offTheRecord });
       approveInSession(a, token);
     },
     [approveInSession],
@@ -74,8 +75,8 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
   useEffect(() => {
     for (const e of session.events) {
       if (e.t !== "receipt" || handled.current.has(e.actionId)) continue;
-      const action = approved.current.get(e.actionId);
-      if (!action) continue;
+      const entry = approved.current.get(e.actionId);
+      if (!entry) continue;
       handled.current.add(e.actionId);
       const say = latest.current.announce;
       if (e.handoff) {
@@ -87,9 +88,9 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
           say("Your message is ready.");
         }
       } else say(`Done. ${e.summary}`);
-      // Off the record, nothing is added to the record.
-      if (latest.current.offTheRecord) continue;
-      const text = ledgerText(action);
+      // Off the record when it was approved: nothing is added to the record.
+      if (entry.offTheRecord) continue;
+      const text = ledgerText(entry.action);
       void hashText(text)
         .then((textHash) => appendLedger(profileId, { at: e.at, kind: "action", how: "agent-approved", aiDrafted: true, tool: e.tool, textHash, text }, ledgerKv))
         .catch(() => say("Couldn't add this to your record."));

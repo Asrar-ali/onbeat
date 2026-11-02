@@ -490,3 +490,68 @@ describe("Ask OnBeat after Back, and off the record", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 });
+
+describe("The waiting message, with a switch and off the record decided at the yes", () => {
+  const receipt: AgentEvent = {
+    t: "receipt",
+    actionId: "a1",
+    tool: "handoff.share",
+    summary: sms.summary,
+    at: 1_800_000_000_000,
+    handoff: { kind: "sms", href: "sms:0412345678?body=Hi", title: "Running late", text: "I will be ten minutes late." },
+  };
+
+  /** Approves, goes Back and holds the receipt back until `release`. */
+  async function approvedThenBack(props: HarnessProps = {}) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    replies = [
+      async () => ndjson(asks()),
+      async () => {
+        await gate;
+        return ndjson([receipt, { t: "stop", reason: "done" }]);
+      },
+    ];
+    const view = render(<Harness {...props} />);
+    await ask("Text Sam I'm late");
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    return { release, view };
+  }
+
+  it("is reached by a switch in one step, and opens the app", async () => {
+    setScanMode("step");
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const { release } = await approvedThenBack({ scanning: true });
+    release();
+    expect(await screen.findByText("Your message is ready.")).toBeVisible();
+    const status = () => within(screen.getByRole("group", { name: "Switch controls" })).getByRole("status");
+    // It is the first thing scanned, like a question waiting.
+    await waitFor(() => expect(status()).toHaveTextContent("Questions"));
+    fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
+    expect([...document.querySelectorAll('[data-scan="item"]')].map((e) => e.textContent)).toEqual(["Open the text"]);
+    fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
+    expect(open).toHaveBeenCalledWith("sms:0412345678?body=Hi", "_self");
+    await waitFor(() => expect(screen.queryByText("Your message is ready.")).toBeNull());
+  });
+
+  it("is left out of the record when it was approved off the record, even if the record is on again by the receipt", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const { release, view } = await approvedThenBack({ offTheRecord: true });
+    view.rerender(<Harness />);
+    release();
+    await screen.findByText("Your message is ready.");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await readLedger("p1", ledgerKv)).toEqual([]);
+  });
+
+  it("goes in the record when it was approved on the record, even if off the record by the receipt", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const { release, view } = await approvedThenBack();
+    view.rerender(<Harness offTheRecord />);
+    release();
+    await screen.findByText("Your message is ready.");
+    await waitFor(async () => expect(await readLedger("p1", ledgerKv)).toHaveLength(1));
+  });
+});
+
