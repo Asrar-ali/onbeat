@@ -85,12 +85,21 @@ describe("guard", () => {
     // Only the route that was switched off.
     expect((await guard(req({ path: "/api/speak" }))).ok).toBe(true);
     expect((await guard(req({ path: "/api/assist" }))).ok).toBe(true);
+    // Sentences from keywords are made by the same models, so the same switch stops them.
+    expect((await denied(guard(req({ path: "/api/keywords" })))).status).toBe(503);
     vi.stubEnv("SUGGEST_DISABLED", "");
+    expect((await guard(req({ path: "/api/keywords" }))).ok).toBe(true);
     vi.stubEnv("SPEAK_DISABLED", "1");
     expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
     expect((await denied(guard(req({ path: "/api/speak" })))).body).toEqual({ error: "paused" });
     // The voice wake-up is the same endpoint.
     expect((await denied(guard(req({ path: "/api/speak?warm=1" })))).status).toBe(503);
+  });
+
+  it("the agent's switch stops reading documents too", async () => {
+    vi.stubEnv("AGENT_DISABLED", "1");
+    expect((await denied(guard(req({ path: "/api/document" })))).status).toBe(503);
+    expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
   });
 
   it("an unauthenticated caller learns nothing about the kill switch", async () => {

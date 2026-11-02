@@ -32,7 +32,11 @@ export interface AgentSessionDeps {
 
 export interface AgentSessionApi {
   events: AgentEvent[];
-  send(text: string, opts?: { untrusted?: boolean }): void;
+  /**
+   * Sends a message and runs a turn. `untrusted` marks document text (data, never instructions);
+   * `instruction` is what the person is asking for, sent with it as the person's own words.
+   */
+  send(text: string, opts?: { untrusted?: boolean; instruction?: string }): void;
   approve(a: ProposedAction, token: string): void;
   deny(actionId: string): void;
   stop(): void;
@@ -117,9 +121,11 @@ export class AgentSession {
     this.controller = null;
   }
 
-  send = (text: string, opts: { untrusted?: boolean } = {}): void => {
+  send = (text: string, opts: { untrusted?: boolean; instruction?: string } = {}): void => {
     const trimmed = text.trim();
     if (!trimmed) return;
+    const instruction = opts.instruction?.trim();
+    if (instruction) this.messages.push({ role: "user", content: instruction });
     // The server takes 16,000 characters a message. A document says it was cut; typing just stops there.
     const long = trimmed.length > MESSAGE_MAX_CHARS;
     const content = long ? (opts.untrusted ? `${trimmed.slice(0, MESSAGE_MAX_CHARS)}\n${CUT_NOTE}` : trimmed.slice(0, MESSAGE_MAX_CHARS)) : trimmed;

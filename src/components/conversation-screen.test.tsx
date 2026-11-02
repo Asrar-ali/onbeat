@@ -1869,3 +1869,61 @@ describe("ConversationScreen restore after a reload", () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 });
+
+describe("ConversationScreen words", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has a Words toggle, off until chosen, and says a sentence made from the words", async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        url === "/api/keywords" ? new Response(JSON.stringify({ sentences: ["I would like some tea."] }), { status: 200 }) : real(url, init),
+      ),
+    );
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    const words = screen.getByRole("button", { name: "Words" });
+    expect(words).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(words);
+    await userEvent.click(within(screen.getByRole("group", { name: "Your words" })).getByRole("button", { name: "tea" }));
+    await userEvent.click(screen.getByRole("button", { name: "Make sentences" }));
+    await userEvent.click(await screen.findByRole("button", { name: "I would like some tea." }));
+    expect(speak).toHaveBeenLastCalledWith("I would like some tea.");
+    speak.mockRestore();
+  });
+
+  it("does not save sentences made from keywords, or the words as they are, as the person's phrases", async () => {
+    const { SuggestClient } = await import("@/lib/suggest/client");
+    const real = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        url === "/api/keywords" ? new Response(JSON.stringify({ sentences: ["I would like some tea."] }), { status: 200 }) : real(url, init),
+      ),
+    );
+    const addPhrase = vi.spyOn(MemoryStore.prototype, "addPhrase");
+    const speak = vi.spyOn(h.voice, "speak");
+    await startWithMaya();
+    const clearCache = vi.spyOn(SuggestClient.prototype, "clearCache");
+    // Choosing the profile itself clears the cache; that is not what this test covers.
+    clearCache.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Words" }));
+    const group = screen.getByRole("group", { name: "Your words" });
+    await userEvent.click(within(group).getByRole("button", { name: "tea" }));
+    await userEvent.click(within(group).getByRole("button", { name: "Make sentences" }));
+    await userEvent.click(await screen.findByRole("button", { name: "I would like some tea." }));
+    await userEvent.click(within(group).getByRole("button", { name: "Speak my words" }));
+    expect(speak.mock.calls.map((c) => c[0])).toEqual(["I would like some tea.", "tea"]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(addPhrase).not.toHaveBeenCalled();
+    expect(clearCache).not.toHaveBeenCalled();
+
+    // A line the person typed is still saved.
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Tea, please{Enter}");
+    await waitFor(() => expect(addPhrase).toHaveBeenCalledWith("Tea, please", expect.anything()));
+    addPhrase.mockRestore();
+    clearCache.mockRestore();
+    speak.mockRestore();
+  });
+});

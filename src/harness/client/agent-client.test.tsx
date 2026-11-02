@@ -72,6 +72,19 @@ describe("useAgentSession", () => {
     expect(bodies[0].messages).toEqual([{ role: "user", content: "Dear patient, call us.", untrusted: true, source: "document" }]);
   });
 
+  it("sends the person's request before the document, in one turn", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const hook = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(hook.result.current.status).toBe("idle"));
+    act(() => hook.result.current.send("Dear patient, call us.", { untrusted: true, instruction: "Read this letter to me." }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    expect(bodies[0].messages).toEqual([
+      { role: "user", content: "Read this letter to me." },
+      { role: "user", content: "Dear patient, call us.", untrusted: true, source: "document" },
+    ]);
+  });
+
   it("waits for approval, then sends the grant with the action it was for", async () => {
     replies = [
       async () => ndjson([{ t: "text", delta: "Ready." }, { t: "needs_approval", action, token: "tok" }, { t: "stop", reason: "needs_approval" }]),

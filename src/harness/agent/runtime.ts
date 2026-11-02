@@ -5,11 +5,12 @@ import { checkHealthFacts, HEALTH_PACKS } from "@/harness/policy/hooks";
 import { usedTokens } from "@/harness/policy/used-tokens";
 import { logRoute } from "@/harness/router";
 import { registerCoreTools } from "@/harness/tools/core";
+import { registerDocumentTools } from "@/harness/tools/documents";
 import { toolForModelName } from "@/harness/tools/registry";
 import { retryAfterMs } from "@/lib/server/providers";
 import { sessionSecret } from "@/lib/server/session";
 import { handleCall, resolvePending, type TurnState } from "./calls";
-import { appendStep, readHistory, toModelMessages, type PastCall } from "./history";
+import { appendStep, formFieldsIn, readHistory, toModelMessages, type PastCall } from "./history";
 import { agentBackends, agentCooldown } from "./models";
 import { buildInstructions } from "./prompt";
 import { modelTools, runStep, StepAborted, type StepOutcome } from "./step";
@@ -45,6 +46,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
   const maxSteps = opts.maxSteps ?? AGENT_LIMITS.maxSteps;
   const maxOutputTokens = opts.maxOutputTokens ?? AGENT_LIMITS.maxOutputTokens;
   registerCoreTools();
+  registerDocumentTools();
   // Steps count across the turns of one request (browser tools, approvals), from what the browser says.
   let steps = Math.min(maxSteps, Math.max(0, Math.floor(req.continuation?.steps ?? 0)));
 
@@ -62,6 +64,9 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
       pack: req.pack,
       maxReplyWords: adaptation(req.ability.mode, DEFAULT_ABILITY).maxReplyWords,
       signal,
+      get formFields() {
+        return formFieldsIn(history);
+      },
       checkHealth: (draft) => checkHealthFacts(draft, sources, (messages) => backends.ask(messages, signal)),
     };
     const state: TurnState = {

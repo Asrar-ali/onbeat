@@ -42,6 +42,12 @@ function phoneDigits(texts: string[]): string[] {
 /** True when the recipient's number appears in untrusted text but not in what the person typed or their notes. */
 function untrustedRecipient(args: unknown, trust: Trust): boolean {
   const to = args && typeof args === "object" ? (args as { to?: unknown }).to : undefined;
+  // An email address: the same test, on the address itself.
+  if (typeof to === "string" && to.includes("@")) {
+    const address = to.trim().toLowerCase();
+    const mentions = (texts: string[]) => texts.some((t) => t.toLowerCase().includes(address));
+    return mentions(trust.untrusted) && !mentions([...trust.user, ...(trust.known ?? [])]);
+  }
   const digits = typeof to === "string" ? to.replace(/\D/g, "") : "";
   if (digits.length < 3) return false;
   // The same number, give or take a country code in front.
