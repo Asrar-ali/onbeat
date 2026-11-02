@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useCapacity } from "@/harness/ability/capacity-context";
 import { ScanRegion } from "@/harness/input/selectable";
 import { exportLedger, keepMyWords, readLedger, setKeepMyWords, type LedgerEntry } from "@/harness/ledger/ledger";
 import type { KeyValue } from "@/lib/profiles/kv";
@@ -33,7 +34,24 @@ function saveFile(name: string, json: string): void {
  * Your record: what you said and what you let OnBeat do, with how each was made and whether OnBeat
  * drafted it. It stays on this device unless you export it.
  */
-export function LedgerView({ profileId, kv, onDone, announce }: { profileId: string; kv?: KeyValue; onDone: () => void; announce?: (text: string) => void }) {
+export function LedgerView(props: Props) {
+  return (
+    <ScanRegion group="composer">
+      <RecordBody {...props} />
+    </ScanRegion>
+  );
+}
+
+interface Props {
+  profileId: string;
+  kv?: KeyValue;
+  onDone: () => void;
+  announce?: (text: string) => void;
+}
+
+function RecordBody({ profileId, kv, onDone, announce }: Props) {
+  const { adaptation } = useCapacity();
+  const size = { minHeight: adaptation.targetPx };
   const [entries, setEntries] = useState<LedgerEntry[] | null>(null);
   const [keep, setKeep] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -76,21 +94,20 @@ export function LedgerView({ profileId, kv, onDone, announce }: { profileId: str
 
   const list = entries ?? [];
   return (
-    <ScanRegion group="composer">
     <section aria-labelledby="record-heading" className={`${screenCard} flex max-w-3xl flex-col gap-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="record-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance">
           Your record
         </h2>
-        <button type="button" className={secondaryButton} onClick={onDone}>
+        <button type="button" className={secondaryButton} style={size} onClick={onDone}>
           Done
         </button>
       </div>
       <p className="max-w-[60ch] text-body">This is a list of what you said and what you let OnBeat do. It stays on this device unless you save it.</p>
 
       <div className="flex flex-col gap-1">
-        <label className="flex min-h-12 items-center gap-3 text-body font-bold">
-          <input type="checkbox" className="size-6" checked={keep} onChange={(e) => void toggleKeep(e.target.checked)} />
+        <label style={size} className="flex min-h-12 items-center gap-3 text-body font-bold">
+          <input type="checkbox" style={{ width: Math.max(24, adaptation.targetPx / 2), height: Math.max(24, adaptation.targetPx / 2) }} checked={keep} onChange={(e) => void toggleKeep(e.target.checked)} />
           Keep my words in the record
         </label>
         <p className={hint}>Off: the record keeps a code for each line, not the words.</p>
@@ -119,11 +136,10 @@ export function LedgerView({ profileId, kv, onDone, announce }: { profileId: str
       )}
 
       <div>
-        <button type="button" className={primaryButton} onClick={() => void exportNow()}>
+        <button type="button" className={primaryButton} style={size} onClick={() => void exportNow()}>
           Export my record
         </button>
       </div>
     </section>
-    </ScanRegion>
   );
 }

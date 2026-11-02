@@ -1,0 +1,112 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Handoff, ProposedAction } from "@/harness/agent/types";
+import { useAgentSession, type AgentSessionApi, type AgentSessionDeps } from "@/harness/client/agent-client";
+import { appendLedger, hashText } from "@/harness/ledger/ledger";
+import type { MemoryStore } from "@/lib/memory/store";
+import type { KeyValue } from "@/lib/profiles/kv";
+import { handoffSaid, openHandoff } from "./handoff";
+import { ledgerText } from "./model";
+
+/** What the screen needs from the agent: its conversation, and a handoff waiting for a tap. */
+export interface AgentHostState {
+  session: AgentSessionApi;
+  /** Something the person approved that could not be opened without a tap (they left the Ask screen first). */
+  offer: Handoff | null;
+  openOffer: () => void;
+  dismissOffer: () => void;
+}
+
+/** Tools that change what the person has saved: the screen's notes, phrases and cached replies are stale after them. */
+const CHANGING_TOOLS = new Set(["phrase.save", "notes.propose"]);
+
+interface Props {
+  profileId: string;
+  memory: () => Promise<MemoryStore>;
+  /** Off the record: the conversation is not kept on this device and approved actions are not added to the record. */
+  offTheRecord: boolean;
+  /** The Ask screen is showing, so an approved handoff can open straight away. */
+  autoOpen: boolean;
+  announce: (text: string) => void;
+  /** Notes or phrases were changed by the agent. */
+  onChanged?: () => void;
+  onState: (state: AgentHostState | null) => void;
+  /** Replaces the browser's own storage and network (tests). */
+  deps?: Partial<AgentSessionDeps>;
+  ledgerKv?: KeyValue;
+}
+
+/**
+ * The agent's conversation and what must keep happening whether or not the Ask screen is open: a
+ * receipt for something the person approved opens their app (or offers to) and joins their record,
+ * even if they went Back while it ran. Loaded the first time Ask OnBeat is opened; renders nothing.
+ */
+export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce, onChanged, onState, deps, ledgerKv }: Props) {
+  const latest = useRef({ offTheRecord, autoOpen, announce, onChanged });
+  useEffect(() => {
+    latest.current = { offTheRecord, autoOpen, announce, onChanged };
+  });
+
+  const session = useAgentSession(profileId, {
+    memory,
+    shouldPersist: () => !latest.current.offTheRecord,
+    onClientTool: (tool, result) => {
+      if (result.ok && CHANGING_TOOLS.has(tool)) latest.current.onChanged?.();
+    },
+    ...deps,
+  });
+
+  /** Actions the person said yes to, so their receipts open the handoff and join the record. */
+  const approved = useRef(new Map<string, ProposedAction>());
+  const handled = useRef(new Set<string>());
+  const [offer, setOffer] = useState<Handoff | null>(null);
+
+  const { approve: approveInSession } = session;
+  const approve = useCallback(
+    (a: ProposedAction, token: string) => {
+      approved.current.set(a.id, a);
+      approveInSession(a, token);
+    },
+    [approveInSession],
+  );
+
+  useEffect(() => {
+    for (const e of session.events) {
+      if (e.t !== "receipt" || handled.current.has(e.actionId)) continue;
+      const action = approved.current.get(e.actionId);
+      if (!action) continue;
+      handled.current.add(e.actionId);
+      const say = latest.current.announce;
+      if (e.handoff) {
+        const handoff = e.handoff;
+        if (latest.current.autoOpen) void openHandoff(handoff).then((r) => say(handoffSaid(r)));
+        else {
+          // Not on the Ask screen: an app opening by itself may be blocked, so the person is asked to tap.
+          setOffer(handoff);
+          say("Your message is ready.");
+        }
+      } else say(`Done. ${e.summary}`);
+      // Off the record, nothing is added to the record.
+      if (latest.current.offTheRecord) continue;
+      const text = ledgerText(action);
+      void hashText(text)
+        .then((textHash) => appendLedger(profileId, { at: e.at, kind: "action", how: "agent-approved", aiDrafted: true, tool: e.tool, textHash, text }, ledgerKv))
+        .catch(() => say("Couldn't add this to your record."));
+    }
+  }, [session.events, profileId, ledgerKv]);
+
+  const openOffer = useCallback(() => {
+    if (!offer) return;
+    void openHandoff(offer).then((r) => latest.current.announce(handoffSaid(r)));
+    setOffer(null);
+  }, [offer]);
+  const dismissOffer = useCallback(() => setOffer(null), []);
+
+  const { events, status, send, deny, stop, clear } = session;
+  useEffect(() => {
+    onState({ session: { events, status, send, approve, deny, stop, clear }, offer, openOffer, dismissOffer });
+  }, [events, status, send, approve, deny, stop, clear, offer, openOffer, dismissOffer, onState]);
+  useEffect(() => () => onState(null), [onState]);
+  return null;
+}

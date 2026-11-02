@@ -276,6 +276,49 @@ describe("useAgentSession", () => {
     expect(result.current.events[0]).toEqual({ t: "user", text: "What should I say?", withContext: true });
   });
 
+  it("writes nothing to the device, and loads nothing, while shouldPersist says no; what was said then is never kept", async () => {
+    replies = [
+      async () => ndjson([{ t: "text", delta: "One." }, { t: "stop", reason: "done" }]),
+      async () => ndjson([{ t: "text", delta: "Two." }, { t: "stop", reason: "done" }]),
+    ];
+    const d = await deps();
+    const kept = { v: 1, sessionId: "s", messages: [], events: [{ t: "user", text: "Earlier" }] };
+    await d.kv.set("agent-session:p1", kept);
+    const set = vi.spyOn(d.kv, "set");
+    let keeping = false;
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, shouldPersist: () => keeping }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(result.current.events).toEqual([]);
+    act(() => result.current.send("Off the record"));
+    await waitFor(() => expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "done" }));
+    // Back on the record: this conversation still stays off the device, even for what is said next.
+    keeping = true;
+    act(() => result.current.send("Now on the record"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(set).not.toHaveBeenCalled();
+    expect(await d.kv.get("agent-session:p1")).toEqual(kept);
+
+    // A fresh conversation is kept again.
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }])];
+    act(() => result.current.clear());
+    act(() => result.current.send("New"));
+    await waitFor(() => expect(set).toHaveBeenCalled());
+  });
+
+  it("tells the caller which tool the browser ran, and what came of it", async () => {
+    replies = [
+      async () => ndjson([{ t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Thank you." } }, { t: "stop", reason: "client_tool", steps: 1 }]),
+      async () => ndjson([{ t: "stop", reason: "done" }]),
+    ];
+    const d = await deps();
+    const onClientTool = vi.fn();
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, onClientTool }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Save it"));
+    await waitFor(() => expect(onClientTool).toHaveBeenCalledWith("phrase.save", { id: "c1", ok: true, result: { saved: true } }));
+  });
+
   it("sends an untrusted line with its source", async () => {
     replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
     const d = await deps();

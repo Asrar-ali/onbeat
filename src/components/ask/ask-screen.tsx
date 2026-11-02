@@ -5,11 +5,9 @@ import { useCapacity } from "@/harness/ability/capacity-context";
 import { ScanRegion } from "@/harness/input/selectable";
 import type { AgentSessionApi } from "@/harness/client/agent-client";
 import type { ProposedAction } from "@/harness/agent/types";
-import { appendLedger, hashText } from "@/harness/ledger/ledger";
-import type { KeyValue } from "@/lib/profiles/kv";
 import { ApprovalCard } from "./approval-card";
 import { handoffSaid, openHandoff } from "./handoff";
-import { conversationContext, ledgerText, pendingApprovals, toItems } from "./model";
+import { conversationContext, pendingApprovals, toItems } from "./model";
 import { ReceiptCard } from "./receipt-card";
 import { fieldLabel, hint, primaryButton, quietButton, screenCard, secondaryButton, textArea } from "../ui";
 
@@ -25,14 +23,11 @@ interface ConversationLine {
 }
 
 interface Props {
-  profileId: string;
   session: AgentSessionApi;
   onClose: () => void;
   announce: (text: string) => void;
   /** The conversation on the main screen, given to the agent only when the person asks. */
   conversation?: ConversationLine[];
-  /** Where the record is kept; the browser's own by default. */
-  ledgerKv?: KeyValue;
 }
 
 const subscribeOnline = (fn: () => void) => {
@@ -45,7 +40,16 @@ const subscribeOnline = (fn: () => void) => {
 };
 const isOnline = () => navigator.onLine !== false;
 
-export function AskScreen({ profileId, session, onClose, announce, conversation, ledgerKv }: Props) {
+/** The Ask OnBeat screen. Receipts (opening the person's app, the record) are handled by AgentHost, not here. */
+export function AskScreen(props: Props) {
+  return (
+    <ScanRegion group="composer">
+      <AskBody {...props} />
+    </ScanRegion>
+  );
+}
+
+function AskBody({ session, onClose, announce, conversation }: Props) {
   const { events, status, send, approve, deny, clear } = session;
   const { adaptation } = useCapacity();
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
@@ -54,9 +58,6 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const headingRef = useRef<HTMLHeadingElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
-  /** Actions the person said yes to here, so their receipts open the handoff and join the record. */
-  const approved = useRef(new Map<string, ProposedAction>());
-  const handled = useRef(new Set<string>());
   const busy = status === "running" || status === "waiting_approval";
   const offline = !online || status === "offline";
   const context = conversationContext(conversation ?? []);
@@ -67,22 +68,6 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
 
   const items = toItems(events);
   const cards = pendingApprovals(events, answered, status === "waiting_approval");
-
-  // A receipt for something approved here: open the person's app, and add it to their record.
-  useEffect(() => {
-    for (const e of events) {
-      if (e.t !== "receipt" || handled.current.has(e.actionId)) continue;
-      const action = approved.current.get(e.actionId);
-      if (!action) continue;
-      handled.current.add(e.actionId);
-      if (e.handoff) void openHandoff(e.handoff).then((r) => announce(handoffSaid(r)));
-      else announce(`Done. ${e.summary}`);
-      const text = ledgerText(action);
-      void hashText(text)
-        .then((textHash) => appendLedger(profileId, { at: e.at, kind: "action", how: "agent-approved", aiDrafted: true, tool: e.tool, textHash, text }, ledgerKv))
-        .catch(() => announce("Couldn't add this to your record."));
-    }
-  }, [events, profileId, ledgerKv, announce]);
 
   // A turn that finishes is read out once; a question waiting for a yes is said as soon as it arrives.
   const lastStatus = useRef(status);
@@ -113,7 +98,6 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
 
   const answer = (id: string) => setAnswered((s) => new Set(s).add(id));
   const onApprove = (a: ProposedAction, token: string) => {
-    approved.current.set(a.id, a);
     answer(a.id);
     approve(a, token);
   };
@@ -134,7 +118,6 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
   const statusText = offline ? OFFLINE_TEXT : status === "running" ? "OnBeat is working on it." : status === "waiting_approval" ? "Waiting for your OK." : "";
 
   return (
-    <ScanRegion group="composer">
     <section aria-labelledby="ask-heading" className={`${screenCard} flex max-w-3xl flex-col gap-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="ask-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance">
@@ -222,8 +205,8 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
           }}
         />
         {context && (
-          <label className="flex min-h-12 items-center gap-3 text-body">
-            <input type="checkbox" className="size-6" checked={withConversation} onChange={(e) => setWithConversation(e.target.checked)} />
+          <label style={size} className="flex min-h-12 items-center gap-3 text-body">
+            <input type="checkbox" style={{ width: Math.max(24, adaptation.targetPx / 2), height: Math.max(24, adaptation.targetPx / 2) }} checked={withConversation} onChange={(e) => setWithConversation(e.target.checked)} />
             Include the conversation so far
           </label>
         )}
@@ -234,6 +217,5 @@ export function AskScreen({ profileId, session, onClose, announce, conversation,
         </div>
       </form>
     </section>
-    </ScanRegion>
   );
 }

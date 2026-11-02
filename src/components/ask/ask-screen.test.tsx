@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
-import { adaptation, capacityMode } from "@/harness/ability/capacity";
+import { adaptation } from "@/harness/ability/capacity";
 import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 import { encodeEvent } from "@/harness/agent/events";
 import type { AgentEvent, AgentTurnRequest, ProposedAction } from "@/harness/agent/types";
@@ -10,7 +10,9 @@ import { ScanProvider } from "@/harness/input/use-scanning";
 import { forgetSettings, setScanMode } from "@/lib/settings";
 import { TopBar } from "../top-bar";
 import { StopButton } from "./stop-button";
-import { useAgentSession } from "@/harness/client/agent-client";
+import { AgentHost, type AgentHostState } from "./agent-host";
+import { HandoffBanner } from "./handoff-banner";
+import { useState } from "react";
 import { hashText, keepMyWords, readLedger, setKeepMyWords } from "@/harness/ledger/ledger";
 import { MemoryStore } from "@/lib/memory/store";
 import { memoryKeyValue, type KeyValue } from "@/lib/profiles/kv";
@@ -43,15 +45,43 @@ let ledgerKv: KeyValue;
 const announce = vi.fn();
 const onClose = vi.fn();
 
-function Harness({ conversation, minimal = false }: { conversation?: { speaker: "partner" | "user"; text: string; untrusted?: boolean }[]; minimal?: boolean }) {
-  const [deps] = [{ fetchImpl: fetchImpl as unknown as typeof fetch, memory: () => MemoryStore.create(), ability: async () => ({ summary: "Capacity: full.", mode: "full" as const, lowEnergy: false }), kv: memoryKeyValue(), online: () => navigator.onLine !== false }];
-  const session = useAgentSession("p1", deps);
-  const value = minimal
-    ? { profile: DEFAULT_ABILITY, mode: capacityMode({ profile: DEFAULT_ABILITY, energyToday: "low" }), adaptation: adaptation("minimal", DEFAULT_ABILITY) }
-    : { profile: DEFAULT_ABILITY, mode: "full" as const, adaptation: adaptation("full", DEFAULT_ABILITY) };
+interface HarnessProps {
+  conversation?: { speaker: "partner" | "user"; text: string; untrusted?: boolean }[];
+  minimal?: boolean;
+  scanning?: boolean;
+  offTheRecord?: boolean;
+  /** Where the conversation is kept; shared with a test that wants to look at it or seed it. */
+  kv?: KeyValue;
+  onChanged?: () => void;
+}
+
+/** The pieces the app puts together: the host that keeps the agent, the top bar's Stop, a banner, and the Ask screen. */
+function Harness({ conversation, minimal = false, scanning = false, offTheRecord = false, kv, onChanged }: HarnessProps) {
+  const [state, setState] = useState<AgentHostState | null>(null);
+  const [showAsk, setShowAsk] = useState(true);
+  const [deps] = useState(() => ({ fetchImpl: fetchImpl as unknown as typeof fetch, ability: async () => ({ summary: "Capacity: full.", mode: "full" as const, lowEnergy: false }), kv: kv ?? memoryKeyValue(), online: () => navigator.onLine !== false }));
+  const base = minimal || scanning ? adaptation("minimal", DEFAULT_ABILITY) : adaptation("full", DEFAULT_ABILITY);
+  const value = { profile: DEFAULT_ABILITY, mode: minimal || scanning ? ("minimal" as const) : ("full" as const), adaptation: scanning ? { ...base, scanning: true, confirmAmbiguous: false } : base };
+  const running = state?.session.status === "running" || state?.session.status === "waiting_approval";
   return (
     <CapacityProvider value={value}>
-      <AskScreen profileId="p1" session={session} onClose={onClose} announce={announce} conversation={conversation} ledgerKv={ledgerKv} />
+      <ScanProvider>
+        <AgentHost profileId="p1" memory={() => MemoryStore.create()} offTheRecord={offTheRecord} autoOpen={showAsk} announce={announce} onChanged={onChanged} onState={setState} deps={deps} ledgerKv={ledgerKv} />
+        <TopBar stop={<StopButton active={running} onStop={() => state?.session.stop()} />} />
+        {state?.offer && <HandoffBanner handoff={state.offer} onOpen={state.openOffer} onDismiss={state.dismissOffer} />}
+        {showAsk && state && (
+          <AskScreen
+            session={state.session}
+            onClose={() => {
+              onClose();
+              setShowAsk(false);
+            }}
+            announce={announce}
+            conversation={conversation}
+          />
+        )}
+        {!showAsk && <p>Back on the main screen</p>}
+      </ScanProvider>
     </CapacityProvider>
   );
 }
@@ -210,11 +240,7 @@ describe("AskScreen", () => {
       messages: [],
       events: [{ t: "user", text: "Text Sam" }, { t: "receipt", actionId: "old", tool: "handoff.share", summary: "Opened a text.", at: 1, handoff: { kind: "sms", href: "sms:1", title: "t", text: "x" } }],
     });
-    function Again() {
-      const session = useAgentSession("p1", { fetchImpl: fetchImpl as unknown as typeof fetch, memory: () => MemoryStore.create(), ability: async () => ({ summary: "", mode: "full", lowEnergy: false }), kv, online: () => true });
-      return <AskScreen profileId="p1" session={session} onClose={onClose} announce={announce} ledgerKv={ledgerKv} />;
-    }
-    render(<Again />);
+    render(<Harness kv={kv} />);
     expect(await screen.findByRole("region", { name: "Done" })).toBeVisible();
     expect(open).not.toHaveBeenCalled();
     expect(await readLedger("p1", ledgerKv)).toEqual([]);
@@ -308,27 +334,13 @@ describe("AskScreen", () => {
 });
 
 describe("AskScreen with a switch", () => {
-  /** The top bar's Stop and the screen, the way the app puts them together. */
-  function Bar() {
-    const session = useAgentSession("p1", { fetchImpl: fetchImpl as unknown as typeof fetch, memory: () => MemoryStore.create(), ability: async () => ({ summary: "", mode: "minimal", lowEnergy: true }), kv: memoryKeyValue(), online: () => true });
-    const running = session.status === "running" || session.status === "waiting_approval";
-    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: { ...adaptation("minimal", DEFAULT_ABILITY), scanning: true, confirmAmbiguous: false } };
-    return (
-      <CapacityProvider value={value}>
-        <ScanProvider>
-          <TopBar stop={<StopButton active={running} onStop={session.stop} />} />
-          <AskScreen profileId="p1" session={session} onClose={onClose} announce={announce} ledgerKv={ledgerKv} />
-        </ScanProvider>
-      </CapacityProvider>
-    );
-  }
   beforeEach(() => setScanMode("step"));
   const key = (k: string, code = k === " " ? "Space" : k) => fireEvent.keyDown(document.body, { key: k, code });
   const marked = (kind: string) => [...document.querySelectorAll(`[data-scan="${kind}"]`)].map((el) => el.getAttribute("aria-label") ?? el.textContent?.replace(/s+/g, " ").trim());
 
   it("scans Stop and the waiting question first, Stop before the answers", async () => {
     replies = [async () => ndjson(asks())];
-    render(<Bar />);
+    render(<Harness scanning />);
     // Nothing is running yet: the top bar and the screen are scanned in their usual order.
     expect(screen.getByRole("group", { name: "Switch controls" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
@@ -349,7 +361,7 @@ describe("AskScreen with a switch", () => {
 
   it("Stop, chosen by the switch, drops the waiting question", async () => {
     replies = [async () => ndjson(asks())];
-    render(<Bar />);
+    render(<Harness scanning />);
     await userEvent.type(screen.getByLabelText("What do you need?"), "Text Sam");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByRole("button", { name: "Do it" });
@@ -359,5 +371,122 @@ describe("AskScreen with a switch", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Do it" })).toBeNull());
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Ask OnBeat after Back, and off the record", () => {
+  const receipt = (over: Partial<Extract<AgentEvent, { t: "receipt" }>> = {}): AgentEvent => ({
+    t: "receipt",
+    actionId: "a1",
+    tool: "handoff.share",
+    summary: sms.summary,
+    at: 1_800_000_000_000,
+    handoff: { kind: "sms", href: "sms:0412345678?body=Hi", title: "Running late", text: "I will be ten minutes late." },
+    ...over,
+  });
+
+  it("still handles the receipt when you go Back while it runs: the record is written and the app is offered with a tap", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    replies = [
+      async () => ndjson(asks()),
+      async () => {
+        await gate;
+        return ndjson([receipt(), { t: "stop", reason: "done" }]);
+      },
+    ];
+    render(<Harness />);
+    await ask("Text Sam I'm late");
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("Back on the main screen")).toBeVisible();
+    release();
+
+    // The record is written although the screen is gone...
+    await waitFor(async () => expect(await readLedger("p1", ledgerKv)).toHaveLength(1));
+    // ...and, with nobody to tap, the app is offered rather than opened by itself.
+    expect(await screen.findByText("Your message is ready.")).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Open the text" }));
+    expect(open).toHaveBeenCalledWith("sms:0412345678?body=Hi", "_self");
+    expect(screen.queryByText("Your message is ready.")).toBeNull();
+  });
+
+  it("keeps nothing of the conversation and adds nothing to the record while off the record", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const kv = memoryKeyValue();
+    const writes: string[] = [];
+    const set = kv.set.bind(kv);
+    kv.set = async (key, value) => {
+      writes.push(key);
+      return set(key, value);
+    };
+    replies = [async () => ndjson(asks()), async () => ndjson([receipt(), { t: "stop", reason: "done" }])];
+    render(<Harness offTheRecord kv={kv} />);
+    await ask("Text Sam I'm late");
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+    await screen.findByRole("region", { name: "Done" });
+    // The words still go to the person's app, but they are not recorded and nothing is kept.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await readLedger("p1", ledgerKv)).toEqual([]);
+    expect(writes.filter((k) => k.startsWith("agent-session:"))).toEqual([]);
+  });
+
+  it("does not load what was kept before when it starts off the record", async () => {
+    const kv = memoryKeyValue();
+    await kv.set("agent-session:p1", { v: 1, sessionId: "s", messages: [], events: [{ t: "user", text: "Earlier words" }] });
+    render(<Harness offTheRecord kv={kv} />);
+    expect(await screen.findByRole("group", { name: "Ideas to start with" })).toBeVisible();
+    expect(screen.queryByText(/Earlier words/)).toBeNull();
+  });
+
+  it("stays off this device for the rest of that conversation, even after going back on the record", async () => {
+    const kv = memoryKeyValue();
+    const writes: string[] = [];
+    const set = kv.set.bind(kv);
+    kv.set = async (key, value) => {
+      writes.push(key);
+      return set(key, value);
+    };
+    replies = [async () => ndjson([{ t: "text", delta: "One." }, { t: "stop", reason: "done" }]), async () => ndjson([{ t: "text", delta: "Two." }, { t: "stop", reason: "done" }]), async () => ndjson([{ t: "text", delta: "Three." }, { t: "stop", reason: "done" }])];
+    const { rerender } = render(<Harness kv={kv} />);
+    await ask("First");
+    await screen.findByText("One.");
+    await waitFor(() => expect(writes).toContain("agent-session:p1"));
+    const before = writes.length;
+
+    rerender(<Harness kv={kv} offTheRecord />);
+    await ask("Second, off the record");
+    await screen.findByText("Two.");
+    rerender(<Harness kv={kv} />);
+    await ask("Third");
+    await screen.findByText("Three.");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(writes.length).toBe(before);
+  });
+
+  it("tells the app when the agent saved a phrase or a note", async () => {
+    const onChanged = vi.fn();
+    replies = [
+      async () => ndjson([{ t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Thank you." } }, { t: "stop", reason: "client_tool", steps: 1 }]),
+      async () => ndjson([{ t: "text", delta: "Saved." }, { t: "stop", reason: "done" }]),
+    ];
+    render(<Harness onChanged={onChanged} />);
+    await ask("Save thank you as a phrase");
+    await screen.findByText("Saved.");
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not, when the agent only looked", async () => {
+    const onChanged = vi.fn();
+    replies = [
+      async () => ndjson([{ t: "client_tool", id: "c1", tool: "notes.search", args: { query: "physio" } }, { t: "stop", reason: "client_tool", steps: 1 }]),
+      async () => ndjson([{ t: "text", delta: "Nothing." }, { t: "stop", reason: "done" }]),
+    ];
+    render(<Harness onChanged={onChanged} />);
+    await ask("Find my physio");
+    await screen.findByText("Nothing.");
+    expect(onChanged).not.toHaveBeenCalled();
   });
 });

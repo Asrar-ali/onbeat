@@ -12,6 +12,16 @@ export const HANDOFF_AGAIN: Record<Handoff["kind"], string> = {
   print: "Print again",
 };
 
+/** The button that opens it the first time, when it could not open by itself. */
+export const HANDOFF_OPEN: Record<Handoff["kind"], string> = {
+  sms: "Open the text",
+  email: "Open the email",
+  call: "Call now",
+  share: "Share it",
+  ics: "Save the calendar file",
+  print: "Print it",
+};
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "onbeat";
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

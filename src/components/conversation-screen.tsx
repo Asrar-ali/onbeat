@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { Sparkle } from "@phosphor-icons/react";
+import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
-import { useAgentSession } from "@/harness/client/agent-client";
+import { forgetAgentSession } from "@/harness/client/forget-session";
 import { ScanProvider } from "@/harness/input/use-scanning";
 import { saveAbility } from "@/harness/ability/store";
 import { usePartnerRoom } from "@/harness/partner/use-partner-room";
@@ -61,8 +62,8 @@ import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } fro
 import { describeVoice, engineOf, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
-import { AskScreen } from "./ask/ask-screen";
-import { LedgerView } from "./ask/ledger-view";
+import type { AgentHostState } from "./ask/agent-host";
+import { HandoffBanner } from "./ask/handoff-banner";
 import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
@@ -90,6 +91,11 @@ import { Thread } from "./thread";
 import { TopBar } from "./top-bar";
 import { Tray } from "./tray";
 import { VoiceStatus } from "./voice-status";
+
+// Ask OnBeat is only loaded when someone opens it, so it adds nothing to a first visit.
+const AgentHost = dynamic(() => import("./ask/agent-host").then((m) => m.AgentHost), { ssr: false });
+const AskScreen = dynamic(() => import("./ask/ask-screen").then((m) => m.AskScreen), { ssr: false });
+const LedgerView = dynamic(() => import("./ask/ledger-view").then((m) => m.LedgerView), { ssr: false });
 
 const subscribeNever = () => () => {};
 const askButton = "flex min-h-12 items-center gap-2 rounded-full border-2 border-ink bg-raised px-4 text-label font-bold shadow-lift sm:text-body";
@@ -284,18 +290,24 @@ function Screen() {
 
   const activeProfileId = demo ? null : (registry?.active()?.id ?? null);
 
-  // Ask OnBeat's conversation lives here, not in its screen, so Stop in the top bar reaches it from every screen.
+  // Ask OnBeat's conversation is kept by AgentHost, loaded the first time Ask is opened and then kept
+  // mounted, so a receipt is handled even after Back and Stop in the top bar reaches the run from every screen.
   // It uses the notes the app already has open.
   const memoryRef = useRef<MemoryStore | null>(null);
   useEffect(() => {
     memoryRef.current = memory;
   }, [memory]);
-  const agent = useAgentSession(activeProfileId ?? "none", {
-    memory: async () => {
-      if (!memoryRef.current) throw new Error("Notes are not open");
-      return memoryRef.current;
-    },
-  });
+  const agentMemory = useCallback(async () => {
+    if (!memoryRef.current) throw new Error("Notes are not open");
+    return memoryRef.current;
+  }, []);
+  const [askLoaded, setAskLoaded] = useState(false);
+  const [agent, setAgent] = useState<AgentHostState | null>(null);
+
+  // Off the record: what Ask OnBeat kept of this profile is removed, and nothing more is kept until it is off again.
+  useEffect(() => {
+    if (settings.offTheRecord && activeProfileId) void forgetAgentSession(activeProfileId);
+  }, [settings.offTheRecord, activeProfileId]);
 
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
@@ -464,6 +476,25 @@ function Screen() {
 
   const notes = useMemo(() => (memory ? memory.notes() : []), [memory, notesVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const [phrasesVersion, setPhrasesVersion] = useState(0);
+
+  // The agent saved a note or phrase: what is on screen and the cached replies are out of date.
+  const agentChanged = useRef(() => {});
+  useEffect(() => {
+    agentChanged.current = () => {
+      client?.clearCache();
+      setNotesVersion((v) => v + 1);
+      setPhrasesVersion((v) => v + 1);
+      if ((state.partnerId && !memory?.getNote(state.partnerId)) || (state.placeId && !memory?.getNote(state.placeId))) {
+        dispatch({
+          type: "setContext",
+          partnerId: state.partnerId && memory?.getNote(state.partnerId) ? state.partnerId : undefined,
+          placeId: state.placeId && memory?.getNote(state.placeId) ? state.placeId : undefined,
+        });
+      }
+    };
+  });
+  const onAgentChanged = useCallback(() => agentChanged.current(), []);
+
   const quickPhrases = useMemo(
     () => (memory ? memory.quickPhrases({ partnerId: state.partnerId, placeId: state.placeId }) : []),
     [memory, state.partnerId, state.placeId, notesVersion, phrasesVersion], // eslint-disable-line react-hooks/exhaustive-deps
@@ -577,15 +608,16 @@ function Screen() {
     hearing?.stop();
     gapTimer.reset();
     shown.reset();
+    setAskLoaded(true);
     leaveConversation("ask");
   };
 
   /** The Stop in the top bar: the voice, the agent's run, and anything waiting for a yes. */
   const stopEverything = () => {
     if (state.speaking) stop();
-    agent.stop();
+    agent?.session.stop();
   };
-  const somethingToStop = state.speaking !== null || agent.status === "running" || agent.status === "waiting_approval";
+  const somethingToStop = state.speaking !== null || agent?.session.status === "running" || agent?.session.status === "waiting_approval";
 
   /** Clears the screen for the next conversation; who, where and listening stay as they are. */
   const newConversation = () => {
@@ -900,6 +932,18 @@ function Screen() {
         }
       >
         <h1 className="sr-only">{view === "conversation" ? "Conversation" : "OnBeat"}</h1>
+        {askLoaded && memory && activeProfileId && (
+          <AgentHost
+            key={activeProfileId}
+            profileId={activeProfileId}
+            memory={agentMemory}
+            offTheRecord={settings.offTheRecord}
+            autoOpen={view === "ask"}
+            announce={announce}
+            onChanged={onAgentChanged}
+            onState={setAgent}
+          />
+        )}
         <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "px-4 pt-3" : "pb-4"}`}>
           {inConversation && capacity.needsCheckIn && (
             <EnergyCheckIn
@@ -911,6 +955,7 @@ function Screen() {
             />
           )}
           {unsavedNotice && <Notice text={unsavedNotice} onDismiss={() => setUnsavedDismissed(true)} />}
+          {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
           {replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
         </div>
@@ -928,11 +973,10 @@ function Screen() {
         {view === "demo-picker" && (
           <ProfilePicker personas={personas} onChoose={(p) => void startDemo(p)} onBack={back ?? (() => setView("setup"))} />
         )}
-        {view === "ask" && memory && activeProfileId && (
+        {view === "ask" && memory && activeProfileId && agent && (
           <AskScreen
             key={activeProfileId}
-            profileId={activeProfileId}
-            session={agent}
+            session={agent.session}
             announce={announce}
             conversation={state.turns}
             onClose={() => {

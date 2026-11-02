@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeEvent } from "@/harness/agent/events";
+import type { AgentEvent } from "@/harness/agent/types";
+import * as forgetSession from "@/harness/client/forget-session";
 import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
@@ -907,6 +910,42 @@ describe("ConversationScreen learning", () => {
 });
 
 describe("ConversationScreen Ask OnBeat", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Answers the agent route with the given turns, one after another. */
+  function agentSays(...turns: AgentEvent[][]) {
+    const fetchStub = vi.fn(async (url: RequestInfo | URL) => {
+      if (!String(url).endsWith("/api/agent")) return new Response("", { status: 200 });
+      const next = turns.shift() ?? [{ t: "stop" as const, reason: "done" as const }];
+      return new Response(next.map(encodeEvent).join(""), { status: 200, headers: { "content-type": "application/x-ndjson" } });
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    return fetchStub;
+  }
+
+  it("shows a phrase the agent saved when you go back, with no reload", async () => {
+    agentSays(
+      [{ t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Thank you very much." } }, { t: "stop", reason: "client_tool", steps: 1 }],
+      [{ t: "text", delta: "Saved." }, { t: "stop", reason: "done" }],
+    );
+    await setUpPriya();
+    expect(screen.queryByRole("group", { name: "Your phrases" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+    await userEvent.type(await screen.findByLabelText("What do you need?"), "Save thank you very much{Enter}");
+    await screen.findByText("Saved.");
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    const row = await screen.findByRole("group", { name: "Your phrases" });
+    expect(within(row).getByRole("button", { name: "Thank you very much." })).toBeVisible();
+  });
+
+  it("removes what Ask OnBeat kept as soon as off the record goes on", async () => {
+    const forget = vi.spyOn(forgetSession, "forgetAgentSession").mockResolvedValue();
+    await setUpPriya();
+    expect(forget).not.toHaveBeenCalled();
+    act(() => setOffTheRecord(true));
+    await waitFor(() => expect(forget).toHaveBeenCalledWith(expect.any(String)));
+  });
+
   it("opens Ask OnBeat from the top bar and goes back to the conversation", async () => {
     await setUpPriya();
     await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
