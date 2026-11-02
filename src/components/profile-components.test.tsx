@@ -45,6 +45,25 @@ describe("NotesEditor", () => {
     expect(within(screen.getByRole("region", { name: "People" })).getByText("Sam: my barista")).toBeInTheDocument();
   });
 
+  it("lists kept conversation notes apart, never as sent with every reply, to delete but not add", async () => {
+    const onRemove = vi.fn();
+    const withEpisode: Note[] = [...notes, { id: "e1", kind: "episode", text: "Told Dr. Patel: Swallowing is harder.", entities: ["Dr. Patel"], updatedAt: 1 }];
+    render(<NotesEditor notes={withEpisode} onSave={vi.fn()} onRemove={onRemove} onDone={vi.fn()} />);
+    const group = screen.getByRole("region", { name: "Conversations" });
+    expect(within(group).getByText("Told Dr. Patel: Swallowing is harder.")).toBeInTheDocument();
+    expect(within(group).queryByText("Sent with every reply")).toBeNull();
+    expect(within(group).queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(within(group).queryByRole("button", { name: /^Add/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Delete: Told Dr. Patel: Swallowing is harder." }));
+    await userEvent.click(within(group).getByRole("button", { name: "Delete" }));
+    expect(onRemove).toHaveBeenCalledWith("e1");
+  });
+
+  it("shows no Conversations group until there is one", () => {
+    render(<NotesEditor notes={notes} onSave={vi.fn()} onRemove={vi.fn()} onDone={vi.fn()} />);
+    expect(screen.queryByRole("region", { name: "Conversations" })).toBeNull();
+  });
+
   it("lists a place by its name and what it is, like a person", () => {
     const withPlace: Note[] = [...notes, { id: "clinic", kind: "place", text: "Monthly ALS clinic visits", entities: ["Clinic"], updatedAt: 1 }];
     render(<NotesEditor notes={withPlace} onSave={vi.fn()} onRemove={vi.fn()} onDone={vi.fn()} />);

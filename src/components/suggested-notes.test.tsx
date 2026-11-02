@@ -25,6 +25,14 @@ const edit: PendingSuggestion = {
   createdAt: at,
 };
 
+const episode: PendingSuggestion = {
+  id: "s3",
+  action: "add",
+  draft: { kind: "episode", name: "Dr. Patel", text: "Told Dr. Patel: Swallowing is harder at dinner now.", at: new Date(2026, 9, 29, 15, 0).getTime() },
+  sources: [{ speaker: "user", text: "Swallowing is harder at dinner now.", at: new Date(2026, 9, 29, 15, 0).getTime() }],
+  createdAt: new Date(2026, 9, 29, 15, 5).getTime(),
+};
+
 function show(suggestions: PendingSuggestion[], notes: Note[] = [physio]) {
   const handlers = { onKeep: vi.fn(), onSkip: vi.fn(), onSkipAll: vi.fn(), onDone: vi.fn() };
   render(<SuggestedNotes suggestions={suggestions} notes={notes} now={now} {...handlers} />);
@@ -40,6 +48,22 @@ describe("whenSaid", () => {
 });
 
 describe("SuggestedNotes", () => {
+  it("labels an episode by the day of its conversation", () => {
+    show([episode]);
+    expect(screen.getByRole("heading", { name: /^From your conversation on Oct.? 29$/ })).toBeInTheDocument();
+    expect(screen.getByText("Told Dr. Patel: Swallowing is harder at dinner now.")).toBeInTheDocument();
+  });
+
+  it("keeps an edited episode with its date and who it was told to", async () => {
+    const { onKeep } = show([episode]);
+    await userEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+    const box = screen.getByRole("textbox");
+    await userEvent.clear(box);
+    await userEvent.type(box, "Told Dr. Patel: Swallowing is hard at dinner.");
+    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect(onKeep).toHaveBeenCalledWith(expect.objectContaining({ id: "s3" }), { kind: "episode", name: "Dr. Patel", text: "Told Dr. Patel: Swallowing is hard at dinner.", at: episode.draft.at });
+  });
+
   it("shows a new note with the line it came from, heading focused", () => {
     show([add]);
     expect(screen.getByRole("heading", { name: "Suggested notes" })).toHaveFocus();

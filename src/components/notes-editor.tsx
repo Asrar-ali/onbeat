@@ -9,7 +9,7 @@ import { KIND_LABELS, NoteForm } from "./note-form";
 import { QuickPhrasesEditor, type PhraseTie } from "./quick-phrases-editor";
 import { hint, primaryButton, screenCard, secondaryButton } from "./ui";
 
-const ORDER: NoteKind[] = ["about-me", "person", "place", "routine", "preference"];
+const ORDER: NoteKind[] = ["about-me", "person", "place", "routine", "preference", "episode"];
 
 interface Props {
   notes: Note[];
@@ -53,11 +53,15 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
 
       {ORDER.map((kind) => {
         const group = notes.filter((n) => n.kind === kind).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+        // Conversation notes are made by keeping a suggestion, so there is nothing to add by hand, and none to list until one is kept.
+        const made = kind === "episode";
+        if (made && group.length === 0) return null;
         return (
           <section key={kind} aria-labelledby={`notes-group-${kind}`} className="flex flex-col gap-3 border-t-2 border-ink/15 pt-4">
-            <h3 id={`notes-group-${kind}`} className="text-reply font-bold">
+            <h3 id={`notes-group-${kind}`} tabIndex={made ? -1 : undefined} className="text-reply font-bold">
               {KIND_LABELS[kind].group}
             </h3>
+            {made && <p className={hint}>Notes you kept from finished conversations. They are not sent with every reply.</p>}
             {group.length > 0 && (
               <ul className="flex flex-col gap-3">
                 {group.map((note) => (
@@ -91,7 +95,7 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
                               onClick={() => {
                                 setConfirming(null);
                                 onRemove(note.id);
-                                refocus(addId(kind));
+                                refocus(made ? `notes-group-${kind}` : addId(kind));
                               }}
                             >
                               Delete
@@ -109,18 +113,20 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-3">
-                            <button
-                              id={`notes-edit-${note.id}`}
-                              type="button"
-                              aria-label={`Edit: ${displayText(note)}`}
-                              className={secondaryButton}
-                              onClick={() => {
-                                setEditing(note.id);
-                                setConfirming(null);
-                              }}
-                            >
-                              Edit
-                            </button>
+                            {!made && (
+                              <button
+                                id={`notes-edit-${note.id}`}
+                                type="button"
+                                aria-label={`Edit: ${displayText(note)}`}
+                                className={secondaryButton}
+                                onClick={() => {
+                                  setEditing(note.id);
+                                  setConfirming(null);
+                                }}
+                              >
+                                Edit
+                              </button>
+                            )}
                             <button
                               id={`notes-delete-${note.id}`}
                               type="button"
@@ -138,7 +144,7 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
                 ))}
               </ul>
             )}
-            {adding === kind ? (
+            {made ? null : adding === kind ? (
               <NoteForm
                 kind={kind}
                 submitLabel="Add"

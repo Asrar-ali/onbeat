@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { episodeLabel } from "@/harness/memory/episodes";
 import type { PendingSuggestion, SourceLine } from "@/lib/learning/types";
 import { composeNoteText, type DraftNote } from "@/lib/profiles/notes";
 import type { Note } from "@/lib/types";
@@ -82,7 +83,9 @@ export function SuggestedNotes({ suggestions: all, notes, onKeep, onSkip, onSkip
             return (
               <SuggestionCard
                 key={s.id}
-                heading={target ? `Change a note: ${group}` : `New note: ${group}`}
+                heading={
+                  s.draft.kind === "episode" ? episodeLabel(s.draft.at ?? s.createdAt) : target ? `Change a note: ${group}` : `New note: ${group}`
+                }
                 current={target?.text}
                 text={text}
                 sources={s.sources.map((line, i) => (
@@ -97,7 +100,8 @@ export function SuggestedNotes({ suggestions: all, notes, onKeep, onSkip, onSkip
                     autoFocus
                     onSave={(draft) => {
                       setEditing(null);
-                      handle(s.id, () => onKeep(s, draft));
+                      // The form has no field for who it was told to or when; they stay as they were.
+                      handle(s.id, () => onKeep(s, s.draft.kind === "episode" ? { ...draft, name: s.draft.name, at: s.draft.at } : draft));
                       settle();
                     }}
                     onCancel={() => setEditing(null)}

@@ -225,3 +225,42 @@ describe("quick phrases", () => {
     expect(s.allQuickPhrases().map((p) => p.text)).toEqual(["Two."]);
   });
 });
+
+describe("episode notes", () => {
+  const DAY = 86_400_000;
+  const nowMs = ctx.now.getTime();
+  const episode = (id: string, ageDays: number, text: string): Note => ({ id, kind: "episode", text, entities: ["Dr. Patel"], updatedAt: nowMs - ageDays * DAY });
+
+  it("sends a recent episode when it matches, but never as an always-sent note", async () => {
+    const m = await MemoryStore.create();
+    await m.replaceAll([...NOTES, episode("e1", 10, "Told Dr. Patel: Swallowing is harder at dinner now.")], []);
+    const found = await m.searchNotes("swallowing dinner", ctx);
+    expect(found.map((n) => n.id)).toContain("e1");
+    // Nothing matches, so nothing but the always-sent notes comes back.
+    expect((await m.searchNotes("", ctx)).map((n) => n.id)).not.toContain("e1");
+    expect((await m.searchNotes("zebra", ctx)).map((n) => n.id)).not.toContain("e1");
+  });
+
+  it("does not send an episode older than 180 days on its own", async () => {
+    const m = await MemoryStore.create();
+    await m.replaceAll([...NOTES, episode("old", 181, "Told Dr. Patel: Swallowing is harder at dinner now."), episode("edge", 179, "Told Dr. Patel: My voice gets tired by evening.")], []);
+    expect((await m.searchNotes("swallowing dinner", ctx)).map((n) => n.id)).not.toContain("old");
+    expect((await m.searchNotes("voice tired evening", ctx)).map((n) => n.id)).toContain("edge");
+    // Being in a conversation with Dr. Patel does not bring it back either.
+    const withPatel = [...NOTES, { ...note("patel", "person", "Dr. Patel is my GP.", ["Dr. Patel"]) }];
+    await m.replaceAll([...withPatel, episode("old", 181, "Told Dr. Patel: Swallowing is harder at dinner now.")], []);
+    expect((await m.searchNotes("hello", { ...ctx, partnerId: "patel" })).map((n) => n.id)).not.toContain("old");
+  });
+
+  it("still finds an old episode when asked to, as a search the person or agent asked for does", async () => {
+    const m = await MemoryStore.create();
+    await m.replaceAll([...NOTES, episode("old", 400, "Told Dr. Patel: Swallowing is harder at dinner now.")], []);
+    expect((await m.searchNotes("swallowing", ctx, 8, { oldEpisodes: true })).map((n) => n.id)).toContain("old");
+  });
+
+  it("never lists an episode as pinned, even if one was stored that way", async () => {
+    const m = await MemoryStore.create();
+    await m.replaceAll([...NOTES, { ...episode("e1", 1, "Told Dr. Patel: Swallowing is harder."), pinned: true }], []);
+    expect((await m.searchNotes("zebra", ctx)).map((n) => n.id)).toEqual([]);
+  });
+});

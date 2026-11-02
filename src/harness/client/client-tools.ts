@@ -15,7 +15,8 @@ export async function runClientTool(id: string, tool: string, args: unknown, mem
     switch (tool as ClientToolName) {
       case "notes.search": {
         const { query } = parsed.data as { query: string };
-        const notes = await memory.searchNotes(query, { now: new Date() }, 8);
+        // A search the agent runs for the person also looks at old conversation notes (episodes), which a reply no longer sends after 180 days.
+        const notes = await memory.searchNotes(query, { now: new Date() }, 8, { oldEpisodes: true });
         return { id, ok: true, result: notes.map((n) => ({ id: n.id, kind: n.kind, text: n.text.slice(0, 1000) })) };
       }
       case "phrase.save": {

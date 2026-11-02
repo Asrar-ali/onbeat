@@ -260,3 +260,115 @@ describe("LearningSession", () => {
     expect((await PendingStore.open(kv, "p2")).list()).toHaveLength(0);
   });
 });
+
+describe("episode notes", () => {
+  const user = (session: LearningSession, text: string, partnerName?: string) => session.addLine({ speaker: "user", text, ...(partnerName ? { partnerName } : {}) });
+
+  async function chat(session: LearningSession) {
+    await user(session, "Swallowing is harder at dinner now.", "Dr. Patel");
+    await session.addLine({ speaker: "partner", text: "Since when? Take 500 mg on Friday.", partnerName: "Dr. Patel" });
+    await user(session, "It started about two weeks ago.", "Dr. Patel");
+  }
+
+  it("proposes one episode note, in the person's words, when the conversation ends", async () => {
+    const { session } = await open(answer(() => []));
+    await chat(session);
+    await session.conversationEnded();
+    const list = session.pending.list();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      action: "add",
+      draft: { kind: "episode", name: "Dr. Patel", text: "Told Dr. Patel: Swallowing is harder at dinner now. It started about two weeks ago." },
+    });
+    expect(list[0].draft.at).toBeTypeOf("number");
+    expect(list[0].sources.map((s) => s.speaker)).toEqual(["user", "user"]);
+    expect(list[0].sources.map((s) => s.text)).not.toContain("Since when? Take 500 mg on Friday.");
+  });
+
+  it("proposes it only once for a conversation", async () => {
+    const { session } = await open(answer(() => []));
+    await chat(session);
+    await session.conversationEnded();
+    await session.conversationEnded();
+    expect(session.pending.list()).toHaveLength(1);
+  });
+
+  it("proposes nothing for fewer than two lines from the person", async () => {
+    const { session } = await open(answer(() => []));
+    await user(session, "Swallowing is harder at dinner now.");
+    await session.addLine({ speaker: "partner", text: "I see." });
+    await session.conversationEnded();
+    expect(session.pending.list()).toEqual([]);
+  });
+
+  it("proposes nothing when Suggest notes is off", async () => {
+    const { session } = await open(answer(() => []), { enabled: false });
+    await chat(session);
+    await session.conversationEnded();
+    expect(session.pending.list()).toEqual([]);
+  });
+
+  it("proposes nothing when the conversation went off the record, even for lines said before", async () => {
+    const { session } = await open(answer(() => []));
+    await chat(session);
+    await session.setEnabled(false); // off the record
+    await session.conversationEnded();
+    await session.setEnabled(true);
+    await session.conversationEnded();
+    expect(session.pending.list()).toEqual([]);
+  });
+
+  it("doesn't carry one conversation's lines into the next", async () => {
+    const { session } = await open(answer(() => []));
+    await user(session, "Swallowing is harder at dinner now.");
+    await session.conversationEnded();
+    await user(session, "The bus was late again today.");
+    await session.conversationEnded();
+    expect(session.pending.list()).toEqual([]);
+  });
+
+  it("is not suggested again once skipped", async () => {
+    const { session } = await open(answer(() => []));
+    await chat(session);
+    await session.conversationEnded();
+    await session.pending.skipAll();
+    await chat(session);
+    await session.conversationEnded();
+    expect(session.pending.list()).toEqual([]);
+  });
+
+  it("never sends kept episodes with a batch to be learned from", async () => {
+    const post = answer(() => []);
+    const memory = await MemoryStore.create();
+    await memory.replaceAll([...notes, { id: "e1", kind: "episode", text: "Said: Physio moves around a lot.", entities: [], updatedAt: Date.now() }], []);
+    const session = await LearningSession.open({ kv: memoryKeyValue(), profileId: "p1", memory, enabled: true, post });
+    await talk(session);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(post.mock.calls[0][0].notes.map((n) => n.id)).not.toContain("e1");
+  });
+});
+
+describe("episode notes from an Ask OnBeat session", () => {
+  const typed = [
+    { speaker: "user" as const, text: "My shoulder aches at night." },
+    { speaker: "user" as const, text: "It started two weeks ago." },
+  ];
+
+  it("proposes one episode note from what the person typed", async () => {
+    const { session } = await open(answer(() => []));
+    await session.askEnded(typed);
+    expect(session.pending.list()).toMatchObject([{ action: "add", draft: { kind: "episode", text: "Said: My shoulder aches at night. It started two weeks ago." } }]);
+  });
+
+  it("proposes nothing when Suggest notes is off or off the record", async () => {
+    const { session } = await open(answer(() => []), { enabled: false });
+    await session.askEnded(typed);
+    expect(session.pending.list()).toEqual([]);
+  });
+
+  it("proposes nothing for a single message", async () => {
+    const { session } = await open(answer(() => []));
+    await session.askEnded(typed.slice(0, 1));
+    expect(session.pending.list()).toEqual([]);
+  });
+});

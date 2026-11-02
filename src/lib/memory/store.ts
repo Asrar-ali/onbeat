@@ -1,5 +1,6 @@
 import { create, insert, remove, search, type AnyOrama } from "@orama/orama";
 import { timeOfDay } from "@/lib/context";
+import { isStaleEpisode } from "@/harness/memory/episodes";
 import { normalize, tokenize } from "@/lib/text";
 import type { ConversationContext, Note, Phrase } from "@/lib/types";
 import { memoryPersist, type Persist } from "./persist";
@@ -169,7 +170,14 @@ export class MemoryStore {
     await this.save();
   }
 
-  async searchNotes(query: string, ctx: ConversationContext, k = 8): Promise<Note[]> {
+  /**
+   * Notes for a reply or a request: the ones for the place and person, the pinned ones, then the best
+   * matches. An episode is never pinned, and one older than 180 days is left out unless `oldEpisodes`
+   * is set, as it is for a search the person (or the agent for them) asked for.
+   */
+  async searchNotes(query: string, ctx: ConversationContext, k = 8, opts: { oldEpisodes?: boolean } = {}): Promise<Note[]> {
+    const nowMs = ctx.now.getTime();
+    const sendable = (n: Note) => opts.oldEpisodes || !isStaleEpisode(n, nowMs);
     const scores = new Map<string, number>();
     const q = query.trim();
     if (q) {
@@ -190,15 +198,15 @@ export class MemoryStore {
     const contextNames = new Set(contextIds.flatMap((id) => this.notesById.get(id)!.entities.map(normalize)));
 
     for (const note of this.notesById.values()) {
-      if (contextIds.includes(note.id)) continue;
+      if (contextIds.includes(note.id) || !sendable(note)) continue;
       if (note.entities.some((e) => contextNames.has(normalize(e)))) {
         scores.set(note.id, Math.max(scores.get(note.id) ?? 0, 0.5) * 1.5);
       }
     }
 
-    const pinnedIds = [...this.notesById.values()].filter((n) => n.pinned && !contextIds.includes(n.id)).map((n) => n.id);
+    const pinnedIds = [...this.notesById.values()].filter((n) => n.pinned && n.kind !== "episode" && !contextIds.includes(n.id)).map((n) => n.id);
     const ranked = [...scores.entries()]
-      .filter(([id]) => !contextIds.includes(id) && !pinnedIds.includes(id) && this.notesById.has(id))
+      .filter(([id]) => !contextIds.includes(id) && !pinnedIds.includes(id) && this.notesById.has(id) && sendable(this.notesById.get(id)!))
       .sort((a, b) => b[1] - a[1])
       .map(([id]) => this.notesById.get(id)!);
     return [...[...contextIds, ...pinnedIds].map((id) => this.notesById.get(id)!), ...ranked].slice(0, k);

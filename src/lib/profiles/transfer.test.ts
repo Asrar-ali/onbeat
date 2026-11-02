@@ -24,6 +24,24 @@ describe("export and import", () => {
     expect(back?.phrases[0].timesUsed).toBe(3);
   });
 
+  it("keeps episode notes and their date through an export", () => {
+    const episode: Note = { id: "e1", kind: "episode", text: "Told Dr. Patel: Swallowing is harder.", entities: ["Dr. Patel"], updatedAt: 1_700_000_000_000 };
+    const back = parseImport(exportProfile("Maya", [...notes, episode], phrases, now));
+    expect(back?.notes.find((n) => n.kind === "episode")).toMatchObject({ text: episode.text, entities: ["Dr. Patel"], updatedAt: 1_700_000_000_000 });
+  });
+
+  it("keeps the date of a waiting episode suggestion", () => {
+    const waiting: PendingSuggestion = {
+      id: "s1",
+      action: "add",
+      draft: { kind: "episode", name: "Dr. Patel", text: "Told Dr. Patel: Swallowing is harder.", at: 1_700_000_000_000 },
+      sources: [{ speaker: "user", text: "Swallowing is harder.", at: 1_700_000_000_000 }],
+      createdAt: 1_700_000_000_000,
+    };
+    const back = parseImport(exportProfile("Maya", notes, phrases, now, [waiting]));
+    expect(back?.suggestions[0].draft).toMatchObject({ kind: "episode", at: 1_700_000_000_000 });
+  });
+
   it("gives two imports of one file different ids", () => {
     const text = exportProfile("Maya", notes, phrases, now);
     expect(parseImport(text)!.notes[0].id).not.toBe(parseImport(text)!.notes[0].id);

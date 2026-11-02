@@ -259,4 +259,40 @@ describe("useAgentSession", () => {
     const again = renderHook(() => useAgentSession("p1", d));
     await waitFor(() => expect(again.result.current.events.length).toBe(2));
   });
+
+  it("hands the person's own messages to onEnd when the session ends, never a document's", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
+    const onEnd = vi.fn();
+    const d = { ...(await deps()), onEnd };
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("My shoulder aches at night."));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("Dear patient, take 500 mg.", { untrusted: true }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("It started two weeks ago."));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    expect(onEnd).not.toHaveBeenCalled();
+    act(() => result.current.clear());
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledWith([
+      { speaker: "user", text: "My shoulder aches at night." },
+      { speaker: "user", text: "It started two weeks ago." },
+    ]);
+  });
+
+  it("says nothing to onEnd in private mode", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }])];
+    const onEnd = vi.fn();
+    const d = { ...(await deps()), onEnd, privateMode: true };
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("My shoulder aches at night."));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.clear());
+    expect(onEnd).not.toHaveBeenCalled();
+  });
 });

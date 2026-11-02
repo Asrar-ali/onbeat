@@ -7,8 +7,11 @@ export const NOTE_MAX = 300;
 /** A note as the user writes it, before it gets an id and search names. */
 export interface DraftNote {
   kind: NoteKind;
+  /** For an episode, who the person told. */
   name?: string;
   text: string;
+  /** For an episode, when the conversation ended. */
+  at?: number;
 }
 
 export const hasName = (kind: NoteKind) => kind === "person" || kind === "place";
@@ -51,6 +54,11 @@ export function composeNoteText(draft: DraftNote): string {
 }
 
 export function buildNote(draft: DraftNote, opts: { id?: string; pinned?: boolean; now: number }): Note {
+  if (draft.kind === "episode") {
+    // Dated by its conversation, never sent with every reply, and found by who it was told to.
+    const who = draft.name?.trim();
+    return { id: opts.id ?? `n_${crypto.randomUUID()}`, kind: "episode", text: composeNoteText(draft), entities: who ? [who] : [], updatedAt: draft.at ?? opts.now };
+  }
   const name = hasName(draft.kind) ? (draft.name ?? "").trim() : "";
   const text = composeNoteText(draft);
   const entities = [...new Set([...(name ? [name] : []), ...guessEntities(text)])];

@@ -579,7 +579,7 @@ function Screen() {
     clearSession();
     gapTimer.reset();
     shown.reset();
-    learning.session?.conversationEnded();
+    void learning.session?.conversationEnded();
     announce("Conversation cleared.");
     if (theySaidOpen) closeTheySaid();
     else document.getElementById("composer")?.focus();
