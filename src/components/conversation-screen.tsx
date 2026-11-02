@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { Sparkle } from "@phosphor-icons/react";
+import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
 import { useEmergencyCard } from "@/harness/emergency/use-emergency";
 import { packById } from "@/harness/packs/packs";
+import { forgetAgentSession } from "@/harness/client/forget-session";
 import { ScanProvider } from "@/harness/input/use-scanning";
 import { saveAbility } from "@/harness/ability/store";
 import { usePartnerRoom } from "@/harness/partner/use-partner-room";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { useAbilityState } from "@/harness/ability/use-ability-state";
-import { ASSISTANT_ENABLED } from "@/lib/assist/enabled";
 import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { clearSession } from "@/lib/conversation/restore";
@@ -62,6 +64,10 @@ import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } fro
 import { describeVoice, engineOf, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
+import type { AgentHostState } from "./ask/agent-host";
+import { HandoffBanner } from "./ask/handoff-banner";
+import { OpeningAsk } from "./ask/opening-ask";
+import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
 import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
@@ -73,9 +79,9 @@ import { Notice } from "./notice-banner";
 import { PackPhrases } from "./pack-picker";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
+import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
 import { PartnerShare } from "./partner-share";
-import { AssistantScreen, type AssistantHandle } from "./assistant-screen";
 import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
 import { ProfilePicker } from "./profile-picker";
@@ -89,10 +95,18 @@ import { VoiceScreen } from "./voice-picker";
 import { TheySaidButton, TheySaidForm } from "./they-said";
 import { Thread } from "./thread";
 import { TopBar } from "./top-bar";
+import { ReadFillEntry } from "./read-fill/read-fill-entry";
+import { ReadFillScreen } from "./read-fill/read-fill-screen";
 import { Tray } from "./tray";
 import { VoiceStatus } from "./voice-status";
 
+// Ask OnBeat is only loaded when someone opens it, so it adds nothing to a first visit.
+const AgentHost = dynamic(() => import("./ask/agent-host").then((m) => m.AgentHost), { ssr: false });
+const AskScreen = dynamic(() => import("./ask/ask-screen").then((m) => m.AskScreen), { ssr: false });
+const LedgerView = dynamic(() => import("./ask/ledger-view").then((m) => m.LedgerView), { ssr: false });
+
 const subscribeNever = () => () => {};
+const askButton = "flex min-h-12 items-center gap-2 rounded-full border-2 border-ink bg-raised px-4 text-label font-bold shadow-lift sm:text-body";
 const noVoice = (): VoiceEngine | null => null;
 const noHearing = (): Hearing | null => null;
 
@@ -110,7 +124,7 @@ export function ConversationScreen() {
 }
 
 /** What fills the page. The conversation stays mounted underneath the others. */
-type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "assistant" | "conversation";
+type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "read-fill" | "conversation";
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
@@ -288,8 +302,30 @@ function Screen() {
 
   const activeProfileId = demo ? null : (registry?.active()?.id ?? null);
 
+  // Ask OnBeat's conversation is kept by AgentHost, loaded the first time Ask is opened and then kept
+  // mounted, so a receipt is handled even after Back and Stop in the top bar reaches the run from every screen.
+  // It uses the notes the app already has open.
+  const memoryRef = useRef<MemoryStore | null>(null);
+  useEffect(() => {
+    memoryRef.current = memory;
+  }, [memory]);
+  const agentMemory = useCallback(async () => {
+    if (!memoryRef.current) throw new Error("Notes are not open");
+    return memoryRef.current;
+  }, []);
+  const [askLoaded, setAskLoaded] = useState(false);
+  const [agent, setAgent] = useState<AgentHostState | null>(null);
+
+  // Off the record: what Ask OnBeat kept of this profile is removed, and nothing more is kept until it is off again.
+  useEffect(() => {
+    if (settings.offTheRecord && activeProfileId) void forgetAgentSession(activeProfileId);
+  }, [settings.offTheRecord, activeProfileId]);
+
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
+  const words = useWordsOpen(capacity.profile.reading);
+  // Beside the type box when there is room; on phones, and with one hand, a row of its own (a third button would crowd Speak).
+  const wordsBesideTyping = wide && !capacity.adaptation.oneHand;
   const capacityValue = useMemo(() => ({ profile: capacity.profile, mode: capacity.mode, adaptation: capacity.adaptation }), [capacity.profile, capacity.mode, capacity.adaptation]);
   const emergency = useEmergencyCard(activeProfileId, registry?.keyValue);
   const replies = useMemo(() => state.replies.slice(0, capacity.adaptation.options), [state.replies, capacity.adaptation.options]);
@@ -402,9 +438,10 @@ function Screen() {
   }, [state.notice, announce]);
 
   const speak = useCallback(
-    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean }) => {
+    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean }): boolean => {
       const t = text.trim();
-      if (!t || !voice) return;
+      // Whether the line is being said, for callers that record it.
+      if (!t || !voice) return false;
       // Only the kind of line and its place among the replies go to the log, never the words.
       if (opts?.floor) logEvent({ type: "floor_used", at: Date.now() });
       else if (!opts?.isReaction) {
@@ -415,15 +452,18 @@ function Screen() {
       void voice.speak(t);
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
-      if (opts?.isReaction) return;
+      if (opts?.isReaction) return true;
       // A reply tapped as it is came from the notes, maybe with an invented detail, and a
       // quick phrase was made on purpose: only the user's own new words are learned from.
       if (!opts?.quick && !state.replies.some((r) => r.text.trim() === t)) void learning.session?.addLine({ speaker: "user", text: t, ...lineContext() });
+      // Sentences the AI made from keywords are not the person's own phrases, and would become style examples.
+      if (opts?.savePhrase === false) return true;
       void memory?.addPhrase(t, { now: new Date(), placeId: state.placeId, partnerId: state.partnerId }).then(() => {
         // A cached result embeds style examples drawn from phrases, so a new
         // phrase makes the cache stale (mirrors R13's reasoning for choosePersona).
         client?.clearCache();
       });
+      return true;
     },
     [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown],
   );
@@ -456,6 +496,25 @@ function Screen() {
 
   const notes = useMemo(() => (memory ? memory.notes() : []), [memory, notesVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const [phrasesVersion, setPhrasesVersion] = useState(0);
+
+  // The agent saved a note or phrase: what is on screen and the cached replies are out of date.
+  const agentChanged = useRef(() => {});
+  useEffect(() => {
+    agentChanged.current = () => {
+      client?.clearCache();
+      setNotesVersion((v) => v + 1);
+      setPhrasesVersion((v) => v + 1);
+      if ((state.partnerId && !memory?.getNote(state.partnerId)) || (state.placeId && !memory?.getNote(state.placeId))) {
+        dispatch({
+          type: "setContext",
+          partnerId: state.partnerId && memory?.getNote(state.partnerId) ? state.partnerId : undefined,
+          placeId: state.placeId && memory?.getNote(state.placeId) ? state.placeId : undefined,
+        });
+      }
+    };
+  });
+  const onAgentChanged = useCallback(() => agentChanged.current(), []);
+
   const quickPhrases = useMemo(
     () => (memory ? memory.quickPhrases({ partnerId: state.partnerId, placeId: state.placeId }) : []),
     [memory, state.partnerId, state.placeId, notesVersion, phrasesVersion], // eslint-disable-line react-hooks/exhaustive-deps
@@ -561,23 +620,32 @@ function Screen() {
     setView(next);
   };
 
-  /**
-   * A screen picked from the menu. From the assistant it goes through the assistant's
-   * "Leave without keeping N changes?" (spec decision 4); only switching profile skips it.
-   */
-  const assistantRef = useRef<AssistantHandle>(null);
-  const goTo = (next: View) => {
-    if (view === "assistant" && assistantRef.current) assistantRef.current.requestLeave(() => leaveConversation(next));
-    else leaveConversation(next);
-  };
+  /** A screen picked from the menu or the top bar. */
+  const goTo = (next: View) => leaveConversation(next);
 
-  /** The assistant covers the conversation: stop listening and speech first. */
-  const openAssistant = () => {
+  /** Ask OnBeat covers the conversation: stop listening first (leaving stops speech). */
+  const openAsk = () => {
     hearing?.stop();
     gapTimer.reset();
     shown.reset();
-    leaveConversation("assistant");
+    setAskLoaded(true);
+    leaveConversation("ask");
   };
+
+  /** Read a letter or form covers the conversation, like Ask OnBeat: stop listening and speech first. */
+  const openReadFill = () => {
+    hearing?.stop();
+    gapTimer.reset();
+    shown.reset();
+    goTo("read-fill");
+  };
+
+  /** The Stop in the top bar: the voice, the agent's run, and anything waiting for a yes. */
+  const stopEverything = () => {
+    if (state.speaking) stop();
+    agent?.session.stop();
+  };
+  const somethingToStop = state.speaking !== null || agent?.session.status === "running" || agent?.session.status === "waiting_approval";
 
   /** Clears the screen for the next conversation; who, where and listening stay as they are. */
   const newConversation = () => {
@@ -588,7 +656,7 @@ function Screen() {
     clearSession();
     gapTimer.reset();
     shown.reset();
-    learning.session?.conversationEnded();
+    void learning.session?.conversationEnded().catch(() => {});
     announce("Conversation cleared.");
     if (theySaidOpen) closeTheySaid();
     else document.getElementById("composer")?.focus();
@@ -832,6 +900,7 @@ function Screen() {
     <ScanProvider>
     <div className={inConversation ? "flex h-dvh flex-col" : undefined}>
       <TopBar
+        stop={<StopButton active={somethingToStop} onStop={stopEverything} />}
         start={
           inConversation && wide ? (
             <>
@@ -843,7 +912,14 @@ function Screen() {
         end={
           <>
             {inConversation && !gutter && <EmergencyButton card={emergency.card} onBeforeSpeak={stop} />}
+            {showMenu && memory && view !== "read-fill" && <ReadFillEntry onOpen={openReadFill} />}
             {inConversation && !wide && listen}
+            {showMenu && !demo && memory && view !== "ask" && (
+              <button type="button" onClick={openAsk} className={askButton}>
+                <Sparkle aria-hidden="true" size={22} className="shrink-0" />
+                Ask OnBeat
+              </button>
+            )}
             {inConversation && <PartnerShare room={partnerRoom} offTheRecord={settings.offTheRecord} />}
             {demo && inConversation && wide && <DemoChip onSetup={() => leaveConversation("setup")} />}
             {showMenu && (
@@ -863,7 +939,7 @@ function Screen() {
                 onDemo={() => goTo("demo-picker")}
                 suggestionCount={learning.suggestions.length}
                 onSuggestions={() => goTo("suggestions")}
-                onAssistant={demo || !ASSISTANT_ENABLED ? undefined : openAssistant}
+                onRecord={demo ? undefined : () => goTo("record")}
                 compact={!wide}
                 onSettings={wide ? undefined : () => setSettingsOpen(true)}
                 onNewConversation={!wide && inConversation && conversationStarted ? newConversation : undefined}
@@ -898,6 +974,18 @@ function Screen() {
         }
       >
         <h1 className="sr-only">{view === "conversation" ? "Conversation" : "OnBeat"}</h1>
+        {askLoaded && memory && activeProfileId && (
+          <AgentHost
+            key={activeProfileId}
+            profileId={activeProfileId}
+            memory={agentMemory}
+            offTheRecord={settings.offTheRecord}
+            autoOpen={view === "ask"}
+            announce={announce}
+            onChanged={onAgentChanged}
+            onState={setAgent}
+          />
+        )}
         <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "px-4 pt-3" : "pb-4"}`}>
           {inConversation && capacity.needsCheckIn && (
             <EnergyCheckIn
@@ -909,6 +997,7 @@ function Screen() {
             />
           )}
           {unsavedNotice && <Notice text={unsavedNotice} onDismiss={() => setUnsavedDismissed(true)} />}
+          {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
           {replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
         </div>
@@ -926,26 +1015,45 @@ function Screen() {
         {view === "demo-picker" && (
           <ProfilePicker personas={personas} onChoose={(p) => void startDemo(p)} onBack={back ?? (() => setView("setup"))} />
         )}
-        {view === "assistant" && memory && !demo && (
-          <AssistantScreen
-            ref={assistantRef}
-            key={activeProfileId ?? "none"}
-            memory={memory}
+        {view === "ask" && memory && activeProfileId && !agent && <OpeningAsk />}
+        {view === "ask" && memory && activeProfileId && agent && (
+          <AskScreen
+            key={activeProfileId}
+            session={agent.session}
             announce={announce}
-            onChanged={() => {
-              // Notes or phrases changed: cached replies are stale (R13), and a removed note may be the current Talking with or Place.
-              client?.clearCache();
-              setNotesVersion((v) => v + 1);
-              setPhrasesVersion((v) => v + 1);
-              if ((state.partnerId && !memory.getNote(state.partnerId)) || (state.placeId && !memory.getNote(state.placeId))) {
-                dispatch({
-                  type: "setContext",
-                  partnerId: state.partnerId && memory.getNote(state.partnerId) ? state.partnerId : undefined,
-                  placeId: state.placeId && memory.getNote(state.placeId) ? state.placeId : undefined,
-                });
-              }
-            }}
+            conversation={state.turns}
             onClose={() => {
+              setView("conversation");
+              resetFocusToTop();
+            }}
+          />
+        )}
+        {view === "read-fill" && memory && (
+          <ReadFillScreen
+            key={activeProfileId ?? "demo"}
+            profileId={activeProfileId ?? "demo"}
+            memory={memory}
+            // A sample, not a reply: a letter read aloud must not appear as a line the person said.
+            readAloud={(text) => {
+              if (!voice) return false;
+              // A rejected sample means nothing was said; the summary is on the screen either way.
+              voice.sample(text, { voice: voiceId(currentChoice), speed: speedValue(currentChoice) }).catch(() => {});
+              return true;
+            }}
+            stopReading={stop}
+            announce={announce}
+            onClose={() => {
+              setView("conversation");
+              resetFocusToTop();
+            }}
+          />
+        )}
+        {view === "record" && activeProfileId && (
+          <LedgerView
+            key={activeProfileId}
+            profileId={activeProfileId}
+            announce={announce}
+            onDone={() => {
               setView("conversation");
               resetFocusToTop();
             }}
@@ -1060,9 +1168,22 @@ function Screen() {
                 onChange={(text) => dispatch({ type: "typed", text })}
                 onSpeak={speak}
                 onFocusReplies={focusReplies}
-                before={<TheySaidButton compact={!wide} onOpen={openTheySaid} />}
+                before={
+                  <>
+                    <TheySaidButton compact={!wide} onOpen={openTheySaid} />
+                    {wordsBesideTyping && <WordsToggle open={words.open} onToggle={words.toggle} />}
+                  </>
+                }
               />
             </div>
+            <KeywordsComposer
+              open={words.open}
+              onToggle={wordsBesideTyping ? undefined : words.toggle}
+              profileId={activeProfileId}
+              notes={notes}
+              lastPartnerLine={heldPartnerTurn?.text}
+              onSpeak={(text) => speak(text, { quick: true, savePhrase: false })}
+            />
             <div className="typing-hide">
               <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />
             </div>

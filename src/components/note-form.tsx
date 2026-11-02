@@ -11,6 +11,8 @@ export const KIND_LABELS: Record<NoteKind, { group: string; add: string; text: s
   place: { group: "Places", add: "Add a place", text: "A few words about it" },
   routine: { group: "Routines", add: "Add a routine", text: "Routine" },
   preference: { group: "Likes and dislikes", add: "Add a like or dislike", text: "Like or dislike" },
+  // Made from a finished conversation; never added by hand.
+  episode: { group: "Conversations", add: "", text: "What you said" },
 };
 
 const NAME_MAX = 40;
