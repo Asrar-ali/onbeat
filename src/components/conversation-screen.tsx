@@ -961,6 +961,8 @@ function Screen() {
             autoOpen={view === "ask"}
             announce={announce}
             onChanged={onAgentChanged}
+            // An Ask conversation ended: suggest one note of what was typed in it, if Suggest notes is on.
+            onEnd={(lines) => void learning.session?.askEnded(lines).catch(() => {})}
             onState={setAgent}
           />
         )}

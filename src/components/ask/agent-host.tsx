@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Handoff, ProposedAction } from "@/harness/agent/types";
 import { useAgentSession, type AgentSessionApi, type AgentSessionDeps } from "@/harness/client/agent-client";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
+import type { EpisodeLine } from "@/harness/memory/episodes";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { handoffSaid, openHandoff } from "./handoff";
@@ -31,6 +32,8 @@ interface Props {
   announce: (text: string) => void;
   /** Notes or phrases were changed by the agent. */
   onChanged?: () => void;
+  /** The Ask conversation ended (New chat): what the person typed in it, never a document's text. Not called off the record. */
+  onEnd?: (lines: EpisodeLine[]) => void;
   onState: (state: AgentHostState | null) => void;
   /** Replaces the browser's own storage and network (tests). */
   deps?: Partial<AgentSessionDeps>;
@@ -42,10 +45,10 @@ interface Props {
  * receipt for something the person approved opens their app (or offers to) and joins their record,
  * even if they went Back while it ran. Loaded the first time Ask OnBeat is opened; renders nothing.
  */
-export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce, onChanged, onState, deps, ledgerKv }: Props) {
-  const latest = useRef({ offTheRecord, autoOpen, announce, onChanged });
+export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce, onChanged, onEnd, onState, deps, ledgerKv }: Props) {
+  const latest = useRef({ offTheRecord, autoOpen, announce, onChanged, onEnd });
   useEffect(() => {
-    latest.current = { offTheRecord, autoOpen, announce, onChanged };
+    latest.current = { offTheRecord, autoOpen, announce, onChanged, onEnd };
   });
 
   const session = useAgentSession(profileId, {
@@ -53,6 +56,9 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
     shouldPersist: () => !latest.current.offTheRecord,
     onClientTool: (tool, result) => {
       if (result.ok && CHANGING_TOOLS.has(tool)) latest.current.onChanged?.();
+    },
+    onEnd: (lines) => {
+      if (!latest.current.offTheRecord) latest.current.onEnd?.(lines);
     },
     ...deps,
   });
