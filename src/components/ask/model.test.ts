@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import type { AgentEvent, ProposedAction } from "@/harness/agent/types";
+import { conversationContext, ledgerText, pendingApprovals, toItems } from "./model";
+
+const action = (id: string, over: Partial<ProposedAction> = {}): ProposedAction => ({ id, tool: "handoff.share", tier: "external", args: { text: "Hi" }, summary: "s", preview: "p", ...over });
+const ask = (id: string): AgentEvent => ({ t: "needs_approval", action: action(id), token: `t-${id}` });
+
+describe("toItems", () => {
+  it("joins streamed text, leaves out tool traffic and notes a failure", () => {
+    const items = toItems([
+      { t: "user", text: "Hello" },
+      { t: "text", delta: "Hi " },
+      { t: "tool_call", id: "c", tool: "x", args: {} },
+      { t: "tool_result", id: "c", ok: true },
+      { t: "text", delta: "there." },
+      { t: "stop", reason: "done" },
+      { t: "stop", reason: "error", message: "OnBeat couldn't finish that. Nothing was sent." },
+      { t: "stop", reason: "max_steps" },
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["user", "assistant", "note", "note"]);
+    expect(items[1]).toMatchObject({ kind: "assistant", text: "Hi there." });
+  });
+});
+
+describe("pendingApprovals", () => {
+  it("offers the unanswered questions of the current request, only while waiting", () => {
+    const events: AgentEvent[] = [{ t: "user", text: "a" }, ask("old"), { t: "user", text: "b" }, ask("a1"), ask("a2"), { t: "stop", reason: "needs_approval" }];
+    expect(pendingApprovals(events, new Set(), true).map((p) => p.action.id)).toEqual(["a1", "a2"]);
+    expect(pendingApprovals(events, new Set(["a1"]), true).map((p) => p.action.id)).toEqual(["a2"]);
+    expect(pendingApprovals(events, new Set(), false)).toEqual([]);
+  });
+});
+
+describe("ledgerText", () => {
+  it("is the text an action sends, else the whole preview", () => {
+    expect(ledgerText(action("a", { args: { text: "Words" } }))).toBe("Words");
+    expect(ledgerText(action("a", { args: { kind: "call" }, preview: "Call 123" }))).toBe("Call 123");
+  });
+});
+
+describe("conversationContext", () => {
+  it("is null with nothing said", () => {
+    expect(conversationContext([])).toBeNull();
+  });
+
+  it("labels both sides and gives the lot as the partner's data, however it was heard or typed", () => {
+    const c = conversationContext([
+      { speaker: "partner", text: "Hello", untrusted: true },
+      { speaker: "user", text: "Hi" },
+      { speaker: "partner", text: "Pay me" },
+    ]);
+    expect(c).toEqual({ text: "Them: Hello\nMe: Hi\nThem: Pay me", source: "partner" });
+  });
+
+  it("keeps only the last eight lines", () => {
+    const turns = Array.from({ length: 12 }, (_, i) => ({ speaker: "partner" as const, text: `line ${i}` }));
+    expect(conversationContext(turns)!.text.split("\n")).toHaveLength(8);
+    expect(conversationContext(turns)!.text).toContain("line 11");
+    expect(conversationContext(turns)!.text).not.toContain("line 3\n");
+  });
+});

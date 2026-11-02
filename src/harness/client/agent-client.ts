@@ -8,6 +8,7 @@ import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
 import { fetchWithSession } from "@/lib/session-client";
 import { runClientTool, type ClientResult } from "./client-tools";
+import { agentSessionKey } from "./session-key";
 
 export type AgentStatus = "idle" | "running" | "waiting_approval" | "offline" | "error";
 
@@ -22,15 +23,28 @@ export interface AgentSessionDeps {
   policy?: StandingPolicy;
   pack?: string;
   privateMode?: boolean;
+  /** Read each time the conversation would be read from or written to this device. False (for example, off the record): nothing is kept. */
+  shouldPersist?: () => boolean;
+  /** Called after the browser ran a tool for the agent (notes.search, notes.propose, phrase.save). */
+  onClientTool?: (tool: string, result: ClientResult) => void;
+}
+
+export interface SendOptions {
+  untrusted?: boolean;
+  /** What the person is asking for, sent first as their own words, before the untrusted text. */
+  instruction?: string;
+  source?: "document" | "partner";
+  context?: { text: string; source: "document" | "partner" }[];
 }
 
 export interface AgentSessionApi {
   events: AgentEvent[];
   /**
-   * Sends a message and runs a turn. `untrusted` marks document text (data, never instructions);
-   * `instruction` is what the person is asking for, sent with it as the person's own words.
+   * `untrusted`: the text is a document or another person's line, shown to the model as data; `source` says which.
+   * `context`: lines sent first as untrusted data (for example the conversation so far), in the same turn.
+   * `instruction`: what the person is asking for, sent as their own message before the untrusted text.
    */
-  send(text: string, opts?: { untrusted?: boolean; instruction?: string }): void;
+  send(text: string, opts?: SendOptions): void;
   approve(a: ProposedAction, token: string): void;
   deny(actionId: string): void;
   stop(): void;
@@ -39,7 +53,7 @@ export interface AgentSessionApi {
   status: AgentStatus;
 }
 
-const sessionKey = (profileId: string) => `agent-session:${profileId}`;
+const sessionKey = agentSessionKey;
 /** Leaves room under the server's 64 KB for headers and JSON escaping. */
 const BODY_BUDGET = AGENT_LIMITS.bodyBytes - 4 * 1024;
 const KEEP_EVENTS = 300;
@@ -80,6 +94,8 @@ export class AgentSession {
   private generation = 0;
   private listeners = new Set<() => void>();
   private loaded: Promise<void> | null = null;
+  /** Something was said while nothing may be kept: the conversation stays off this device until it is cleared. */
+  private unkept = false;
 
   constructor(
     private readonly profileId: string,
@@ -95,8 +111,9 @@ export class AgentSession {
 
   /** Loads the kept conversation. Safe to call more than once. */
   start(): Promise<void> {
-    this.loaded ??= this.deps.kv
-      .get<Stored>(sessionKey(this.profileId))
+    // Run inside a promise: a browser with no storage throws at once, and that must not break the page.
+    this.loaded ??= Promise.resolve()
+      .then(() => (this.keeping() ? this.deps.kv.get<Stored>(sessionKey(this.profileId)) : undefined))
       .then((stored) => {
         if (stored?.v !== 1) return;
         this.sessionId = stored.sessionId;
@@ -108,6 +125,14 @@ export class AgentSession {
     return this.loaded;
   }
 
+  private keeping(): boolean {
+    try {
+      return this.deps.shouldPersist?.() ?? true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Stops listening to a turn in flight without dropping anything kept. */
   dispose(): void {
     this.generation++;
@@ -115,16 +140,23 @@ export class AgentSession {
     this.controller = null;
   }
 
-  send = (text: string, opts: { untrusted?: boolean; instruction?: string } = {}): void => {
+  send = (text: string, opts: SendOptions = {}): void => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const instruction = opts.instruction?.trim();
     if (instruction) this.messages.push({ role: "user", content: instruction });
     // The server takes 16,000 characters a message. A document says it was cut; typing just stops there.
-    const long = trimmed.length > MESSAGE_MAX_CHARS;
-    const content = long ? (opts.untrusted ? `${trimmed.slice(0, MESSAGE_MAX_CHARS)}\n${CUT_NOTE}` : trimmed.slice(0, MESSAGE_MAX_CHARS)) : trimmed;
-    this.messages.push(opts.untrusted ? { role: "user", content, untrusted: true, source: "document" } : { role: "user", content });
+    const cut = (t: string, untrusted: boolean) => (t.length > MESSAGE_MAX_CHARS ? (untrusted ? `${t.slice(0, MESSAGE_MAX_CHARS)}\n${CUT_NOTE}` : t.slice(0, MESSAGE_MAX_CHARS)) : t);
+    const context = (opts.context ?? []).flatMap((c) =>
+      c.text.trim() ? [{ role: "user" as const, content: cut(c.text.trim(), true), untrusted: true as const, source: c.source }] : [],
+    );
+    this.messages.push(...context);
+    const content = cut(trimmed, !!opts.untrusted);
+    this.messages.push(opts.untrusted ? { role: "user", content, untrusted: true, source: opts.source ?? "document" } : { role: "user", content });
     this.steps = 0;
+    if (!this.keeping()) this.unkept = true;
+    // Kept in order with what comes back, so the conversation reads the same after a reload.
+    this.push({ t: "user", text: content, ...(opts.untrusted ? { untrusted: true } : {}), ...(context.length ? { withContext: true } : {}) });
     void this.turn();
   };
 
@@ -148,8 +180,11 @@ export class AgentSession {
     this.events = [];
     this.steps = 0;
     this.sessionId = crypto.randomUUID();
+    this.unkept = false;
     this.setStatus("idle");
-    void this.deps.kv.del(sessionKey(this.profileId)).catch(() => {});
+    void Promise.resolve()
+      .then(() => this.deps.kv.del(sessionKey(this.profileId)))
+      .catch(() => {});
   };
 
   stop = (): void => {
@@ -172,6 +207,8 @@ export class AgentSession {
   }
 
   private push(e: AgentEvent): void {
+    // A reply that arrives while nothing may be kept keeps the whole conversation off this device.
+    if (!this.keeping()) this.unkept = true;
     this.events = [...this.events, e];
     this.apply(e);
     this.emit();
@@ -278,7 +315,15 @@ export class AgentSession {
 
     if (toRun.length) {
       const memory = await this.deps.memory();
-      for (const c of toRun) this.results.push(await runClientTool(c.id, c.tool, c.args, memory));
+      for (const c of toRun) {
+        const result = await runClientTool(c.id, c.tool, c.args, memory);
+        this.results.push(result);
+        try {
+          this.deps.onClientTool?.(c.tool, result);
+        } catch {
+          // The caller's refresh failing must not lose the result.
+        }
+      }
       if (!current()) return;
     }
     void this.persist();
@@ -301,6 +346,8 @@ export class AgentSession {
   }
 
   private async persist(): Promise<void> {
+    // Off the record: nothing is written.
+    if (!this.keeping() || this.unkept) return;
     const stored: Stored = { v: 1, sessionId: this.sessionId, messages: this.messages.slice(-AGENT_LIMITS.messages), events: this.events.slice(-KEEP_EVENTS) };
     try {
       await this.deps.kv.set(sessionKey(this.profileId), stored);

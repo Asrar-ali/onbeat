@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeEvent } from "@/harness/agent/events";
+import type { AgentEvent } from "@/harness/agent/types";
+import * as forgetSession from "@/harness/client/forget-session";
 import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
@@ -96,12 +99,6 @@ const h = vi.hoisted(() => {
   return { logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
-const flags = vi.hoisted(() => ({ assistant: true }));
-vi.mock("@/lib/assist/enabled", () => ({
-  get ASSISTANT_ENABLED() {
-    return flags.assistant;
-  },
-}));
 vi.mock("@/lib/voice/browser", () => ({
   getBrowserVoice: () => h.voice,
   setCurrentVoice: h.setCurrentVoice,
@@ -353,6 +350,19 @@ describe("ConversationScreen", () => {
     expect(h.voice.stop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Try another demo" }));
     expect(h.voice.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Stop in the top bar while speaking, on every screen, and it stops the voice", async () => {
+    await startWithMaya();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    await partnerSays("What size?");
+    answer("Large, please.");
+    await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Stop" })).toBe(stop);
+    expect(stop).toHaveAttribute("data-scan-priority", "stop");
+    await userEvent.click(stop);
+    expect(h.voice.stop).toHaveBeenCalled();
   });
 
   it("keeps profiles for this visit when loading them fails, instead of staying blank", async () => {
@@ -899,61 +909,66 @@ describe("ConversationScreen learning", () => {
   });
 });
 
-describe("ConversationScreen assistant", () => {
+describe("ConversationScreen Ask OnBeat", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  async function assistantWithACard() {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init: RequestInit) => {
-        const body = JSON.parse(String(init.body)) as { lines: { id: string; speaker: string }[] };
-        const last = body.lines.filter((l) => l.speaker === "user").at(-1)!.id;
-        return new Response(JSON.stringify({ say: "Here.", proposals: [{ action: "phrase", text: "Thank you.", lineIds: [last] }] }), { status: 200 });
-      }),
-    );
-    await setUpPriya();
-    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Assistant" }));
-    await userEvent.click(screen.getByRole("button", { name: "Make quick phrases" }));
-    await screen.findByRole("button", { name: "Keep: Thank you." });
+  /** Answers the agent route with the given turns, one after another. */
+  function agentSays(...turns: AgentEvent[][]) {
+    const fetchStub = vi.fn(async (url: RequestInfo | URL) => {
+      if (!String(url).endsWith("/api/agent")) return new Response("", { status: 200 });
+      const next = turns.shift() ?? [{ t: "stop" as const, reason: "done" as const }];
+      return new Response(next.map(encodeEvent).join(""), { status: 200, headers: { "content-type": "application/x-ndjson" } });
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    return fetchStub;
   }
 
-  it("asks before the menu leaves the assistant with changes not kept", async () => {
-    await assistantWithACard();
-    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Your notes" }));
-    expect(screen.getByText("Leave without keeping 1 change?")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Keep: Thank you." })).toBeVisible();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Leave" })).toHaveFocus());
-
-    await userEvent.click(screen.getByRole("button", { name: "Stay" }));
-    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "New profile" }));
-    expect(screen.getByText("Leave without keeping 1 change?")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Leave" }));
-    expect(await screen.findByLabelText("What's your name?")).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Assistant" })).toBeNull();
+  it("shows a phrase the agent saved when you go back, with no reload", async () => {
+    agentSays(
+      [{ t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Thank you very much." } }, { t: "stop", reason: "client_tool", steps: 1 }],
+      [{ t: "text", delta: "Saved." }, { t: "stop", reason: "done" }],
+    );
+    await setUpPriya();
+    expect(screen.queryByRole("group", { name: "Your phrases" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+    await userEvent.type(await screen.findByLabelText("What do you need?"), "Save thank you very much{Enter}");
+    await screen.findByText("Saved.");
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    const row = await screen.findByRole("group", { name: "Your phrases" });
+    expect(within(row).getByRole("button", { name: "Thank you very much." })).toBeVisible();
   });
 
-  it("leaves for the chosen screen straight away when nothing is open", async () => {
-    await assistantWithACard();
-    await userEvent.click(screen.getByRole("button", { name: "Skip: Thank you." }));
-    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Suggested notes" }));
-    expect(screen.queryByRole("heading", { name: "Assistant" })).toBeNull();
-    expect(screen.queryByText(/Leave without keeping/)).toBeNull();
+  it("removes what Ask OnBeat kept as soon as off the record goes on", async () => {
+    const forget = vi.spyOn(forgetSession, "forgetAgentSession").mockResolvedValue();
+    await setUpPriya();
+    expect(forget).not.toHaveBeenCalled();
+    act(() => setOffTheRecord(true));
+    await waitFor(() => expect(forget).toHaveBeenCalledWith(expect.any(String)));
   });
 
-  it("leaves the assistant out of the menu until it is switched on", async () => {
-    flags.assistant = false;
-    try {
-      await setUpPriya();
-      await userEvent.click(screen.getByRole("button", { name: "Priya" }));
-      expect(screen.getByRole("button", { name: "Your notes" })).toBeVisible();
-      expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
-    } finally {
-      flags.assistant = true;
-    }
+  it("opens Ask OnBeat from the top bar and goes back to the conversation", async () => {
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+    expect(await screen.findByRole("heading", { name: "Ask OnBeat" })).toBeVisible();
+    // Already there, so the button is gone.
+    expect(screen.queryByRole("button", { name: "Ask OnBeat" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("heading", { name: "Ask OnBeat" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask OnBeat" })).toBeVisible();
+  });
+
+  it("shows Your record from the profile menu", async () => {
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
+    await userEvent.click(screen.getByRole("button", { name: "Your record" }));
+    expect(await screen.findByRole("heading", { name: "Your record" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("heading", { name: "Your record" })).toBeNull();
+  });
+
+  it("has no Stop button while nothing is speaking or running", async () => {
+    await setUpPriya();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 });
 
@@ -1392,7 +1407,9 @@ describe("ConversationScreen capacity", () => {
     expect(screen.getByRole("button", { name: "Stop saying: Large." })).toBeInTheDocument();
     // Speech has started: the highlight is on Stop, and a bar button of its own is there too.
     await waitFor(() => expect(status()).toHaveTextContent("Stop"));
-    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    // The top bar's Stop is there too, so the switch bar's own is picked out of the bar.
+    expect(within(screen.getByRole("group", { name: "Switch controls" })).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Stop" })).toBeInTheDocument();
     // Speaking a line clears the voice first; only what comes after is the switch's doing.
     vi.mocked(h.voice.stop).mockClear();
     // One press of the switch (any key in auto mode) stops it.
@@ -1415,7 +1432,7 @@ describe("ConversationScreen capacity", () => {
     await partnerSays("What size?");
     answer("Large.", "Medium.", "Small.");
     await userEvent.click(screen.getByRole("button", { name: "Large." }));
-    const stopButton = await screen.findByRole("button", { name: "Stop" });
+    const stopButton = await within(screen.getByRole("group", { name: "Switch controls" })).findByRole("button", { name: "Stop" });
     vi.mocked(h.voice.stop).mockClear();
     await userEvent.click(stopButton);
     expect(h.voice.stop).toHaveBeenCalledTimes(1);
