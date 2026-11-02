@@ -1,7 +1,7 @@
 import type { DraftNote } from "@/lib/profiles/notes";
 import { NOTE_MAX } from "@/lib/profiles/notes";
+import { meaningGuard } from "@/harness/keywords/meaning-guard";
 import { COMMON_WORDS } from "@/lib/suggest/common-words";
-import { claimSupported, extractClaims } from "@/lib/suggest/validate";
 import { tokenize } from "@/lib/text";
 import type { Note } from "@/lib/types";
 
@@ -17,6 +17,8 @@ export interface EpisodeLine {
   text: string;
   /** When it was said. */
   at?: number;
+  /** Who the person was talking with when they said it (the Talking with list). */
+  partnerName?: string;
   /** Typed on a phone nobody here controls. Never a source. */
   untrusted?: boolean;
 }
@@ -30,21 +32,26 @@ export function isStaleEpisode(note: Note, now: number): boolean {
 }
 
 /** Heading for a kept or waiting episode, e.g. "From your conversation on Oct 29". */
-export function episodeLabel(at: number, locale?: string | string[]): string {
-  return `From your conversation on ${new Date(at).toLocaleDateString(locale, { month: "short", day: "numeric" })}`;
+export function episodeLabel(at: number): string {
+  return `From your conversation on ${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+}
+
+/** Who the person talked with, if it was the same one for every line they said. Otherwise nobody: the note just says "Said:". */
+export function sharedPartner(lines: EpisodeLine[]): string | undefined {
+  const names = new Set(lines.filter((l) => l.speaker === "user" && !l.untrusted).map((l) => l.partnerName?.trim() ?? ""));
+  const [only] = names.size === 1 ? names : [];
+  return only || undefined;
 }
 
 /**
- * Every detail in an episode (names, numbers, days, health words) must be backed by what the
- * person said. The lead ("Told Dr. Patel:" / "Said:") is a label from the Talking with list, not
- * a claim. Stands in for meaningGuard, which this base does not have: it is the same claim check
- * the reply guard uses.
+ * Runs meaningGuard on the episode against the person's own lines: it adds no negation, number,
+ * name, health term or date that they did not say. The lead ("Told Dr. Patel:" / "Said:") is a
+ * label from the Talking with list, not a claim, so it is taken off first.
  */
 export function episodeSupported(text: string, userLines: string[], partnerName?: string): boolean {
   const label = lead(partnerName);
   const body = text.startsWith(label) ? text.slice(label.length) : text;
-  const said = userLines.join("\n");
-  return extractClaims(body).every((claim) => claimSupported(claim, said));
+  return meaningGuard(body, userLines, []).ok;
 }
 
 /** A line that says something: at least two words, one of them not an everyday word ("Yes.", "Thank you." say nothing). */

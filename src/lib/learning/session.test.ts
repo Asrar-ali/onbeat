@@ -285,6 +285,15 @@ describe("episode notes", () => {
     expect(list[0].sources.map((s) => s.text)).not.toContain("Since when? Take 500 mg on Friday.");
   });
 
+  it("doesn't say who it was told to if the person changed who they were talking with", async () => {
+    const { session } = await open(answer(() => []));
+    await user(session, "Swallowing is harder at dinner now.", "Dr. Patel");
+    await user(session, "It started about two weeks ago.", "Sam");
+    await session.conversationEnded();
+    expect(session.pending.list()[0].draft).toMatchObject({ kind: "episode", text: "Said: Swallowing is harder at dinner now. It started about two weeks ago." });
+    expect(session.pending.list()[0].draft.name).toBeUndefined();
+  });
+
   it("proposes it only once for a conversation", async () => {
     const { session } = await open(answer(() => []));
     await chat(session);

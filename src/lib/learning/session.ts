@@ -1,4 +1,4 @@
-import { buildEpisode, type EpisodeLine } from "@/harness/memory/episodes";
+import { buildEpisode, sharedPartner, type EpisodeLine } from "@/harness/memory/episodes";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { editName, hasName, NOTE_MAX, noteFields } from "@/lib/profiles/notes";
@@ -100,7 +100,7 @@ export class LearningSession {
   ) {}
 
   /** The person's own lines in the conversation that is going on, for its episode note. Kept in memory only. */
-  private episode: { lines: EpisodeLine[]; partnerName?: string } = { lines: [] };
+  private episode: { lines: EpisodeLine[] } = { lines: [] };
 
   static async open(opts: {
     kv: KeyValue;
@@ -156,8 +156,8 @@ export class LearningSession {
     this.batcher.lineAdded();
     // Only what the person said themselves can become an episode note.
     if (line.speaker === "user") {
-      this.episode.lines = [...this.episode.lines, { speaker: "user" as const, text, at: this.now() }].slice(-EPISODE_LINES_MAX);
-      if (line.partnerName) this.episode.partnerName = line.partnerName.slice(0, 60);
+      const partnerName = line.partnerName?.slice(0, 60);
+      this.episode.lines = [...this.episode.lines, { speaker: "user" as const, text, at: this.now(), ...(partnerName ? { partnerName } : {}) }].slice(-EPISODE_LINES_MAX);
     }
   }
 
@@ -206,9 +206,10 @@ export class LearningSession {
    */
   async conversationEnded(): Promise<void> {
     this.pageHidden();
-    const { lines, partnerName } = this.episode;
+    const { lines } = this.episode;
     this.episode = { lines: [] };
-    await this.proposeEpisode(lines, partnerName);
+    // If the person changed who they were talking with part way through, the note doesn't say who they told.
+    await this.proposeEpisode(lines, sharedPartner(lines));
   }
 
   /** An Ask OnBeat session ended: suggest one note of what the person typed in it. */

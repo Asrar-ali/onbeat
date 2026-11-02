@@ -95,7 +95,8 @@ export function NotesEditor({ notes, onSave, onRemove, onDone, readDocument, phr
                               onClick={() => {
                                 setConfirming(null);
                                 onRemove(note.id);
-                                refocus(made ? `notes-group-${kind}` : addId(kind));
+                                // The group goes with its last note; the heading is the next sensible place.
+                                refocus(!made ? addId(kind) : group.length > 1 ? `notes-group-${kind}` : "notes-heading");
                               }}
                             >
                               Delete

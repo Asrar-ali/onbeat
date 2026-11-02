@@ -11,6 +11,8 @@ export interface Embedder {
 
 export const EMBED_DIMS = 384;
 const DAY = 86_400_000;
+/** At most this many episode notes go with one reply, so they can't crowd out the notes about people and places. */
+const EPISODES_PER_REQUEST = 2;
 
 function createIndex(): AnyOrama {
   return create({
@@ -198,17 +200,20 @@ export class MemoryStore {
     const contextNames = new Set(contextIds.flatMap((id) => this.notesById.get(id)!.entities.map(normalize)));
 
     for (const note of this.notesById.values()) {
-      if (contextIds.includes(note.id) || !sendable(note)) continue;
+      if (contextIds.includes(note.id) || !sendable(note) || note.kind === "episode") continue;
       if (note.entities.some((e) => contextNames.has(normalize(e)))) {
         scores.set(note.id, Math.max(scores.get(note.id) ?? 0, 0.5) * 1.5);
       }
     }
 
     const pinnedIds = [...this.notesById.values()].filter((n) => n.pinned && n.kind !== "episode" && !contextIds.includes(n.id)).map((n) => n.id);
+    let episodes = 0;
     const ranked = [...scores.entries()]
       .filter(([id]) => !contextIds.includes(id) && !pinnedIds.includes(id) && this.notesById.has(id) && sendable(this.notesById.get(id)!))
       .sort((a, b) => b[1] - a[1])
-      .map(([id]) => this.notesById.get(id)!);
+      .map(([id]) => this.notesById.get(id)!)
+      // A search the person or agent asked for lists every match.
+      .filter((n) => n.kind !== "episode" || opts.oldEpisodes || ++episodes <= EPISODES_PER_REQUEST);
     return [...[...contextIds, ...pinnedIds].map((id) => this.notesById.get(id)!), ...ranked].slice(0, k);
   }
 

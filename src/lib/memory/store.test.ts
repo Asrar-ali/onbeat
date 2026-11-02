@@ -258,6 +258,26 @@ describe("episode notes", () => {
     expect((await m.searchNotes("swallowing", ctx, 8, { oldEpisodes: true })).map((n) => n.id)).toContain("old");
   });
 
+  it("sends at most two episodes with a reply, so they can't crowd out other notes", async () => {
+    const m = await MemoryStore.create();
+    const many = [1, 2, 3, 4].map((i) => episode(`e${i}`, i, `Said: Swallowing is harder at dinner, time ${i}.`));
+    await m.replaceAll([...NOTES, note("fact", "routine", "Dinner is at six, and swallowing takes me a while.", []), ...many], []);
+    const found = await m.searchNotes("swallowing dinner", ctx);
+    expect(found.filter((n) => n.kind === "episode")).toHaveLength(2);
+    expect(found.map((n) => n.id)).toContain("fact");
+    // A search the agent runs for the person lists every match.
+    const all = await m.searchNotes("swallowing dinner", ctx, 8, { oldEpisodes: true });
+    expect(all.filter((n) => n.kind === "episode")).toHaveLength(4);
+  });
+
+  it("doesn't bring an episode in just because of who the person is talking with", async () => {
+    const m = await MemoryStore.create();
+    await m.replaceAll([...NOTES, note("patel", "person", "Dr. Patel is my GP.", ["Dr. Patel"]), episode("e1", 1, "Said: Swallowing is harder at dinner.")], []);
+    const found = (await m.searchNotes("hello", { ...ctx, partnerId: "patel" })).map((n) => n.id);
+    expect(found).toContain("patel");
+    expect(found).not.toContain("e1");
+  });
+
   it("never lists an episode as pinned, even if one was stored that way", async () => {
     const m = await MemoryStore.create();
     await m.replaceAll([...NOTES, { ...episode("e1", 1, "Told Dr. Patel: Swallowing is harder."), pinned: true }], []);

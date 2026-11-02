@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildNote, composeNoteText } from "@/lib/profiles/notes";
 import type { Note } from "@/lib/types";
-import { buildEpisode, episodeLabel, episodeSupported, EPISODE_AUTO_SEND_DAYS, isStaleEpisode } from "./episodes";
+import { buildEpisode, episodeLabel, episodeSupported, EPISODE_AUTO_SEND_DAYS, isStaleEpisode, sharedPartner } from "./episodes";
 
 const DAY = 86_400_000;
 const AT = new Date(2026, 9, 29, 15, 0).getTime();
@@ -74,11 +74,52 @@ describe("episodeSupported", () => {
     expect(episodeSupported("Told Dr. Patel: My knee hurts.", said, "Dr. Patel")).toBe(true);
     expect(episodeSupported("Told Dr. Patel: My knee hurts.", said)).toBe(false);
   });
+
+  it("fails a negation, a dose or a health word the person did not say", () => {
+    const said = ["My knee hurts when I stand.", "It has been this way for a month."];
+    expect(episodeSupported("Said: My knee does not hurt when I stand.", said)).toBe(false);
+    expect(episodeSupported("Said: My knee hurts when I stand. I took 500 mg.", said)).toBe(false);
+    expect(episodeSupported("Said: My knee hurts. My shoulder aches.", said)).toBe(false);
+    expect(episodeSupported("Said: I can't stand. It hurts.", ["I can't stand.", "It hurts."])).toBe(true);
+  });
+
+  it("is what buildEpisode ends in, for every note it writes", () => {
+    const lines = [user("My knee hurts when I stand."), user("It has been this way for a month.")];
+    const draft = buildEpisode({ lines, at: AT })!;
+    expect(episodeSupported(draft.text, lines.map((l) => l.text))).toBe(true);
+  });
 });
 
 describe("episodeLabel", () => {
   it("names the day of the conversation", () => {
-    expect(episodeLabel(AT, "en-US")).toBe("From your conversation on Oct 29");
+    expect(episodeLabel(AT)).toBe("From your conversation on Oct 29");
+  });
+
+  it("reads the same in any browser language", () => {
+    const real = Date.prototype.toLocaleDateString;
+    Date.prototype.toLocaleDateString = function (l?: Intl.LocalesArgument, o?: Intl.DateTimeFormatOptions) {
+      return real.call(this, l ?? "fr-FR", o); // a French browser's default locale
+    };
+    try {
+      expect(episodeLabel(AT)).toBe("From your conversation on Oct 29");
+    } finally {
+      Date.prototype.toLocaleDateString = real;
+    }
+  });
+});
+
+describe("sharedPartner", () => {
+  const said = (text: string, partnerName?: string) => ({ speaker: "user" as const, text, ...(partnerName ? { partnerName } : {}) });
+  it("is the one person every line was said to", () => {
+    expect(sharedPartner([said("a b", "Dr. Patel"), said("c d", "Dr. Patel")])).toBe("Dr. Patel");
+  });
+  it("is nobody if it changed, or was not set for some lines", () => {
+    expect(sharedPartner([said("a b", "Dr. Patel"), said("c d", "Sam")])).toBeUndefined();
+    expect(sharedPartner([said("a b"), said("c d", "Dr. Patel")])).toBeUndefined();
+    expect(sharedPartner([said("a b"), said("c d")])).toBeUndefined();
+  });
+  it("ignores the other person's lines", () => {
+    expect(sharedPartner([said("a b", "Dr. Patel"), { speaker: "partner", text: "x y", partnerName: "Sam" }])).toBe("Dr. Patel");
   });
 });
 

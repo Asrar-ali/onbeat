@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -57,6 +58,28 @@ describe("NotesEditor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete: Told Dr. Patel: Swallowing is harder." }));
     await userEvent.click(within(group).getByRole("button", { name: "Delete" }));
     expect(onRemove).toHaveBeenCalledWith("e1");
+  });
+
+  it("puts focus on the heading when the last conversation note is deleted, and on the group when others remain", async () => {
+    const two: Note[] = [
+      ...notes,
+      { id: "e1", kind: "episode", text: "Said: My knee hurts.", entities: [], updatedAt: 1 },
+      { id: "e2", kind: "episode", text: "Said: My shoulder aches.", entities: [], updatedAt: 1 },
+    ];
+    function Harness() {
+      const [list, setList] = useState(two);
+      return <NotesEditor notes={list} onSave={vi.fn()} onRemove={(id) => setList((l) => l.filter((n) => n.id !== id))} onDone={vi.fn()} />;
+    }
+    render(<Harness />);
+    for (const [text, focused] of [
+      ["Said: My knee hurts.", "Conversations"],
+      ["Said: My shoulder aches.", "Your notes"],
+    ]) {
+      await userEvent.click(screen.getByRole("button", { name: `Delete: ${text}` }));
+      await userEvent.click(within(screen.getByRole("region", { name: "Conversations" })).getByRole("button", { name: "Delete" }));
+      expect(screen.getByRole("heading", { name: focused })).toHaveFocus();
+    }
+    expect(screen.queryByRole("region", { name: "Conversations" })).toBeNull();
   });
 
   it("shows no Conversations group until there is one", () => {
