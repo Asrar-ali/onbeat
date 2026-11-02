@@ -34,7 +34,7 @@ describe("core tools", () => {
       ["phrase.save", "local", "client"],
       ["skill.load", "read", "server"],
       ["message.draft", "draft", "server"],
-      ["script.prepare", "draft", "server"],
+      ["script.prepare", "local", "client"],
       ["handoff.share", "external", "server"],
     ]);
   });
@@ -107,13 +107,21 @@ describe("core tools", () => {
     expect(other).not.toHaveBeenCalled();
   });
 
-  it("prepares a script of short lines, and refuses a line that is too long to say", async () => {
-    expect(await run("script.prepare", { title: "Physio", lines: ["Please give me time.", "Can I walk further?"] })).toEqual({
-      title: "Physio",
-      lines: ["Please give me time.", "Can I walk further?"],
-    });
-    await expect(run("script.prepare", { title: "Physio", lines: ["one two three four five six seven eight nine ten eleven twelve thirteen"] })).rejects.toThrow(
-      /Line 1:.*12 words or fewer/,
-    );
+  it("checks the lines of a script before the person is asked, and refuses a line that is too long to say", async () => {
+    const t = getTool("script.prepare")!;
+    const args = t.args.parse({ title: "Physio", lines: ["Please give me time.", "Can I walk further?"] });
+    await expect(t.precheck!(args, ctx())).resolves.toBeUndefined();
+    const long = t.args.parse({ title: "Physio", lines: ["one two three four five six seven eight nine ten eleven twelve thirteen"] });
+    await expect(t.precheck!(long, ctx())).rejects.toThrow(/Line 1:.*12 words or fewer/);
+    const invented = t.args.parse({ title: "Physio", lines: ["I take 20 mg of gabapentin."] });
+    await expect(t.precheck!(invented, ctx())).rejects.toThrow(/Line 1:.*not in the notes/);
+  });
+
+  it("shows a script in full for the approval card, and saves it in the browser rather than on the server", async () => {
+    const t = getTool("script.prepare")!;
+    const args = t.args.parse({ title: "Physio", lines: ["Please give me time.", "Can I walk further?"] });
+    expect(t.summary!(args)).toBe('Save the script "Physio" (2 lines) to your scripts.');
+    expect(t.preview!(args)).toBe("Physio\n\n1. Please give me time.\n2. Can I walk further?");
+    await expect(run("script.prepare", args)).rejects.toThrow();
   });
 });

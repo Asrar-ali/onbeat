@@ -91,16 +91,20 @@ const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to
   },
 };
 
-const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, { title: string; lines: string[] }> = {
+const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   name: "script.prepare",
-  description: "Prepare short lines the person can say one by one, in order (at an appointment, on a call).",
-  tier: "draft",
-  where: "server",
+  description:
+    "Prepare short lines the person can say one by one, in order (at an appointment, on a call). The person reads them first; they are saved to their scripts only if they agree.",
+  tier: "local",
+  where: "client",
   args: ScriptPrepareArgs,
-  async run(args, ctx) {
+  // The lines are words the person will say, so they get the same checks as a reply, before anything is put to them.
+  async precheck(args, ctx) {
     for (const [i, line] of args.lines.entries()) await checkDraft(line, ctx, ctx.maxReplyWords, `Line ${i + 1}`);
-    return { title: args.title, lines: args.lines };
   },
+  run: inBrowser("script.prepare"),
+  summary: (a) => `Save the script "${short(a.title, 40)}" (${a.lines.length} ${a.lines.length === 1 ? "line" : "lines"}) to your scripts.`,
+  preview: (a) => [a.title, "", ...a.lines.map((l, i) => `${i + 1}. ${l}`)].join("\n"),
 };
 
 const PHONE = /^\+?[\d\s().-]{2,30}$/;

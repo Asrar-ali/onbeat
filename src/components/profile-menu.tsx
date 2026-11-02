@@ -26,6 +26,8 @@ interface Props {
   suggestionCount?: number;
   onSuggestions?: () => void;
   onAssistant?: () => void;
+  /** Opens the scripts: things to say, prepared on a good day. */
+  onScripts?: () => void;
   /** Phones: the toggle shows ☰ only (its name stays the profile's) and the menu rises from the bottom as a sheet. */
   compact?: boolean;
   /** Phones: Settings lives in this menu instead of behind a gear. */
@@ -252,6 +254,11 @@ export function ProfileMenu(props: Props) {
                 {props.onVoice && (
                   <button type="button" onClick={() => act(props.onVoice!)} className={item}>
                     Voice: {props.voiceLabel}
+                  </button>
+                )}
+                {props.onScripts && (
+                  <button type="button" onClick={() => act(props.onScripts!)} className={item}>
+                    Scripts
                   </button>
                 )}
                 {props.onAssistant && (

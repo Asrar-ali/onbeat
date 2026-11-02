@@ -1,4 +1,5 @@
 import { abilityKey } from "@/harness/ability/keys";
+import { scriptsKey } from "@/harness/scripts/keys";
 import { learningKeys } from "@/lib/learning/keys";
 import { retireProfile } from "@/lib/learning/lifecycle";
 import type { Persist, Snapshot } from "@/lib/memory/persist";
@@ -86,6 +87,7 @@ export class ProfileRegistry {
     retireProfile(id);
     for (const key of learningKeys(id)) await this.kv.del(key);
     await this.kv.del(abilityKey(id));
+    await this.kv.del(scriptsKey(id));
     await this.write({ ...this.state, activeId, profiles });
   }
 

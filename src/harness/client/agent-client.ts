@@ -278,7 +278,7 @@ export class AgentSession {
 
     if (toRun.length) {
       const memory = await this.deps.memory();
-      for (const c of toRun) this.results.push(await runClientTool(c.id, c.tool, c.args, memory));
+      for (const c of toRun) this.results.push(await runClientTool(c.id, c.tool, c.args, memory, { profileId: this.profileId, kv: this.deps.kv, pack: this.deps.pack }));
       if (!current()) return;
     }
     void this.persist();

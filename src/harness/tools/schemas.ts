@@ -39,6 +39,7 @@ export const CLIENT_TOOL_ARGS = {
   "notes.search": NotesSearchArgs,
   "notes.propose": NotesProposeArgs,
   "phrase.save": PhraseSaveArgs,
+  "script.prepare": ScriptPrepareArgs,
 } as const;
 
 export type ClientToolName = keyof typeof CLIENT_TOOL_ARGS;
