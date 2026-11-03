@@ -9,6 +9,8 @@ import type { ModelEntry } from "@/harness/router/types";
  * - "/share <text>": hands <text> to handoff_share
  * - "/search <text>": calls notes_search
  * - "/draft <text>": calls message_draft
+ * - "/script <title>: <line> | <line>": calls script_prepare
+ * - "help me write what to tell my physio ...": calls script_prepare with a short physio script
  * - a document (untrusted text with lines like "Name: ____"): document_read and form_extract, then
  *   form_fill from the notes in the prompt, then "Check each answer."
  * - anything else: "You said: <text>"
@@ -135,10 +137,17 @@ function answer(prompt: Prompt): StreamPart[] {
     return textChunks(failed ? "That didn't happen." : `Done: ${result?.type === "tool-result" ? result.toolName : "tool"}.`);
   }
   const said = lastUserText(prompt).trim();
-  const [, command, rest = ""] = /^\/(share|search|draft)\s*([\s\S]*)$/.exec(said) ?? [];
+  const [, command, rest = ""] = /^\/(share|search|draft|script)\s*([\s\S]*)$/.exec(said) ?? [];
   if (command === "share") return callChunks("handoff_share", { kind: "share", title: "From OnBeat", text: rest || "Hello" });
   if (command === "search") return callChunks("notes_search", { query: rest || "notes" });
   if (command === "draft") return callChunks("message_draft", { text: rest || "Hello" });
+  if (!command && /^help me write what to tell my physio/i.test(said)) {
+    return callChunks("script_prepare", { title: "Physio visit", lines: ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"] });
+  }
+  if (command === "script") {
+    const [title, ...lines] = rest.split(/[:|]/).map((x) => x.trim()).filter(Boolean);
+    return callChunks("script_prepare", { title: title || "My script", lines: lines.length ? lines : ["Hello"] });
+  }
   return textChunks(`You said: ${said}`);
 }
 

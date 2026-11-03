@@ -491,4 +491,17 @@ describe("ProfileMenu", () => {
     await userEvent.click(screen.getByRole("button", { name: "Your record" }));
     expect(onRecord).toHaveBeenCalled();
   });
+
+  it("offers Scripts only when given a handler, and opens it", async () => {
+    const h = handlers();
+    const onScripts = vi.fn();
+    const { unmount } = render(<ProfileMenu profiles={profiles} activeId="a" demoName={null} {...h} />);
+    await userEvent.click(screen.getByRole("button", { name: "Maya" }));
+    expect(screen.queryByRole("button", { name: "Scripts" })).toBeNull();
+    unmount();
+    render(<ProfileMenu profiles={profiles} activeId="a" demoName={null} {...h} onScripts={onScripts} />);
+    await userEvent.click(screen.getByRole("button", { name: "Maya" }));
+    await userEvent.click(screen.getByRole("button", { name: "Scripts" }));
+    expect(onScripts).toHaveBeenCalled();
+  });
 });

@@ -65,6 +65,18 @@ describe("ProfileRegistry", () => {
     expect(await kv.get(`ability:${b.id}`)).toEqual({ v: 1 });
   });
 
+  it("removes a profile's scripts with it", async () => {
+    const kv = memoryKeyValue();
+    const reg = await ProfileRegistry.open(kv);
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    await kv.set(`scripts:${a.id}`, [{ id: "s1" }]);
+    await kv.set(`scripts:${b.id}`, [{ id: "s2" }]);
+    await reg.remove(a.id);
+    expect(await kv.get(`scripts:${a.id}`)).toBeUndefined();
+    expect(await kv.get(`scripts:${b.id}`)).toEqual([{ id: "s2" }]);
+  });
+
   it("gives a clashing name a number", async () => {
     const reg = await ProfileRegistry.open(memoryKeyValue());
     await reg.create("Maya");

@@ -48,6 +48,28 @@ export async function readEvents(): Promise<MetricEvent[]> {
   }
 }
 
+/**
+ * Ends a study's hold on the log: events tagged with its code either lose the tag or, with `deleteThem`,
+ * are deleted. Events from outside the study are left as they are.
+ */
+export async function releaseStudyEvents(code: string, deleteThem: boolean): Promise<void> {
+  try {
+    const rows = await entries<string, unknown>(open());
+    await Promise.all(
+      rows.map(async ([key, value]) => {
+        const event = sanitizeEvent(value);
+        if (!event || event.study !== code) return;
+        if (deleteThem) await del(key, open());
+        else {
+          const untagged: Partial<MetricEvent> = { ...event };
+          delete untagged.study;
+          await set(key, untagged, open());
+        }
+      }),
+    );
+  } catch {}
+}
+
 export async function clearEvents(): Promise<void> {
   try {
     await clear(open());
