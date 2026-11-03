@@ -25,6 +25,8 @@ interface Props {
   /** Suggested notes waiting for review. */
   suggestionCount?: number;
   onSuggestions?: () => void;
+  /** Opens the scripts: things to say, prepared on a good day. */
+  onScripts?: () => void;
   /** Your record: what you said and what you let OnBeat do. */
   onRecord?: () => void;
   /** Phones: the toggle shows ☰ only (its name stays the profile's) and the menu rises from the bottom as a sheet. */
@@ -253,6 +255,11 @@ export function ProfileMenu(props: Props) {
                 {props.onVoice && (
                   <button type="button" onClick={() => act(props.onVoice!)} className={item}>
                     Voice: {props.voiceLabel}
+                  </button>
+                )}
+                {props.onScripts && (
+                  <button type="button" onClick={() => act(props.onScripts!)} className={item}>
+                    Scripts
                   </button>
                 )}
                 {props.onRecord && (

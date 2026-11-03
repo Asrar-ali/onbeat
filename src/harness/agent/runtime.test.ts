@@ -341,4 +341,25 @@ describe("runAgentTurn", () => {
       { t: "stop", reason: "client_tool", steps: 0 },
     ]);
   });
+
+  it("asks before a script is saved, showing every line, then hands the save to the browser", async () => {
+    const script = { title: "Physio", lines: ["I use this device to talk.", "Can you write that down for me?"] };
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", script), finish("tool-calls")]]) });
+    const req = request();
+    const events = await collect(req);
+    const ask = events.find((e) => e.t === "needs_approval");
+    if (ask?.t !== "needs_approval") throw new Error("expected approval");
+    expect(ask.action).toMatchObject({ tool: "script.prepare", tier: "local", preview: "Physio\n\n1. I use this device to talk.\n2. Can you write that down for me?" });
+    expect(events.some((e) => e.t === "client_tool")).toBe(false);
+
+    const approved = await collect({
+      ...req,
+      messages: [...req.messages, { role: "tool", toolCallId: "c1", content: JSON.stringify({ tool: "script.prepare", args: ask.action.args }) }],
+      approvals: [{ actionId: "c1", token: ask.token }],
+    });
+    expect(approved).toEqual([
+      { t: "client_tool", id: "c1", tool: "script.prepare", args: script },
+      { t: "stop", reason: "client_tool", steps: 0 },
+    ]);
+  });
 });

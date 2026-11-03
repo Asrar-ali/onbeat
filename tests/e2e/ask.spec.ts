@@ -107,6 +107,35 @@ test("asks first, shares only after Do it, gives a receipt and adds to your reco
   expect((await download).suggestedFilename()).toMatch(/^onbeat-record-\d{4}-\d{2}-\d{2}\.json$/);
 });
 
+test("help me write what to tell my physio: asks first, shows every line, saves a script you can run", async ({ page }) => {
+  await setUp(page);
+  await say(page, "help me write what to tell my physio about my arm");
+  const card = page.getByRole("region", { name: "Needs your OK" });
+  await expect(card).toBeVisible();
+  for (const line of ["1. I use this device to talk.", "2. Please give me time to answer.", "3. Can you write that down for me?"]) await expect(card).toContainText(line);
+  await settle(page);
+  expect((await axe(page)).violations).toEqual([]);
+
+  // Nothing is saved until Do it.
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: /^Tom/ }).click();
+  await page.getByRole("button", { name: "Scripts" }).click();
+  await expect(page.getByText("You have no scripts yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Ask OnBeat" }).click();
+  await page.getByRole("region", { name: "Needs your OK" }).getByRole("button", { name: "Do it" }).click();
+  await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: /^Tom/ }).click();
+  await page.getByRole("button", { name: "Scripts" }).click();
+  await expect(page.getByText("Physio visit", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 steps")).toBeVisible();
+  await page.getByRole("button", { name: "Run Physio visit" }).click();
+  await page.getByRole("button", { name: "Say it", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken)).toContain("I use this device to talk.");
+});
+
 test("Don't shares nothing", async ({ page }) => {
   await setUp(page);
   await say(page, "/share Running late");

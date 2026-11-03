@@ -22,6 +22,7 @@ Goal: the person walks in with their questions ready and can answer the usual qu
    - What changed, only in their words
    - Their questions
    - "Can you write that down for me?"
+   The person reads the script and agrees before it is saved. Then it is in Scripts in their menu, ready to say one step at a time.
 6. Offer to propose a note with what they learn (notes_propose) after the visit.
 7. If they want to send the questions ahead, draft them and offer handoff_share.
 

@@ -34,6 +34,7 @@ import { getBrowserRegistry, openDemoMemory, openProfileMemory } from "@/lib/mem
 import type { MemoryStore } from "@/lib/memory/store";
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import { buildNote, type DraftNote } from "@/lib/profiles/notes";
+import type { Script } from "@/harness/scripts/store";
 import { ProfileRegistry, profileVoice } from "@/lib/profiles/registry";
 import { exportFileName, exportProfile, parseImport } from "@/lib/profiles/transfer";
 import {
@@ -94,6 +95,8 @@ import { Thread } from "./thread";
 import { TopBar } from "./top-bar";
 import { ReadFillEntry } from "./read-fill/read-fill-entry";
 import { ReadFillScreen } from "./read-fill/read-fill-screen";
+import { ScriptEditor } from "./scripts/script-editor";
+import { ScriptRunner } from "./scripts/script-runner";
 import { Tray } from "./tray";
 import { VoiceStatus } from "./voice-status";
 
@@ -121,7 +124,7 @@ export function ConversationScreen() {
 }
 
 /** What fills the page. The conversation stays mounted underneath the others. */
-type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "read-fill" | "conversation";
+type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "read-fill" | "scripts" | "conversation";
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
@@ -147,6 +150,12 @@ function Screen() {
   const [state, dispatch] = useReducer(conversationReducer, initialConversation);
   const wide = useMedia(WIDE);
   const [theySaidOpen, setTheySaidOpen] = useState(false);
+  /** The script being said, one step at a time; kept while other screens are open. */
+  const [runningScript, setRunningScript] = useState<Script | null>(null);
+  /** Bumped on every Run, so a script run again starts at its first step, whatever it was doing. */
+  const [scriptRun, setScriptRun] = useState(0);
+  /** The big step is showing, so the conversation is put away until the other person speaks. */
+  const [scriptStepping, setScriptStepping] = useState(false);
   /** Set when "+ They said" closes, so focus goes back to the reply box once it is shown again. */
   const refocusComposer = useRef(false);
   useEffect(() => {
@@ -666,6 +675,8 @@ function Screen() {
     gapTimer.reset();
     shown.reset();
     dispatch({ type: "setContext", placeId: context.placeId, partnerId: context.partnerId });
+    // A script belongs to the profile it was opened for.
+    setRunningScript(null);
     setMemory(store);
     setMemoryOwner(owner);
     setNotesVersion((v) => v + 1);
@@ -927,6 +938,7 @@ function Screen() {
                 onDemo={() => goTo("demo-picker")}
                 suggestionCount={learning.suggestions.length}
                 onSuggestions={() => goTo("suggestions")}
+                onScripts={demo ? undefined : () => goTo("scripts")}
                 onRecord={demo ? undefined : () => goTo("record")}
                 compact={!wide}
                 onSettings={wide ? undefined : () => setSettingsOpen(true)}
@@ -970,7 +982,8 @@ function Screen() {
           />
         )}
         <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "px-4 pt-3" : "pb-4"}`}>
-          {inConversation && capacity.needsCheckIn && (
+          {/* The daily question waits while a script is being said: one thing to press at a time. */}
+          {inConversation && capacity.needsCheckIn && !(runningScript && scriptStepping) && (
             <EnergyCheckIn
               onPick={(energy) => {
                 void capacity.chooseEnergy(energy);
@@ -1005,6 +1018,23 @@ function Screen() {
             session={agent.session}
             announce={announce}
             conversation={state.turns}
+            onClose={() => {
+              setView("conversation");
+              resetFocusToTop();
+            }}
+          />
+        )}
+        {view === "scripts" && memory && activeProfileId && (
+          <ScriptEditor
+            key={activeProfileId}
+            profileId={activeProfileId}
+            announce={announce}
+            onRun={(script) => {
+              setRunningScript(script);
+              setScriptRun((n) => n + 1);
+              setView("conversation");
+              resetFocusToTop();
+            }}
             onClose={() => {
               setView("conversation");
               resetFocusToTop();
@@ -1105,7 +1135,28 @@ function Screen() {
             }}
           />
         )}
-        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:pb-4" hidden={conversationHidden}>
+        {runningScript && activeProfileId && (
+          <div className="mx-auto w-full max-w-[54rem] px-4 pt-3" hidden={conversationHidden}>
+            <ScriptRunner
+              key={`${runningScript.id}:${runningScript.updatedAt}:${scriptRun}`}
+              script={runningScript}
+              profileId={activeProfileId}
+              record={!settings.offTheRecord}
+              // Script steps are the person's own prepared words: not learned from, and not saved as phrases.
+              onSay={(text) => speak(text, { quick: true, savePhrase: false })}
+              onStop={stop}
+              speaking={state.speaking !== null}
+              partnerLineId={lastPartnerTurn?.id ?? null}
+              onStepping={setScriptStepping}
+              announce={announce}
+              onClose={() => {
+                setRunningScript(null);
+                resetFocusToTop();
+              }}
+            />
+          </div>
+        )}
+        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:pb-4" hidden={conversationHidden || (runningScript !== null && scriptStepping)}>
           <Thread
             turns={state.turns}
             partnerName={partnerName}
@@ -1158,6 +1209,7 @@ function Screen() {
               open={words.open}
               onToggle={wordsBesideTyping ? undefined : words.toggle}
               profileId={activeProfileId}
+              record={!settings.offTheRecord}
               notes={notes}
               lastPartnerLine={heldPartnerTurn?.text}
               onSpeak={(text) => speak(text, { quick: true, savePhrase: false })}
