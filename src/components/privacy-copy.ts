@@ -84,7 +84,7 @@ export const leavesDeviceItems = (voice: EngineChoice = "server"): [feature: str
   ],
   [
     "Conversation notes",
-    "When a conversation ends, OnBeat can suggest one note of what you said. It is made on this device, and nothing is sent for it. None is suggested while a conversation is off the record. Nothing is saved until you choose Keep.",
+    "When Suggested notes is on, OnBeat can suggest one note of what you said when a conversation ends. It is made on this device, and nothing is sent for it. None is suggested while a conversation is off the record. Nothing is saved until you choose Keep.",
   ],
   ["Notes from a document", "Only when you import one: its text is sent to the AI service, which suggests short notes."],
   [
@@ -93,11 +93,11 @@ export const leavesDeviceItems = (voice: EngineChoice = "server"): [feature: str
   ],
   [
     "Scripts",
-    "Scripts you write stay on this device, in your profile, and run with no network. If you ask Ask OnBeat to help write one, what you tell it goes the way Ask OnBeat's words go.",
+    "Scripts you write are stored on this device, in your profile. A line you say from one is sent the way any line you speak is: to the voice service unless you chose a voice made on this device, and to the other person's phone while you are sharing. If you ask Ask OnBeat to help write one, what you tell it goes the way Ask OnBeat's words go.",
   ],
   [
     "Research study",
-    "Only if you join one. OnBeat sends nothing. Everything stays on this device. You can save a file of times, counts and how each line was made, with no words in it. You choose if you share it, and with whom.",
+    "Only if you join one. OnBeat sends nothing. Everything stays on this device. You can save a file with the study code, when you joined, your ability settings (typing, hands, speech, hearing, vision, reading and how you press things), the times and counts of what you did, when the screen changed how much it asks of you, and how each line was made. It never has any words in it. You choose if you share it, and with whom.",
   ],
   [
     "Feedback",

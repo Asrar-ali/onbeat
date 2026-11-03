@@ -15,8 +15,30 @@ const KINDS: [FeedbackCategory, string][] = [
 /** The server says which address to write to in a header; anything that isn't a plain address is ignored. */
 const PLAIN_ADDRESS = /^[^\s@<>,;?&:]+@[^\s@<>,;?&:]+\.[^\s@<>,;?&:]+$/;
 
-/** A mailto: link has to stay short enough for email apps; a longer message is cut and the person is told to paste the rest. */
-export const MAILTO_MESSAGE_MAX = 1500;
+/**
+ * A mailto: link has to stay short enough for email apps, and what counts is its length once encoded
+ * (an accented letter takes 6 characters, most other scripts 9). A longer message is cut and the person is told to paste the rest.
+ */
+export const MAILTO_BODY_ENCODED_MAX = 1800;
+
+/** The start of `text` whose encoded length is at most `max`, never cutting a character in two. */
+export function fitForMail(text: string, max: number = MAILTO_BODY_ENCODED_MAX): { text: string; cut: boolean } {
+  let used = 0;
+  let out = "";
+  for (const char of text) {
+    let encoded: string;
+    try {
+      encoded = encodeURIComponent(char);
+    } catch {
+      // A lone half of a surrogate pair can't be encoded; it would break the link, so it is dropped.
+      continue;
+    }
+    used += encoded.length;
+    if (used > max) return { text: out, cut: true };
+    out += char;
+  }
+  return { text: out, cut: false };
+}
 
 type Notice = { kind: "status" | "alert"; text: string } | null;
 
@@ -61,8 +83,7 @@ export function Feedback({ fetchImpl, openMail = (href) => window.location.assig
         const address = res.headers.get("x-feedback-email")?.trim();
         if (address && PLAIN_ADDRESS.test(address)) {
           const subject = `OnBeat feedback (${KINDS.find(([k]) => k === category)?.[1].toLowerCase()})`;
-          const long = text.length > MAILTO_MESSAGE_MAX;
-          const body = long ? text.slice(0, MAILTO_MESSAGE_MAX) : text;
+          const { text: body, cut: long } = fitForMail(text);
           openMail(`mailto:${address}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${body}\n\n--\nOnBeat ${appVersion}`)}`);
           setNotice({
             kind: "status",

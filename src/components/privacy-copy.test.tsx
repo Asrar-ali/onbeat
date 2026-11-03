@@ -41,7 +41,12 @@ describe("what a reply request sends, in words", () => {
     expect(rows.get("Partner view")).toMatch(/off the record/);
     expect(rows.get("Words")).toMatch(/last thing the other person said/);
     expect(rows.get("Letters and forms")).toMatch(/Nothing is submitted anywhere/);
-    expect(rows.get("Scripts")).toMatch(/stay on this device/);
+    expect(rows.get("Scripts")).toMatch(/stored on this device/);
+    expect(rows.get("Scripts")).toMatch(/line you say from one is sent the way any line you speak is: to the voice service unless you chose a voice made on this device, and to the other person's phone while you are sharing/);
+    expect(rows.get("Scripts")).not.toMatch(/no network/);
+    expect(rows.get("Conversation notes")).toMatch(/^When Suggested notes is on,/);
+    expect(rows.get("Research study")).toMatch(/study code.*ability settings \(typing, hands, speech, hearing, vision, reading and how you press things\).*times and counts.*how each line was made.*never has any words/);
+    expect(rows.get("Research study")).toMatch(/You choose if you share it/);
     expect(rows.get("Research study")).toMatch(/sends nothing/i);
     expect(rows.get("Feedback")).toMatch(/message you write, the kind you pick and the OnBeat version/);
   });
