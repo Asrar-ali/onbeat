@@ -285,6 +285,15 @@ describe("making and speaking sentences", () => {
     expect(names).toEqual(expect.arrayContaining(["Words", "pain", "Type a word", "Add word", "Speak my words"]));
   });
 
+  it("keeps no record while off the record, and still speaks", async () => {
+    const { user, onSpeak, kv } = setup({ record: false });
+    await pick(user, "pain");
+    await user.click(screen.getByRole("button", { name: "Speak my words" }));
+    expect(onSpeak).toHaveBeenCalledWith("pain");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await readLedger("p1", kv)).toEqual([]);
+  });
+
   it("does not write to the ledger without a profile, and still speaks", async () => {
     const { user, onSpeak, kv } = setup({ profileId: null });
     await pick(user, "pain");

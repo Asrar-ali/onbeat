@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import { scriptsKey } from "./keys";
+import { SCRIPT_LIMITS } from "./limits";
 
 export { scriptsKey };
 
@@ -20,7 +21,7 @@ export interface Script {
   updatedAt: number;
 }
 
-export const SCRIPT_LIMITS = { title: 80, step: 300, steps: 30, scripts: 50 } as const;
+export { SCRIPT_LIMITS };
 
 const ScriptSchema = z.object({
   id: z.string().min(1).max(80),

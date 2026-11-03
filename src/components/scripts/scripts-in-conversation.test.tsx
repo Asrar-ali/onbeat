@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetSettings } from "@/lib/settings";
+import { forgetSettings, setOffTheRecord } from "@/lib/settings";
 
 const h = vi.hoisted(() => {
   type Listener = (v: unknown) => void;
@@ -147,6 +147,48 @@ describe("scripts in the conversation", () => {
     await waitFor(async () => expect((await readLedger(profileId, idbKeyValue())).filter((e) => e.how === "script")).toHaveLength(2));
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("heading", { name: "Replies" })).toBeVisible();
+  }, 30_000);
+
+  it("starts from the first step when a script is edited and run again", async () => {
+    const user = await setUpPriya();
+    const profileId = h.opened.registry!.active()!.id;
+    await saveScript(profileId, { title: "Physio", steps: ["one", "two", "three"] }, idbKeyValue());
+    const open = async () => {
+      await user.click(screen.getByRole("button", { name: "Priya" }));
+      await user.click(screen.getByRole("button", { name: "Scripts" }));
+    };
+    await open();
+    await user.click(await screen.findByRole("button", { name: "Run Physio" }));
+    await user.click(await screen.findByRole("button", { name: "Skip" }));
+    await user.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.getByText("3 of 3")).toBeInTheDocument();
+
+    // Back to the editor (the script is still open), cut it down to one step, run it again.
+    await theySay("Hello?");
+    await user.click(screen.getByRole("button", { name: "Back to my script" }));
+    await open();
+    await user.click(await screen.findByRole("button", { name: "Edit Physio" }));
+    await user.click(screen.getByRole("button", { name: "Remove step 3" }));
+    await user.click(screen.getByRole("button", { name: "Remove step 2" }));
+    await user.click(screen.getByRole("button", { name: "Save script" }));
+    await user.click(await screen.findByRole("button", { name: "Run Physio" }));
+    expect(await screen.findByText("1 of 1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Say it" }));
+    expect(h.spoken).toEqual(["one"]);
+  }, 30_000);
+
+  it("keeps no ledger entry for a step said while off the record", async () => {
+    const user = await setUpPriya();
+    const profileId = h.opened.registry!.active()!.id;
+    await saveScript(profileId, { title: "Quiet", steps: ["one", "two"] }, idbKeyValue());
+    act(() => setOffTheRecord(true));
+    await user.click(screen.getByRole("button", { name: "Priya" }));
+    await user.click(screen.getByRole("button", { name: "Scripts" }));
+    await user.click(await screen.findByRole("button", { name: "Run Quiet" }));
+    await user.click(await screen.findByRole("button", { name: "Say it" }));
+    expect(h.spoken).toEqual(["one"]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await readLedger(profileId, idbKeyValue())).filter((e) => e.how === "script")).toEqual([]);
   }, 30_000);
 
   it("does not offer Scripts in a demo, where nothing is kept", async () => {

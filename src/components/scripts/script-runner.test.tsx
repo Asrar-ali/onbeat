@@ -107,6 +107,15 @@ describe("ScriptRunner", () => {
     await waitFor(async () => expect((await readLedger("p1", kv))[0]).toMatchObject({ how: "script", aiDrafted: true }));
   });
 
+  it("keeps no record while off the record, but still says the step and moves on", async () => {
+    const { user, onSay, kv } = setup({ record: false });
+    await user.click(button("Say it"));
+    expect(onSay).toHaveBeenCalledWith("I use this device to talk.");
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await readLedger("p1", kv)).toEqual([]);
+  });
+
   it("does not move on or log anything when the step could not be said", async () => {
     const { user, onSay, kv, announce } = setup();
     onSay.mockReturnValue(false);
@@ -143,6 +152,18 @@ describe("ScriptRunner", () => {
     await user.click(button("Skip"));
     await user.click(button("Done"));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("never shows or says a step the script no longer has", async () => {
+    const { user, onSay, rerender } = setup();
+    await user.click(button("Skip"));
+    await user.click(button("Skip"));
+    expect(screen.getByText("3 of 3")).toBeInTheDocument();
+    rerender({ script: { ...script, steps: [script.steps[0]], updatedAt: 2 } });
+    expect(screen.getByText("1 of 1")).toBeInTheDocument();
+    expect(screen.getByText("I use this device to talk.")).toBeInTheDocument();
+    await user.click(button("Say it"));
+    expect(onSay).toHaveBeenCalledWith("I use this device to talk.");
   });
 
   it("stops the script on request", async () => {

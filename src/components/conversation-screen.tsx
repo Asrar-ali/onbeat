@@ -151,6 +151,8 @@ function Screen() {
   const [theySaidOpen, setTheySaidOpen] = useState(false);
   /** The script being said, one step at a time; kept while other screens are open. */
   const [runningScript, setRunningScript] = useState<Script | null>(null);
+  /** Bumped on every Run, so a script run again starts at its first step, whatever it was doing. */
+  const [scriptRun, setScriptRun] = useState(0);
   /** The big step is showing, so the conversation is put away until the other person speaks. */
   const [scriptStepping, setScriptStepping] = useState(false);
   /** Set when "+ They said" closes, so focus goes back to the reply box once it is shown again. */
@@ -1026,6 +1028,7 @@ function Screen() {
             announce={announce}
             onRun={(script) => {
               setRunningScript(script);
+              setScriptRun((n) => n + 1);
               setView("conversation");
               resetFocusToTop();
             }}
@@ -1132,9 +1135,10 @@ function Screen() {
         {runningScript && activeProfileId && (
           <div className="mx-auto w-full max-w-[54rem] px-4 pt-3" hidden={conversationHidden}>
             <ScriptRunner
-              key={runningScript.id}
+              key={`${runningScript.id}:${runningScript.updatedAt}:${scriptRun}`}
               script={runningScript}
               profileId={activeProfileId}
+              record={!settings.offTheRecord}
               // Script steps are the person's own prepared words: not learned from, and not saved as phrases.
               onSay={(text) => speak(text, { quick: true, savePhrase: false })}
               onStop={stop}
@@ -1202,6 +1206,7 @@ function Screen() {
               open={words.open}
               onToggle={wordsBesideTyping ? undefined : words.toggle}
               profileId={activeProfileId}
+              record={!settings.offTheRecord}
               notes={notes}
               lastPartnerLine={heldPartnerTurn?.text}
               onSpeak={(text) => speak(text, { quick: true, savePhrase: false })}

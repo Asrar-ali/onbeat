@@ -28,6 +28,8 @@ interface Props {
    */
   onStepping?: (stepping: boolean) => void;
   announce: (text: string) => void;
+  /** False while off the record: the step is said and nothing is written to the ledger. */
+  record?: boolean;
 }
 
 type Phase = "step" | "paused" | "done";
@@ -37,18 +39,21 @@ type Phase = "step" | "paused" | "done";
  * Back move without saying. When the other person speaks the script waits where it is, the normal
  * replies take over, and Back to my script picks it up at the same step.
  */
-export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, speaking, partnerLineId, onStepping, announce }: Props) {
+export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, speaking, partnerLineId, onStepping, announce, record = true }: Props) {
   const { adaptation } = useCapacity();
-  const [index, setIndex] = useState(0);
-  const [phase, setPhase] = useState<Phase>("step");
+  const [rawIndex, setIndex] = useState(0);
+  const [rawPhase, setPhase] = useState<Phase>("step");
   // The line that was there when the script began is not an interruption; a newer one is.
   const [seenLine, setSeenLine] = useState(partnerLineId);
   if (partnerLineId !== seenLine) {
     setSeenLine(partnerLineId);
-    if (partnerLineId !== null && phase === "step") setPhase("paused");
+    if (partnerLineId !== null && rawPhase === "step") setPhase("paused");
   }
 
   const total = script.steps.length;
+  // Whatever the state says, the step shown is always one the script has; with none, there is nothing left to say.
+  const index = Math.min(rawIndex, Math.max(0, total - 1));
+  const phase: Phase = total === 0 ? "done" : rawPhase;
   const stepping = phase === "step";
 
   const steppingRef = useRef(onStepping);
@@ -89,9 +94,12 @@ export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, sp
       return;
     }
     // Only a step that is actually being said goes in the ledger. It is the person's prepared line.
-    void hashText(text)
-      .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", how: "script", aiDrafted: script.aiDrafted === true, textHash, text }, kv))
-      .catch(() => {});
+    // Off the record nothing is kept, here as everywhere.
+    if (record) {
+      void hashText(text)
+        .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", how: "script", aiDrafted: script.aiDrafted === true, textHash, text }, kv))
+        .catch(() => {});
+    }
     advance(true);
   };
 

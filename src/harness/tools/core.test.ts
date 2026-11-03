@@ -117,6 +117,15 @@ describe("core tools", () => {
     await expect(t.precheck!(invented, ctx())).rejects.toThrow(/Line 1:.*not in the notes/);
   });
 
+  it("accepts exactly what the script store accepts: 80-character title, 30 lines of 300 characters", () => {
+    const t = getTool("script.prepare")!;
+    const full = { title: "t".repeat(80), lines: Array.from({ length: 30 }, () => "x".repeat(300)) };
+    expect(t.args.safeParse(full).success).toBe(true);
+    expect(t.args.safeParse({ ...full, title: "t".repeat(81) }).success).toBe(false);
+    expect(t.args.safeParse({ ...full, lines: [...full.lines, "one more"] }).success).toBe(false);
+    expect(t.args.safeParse({ ...full, lines: ["x".repeat(301)] }).success).toBe(false);
+  });
+
   it("shows a script in full for the approval card, and saves it in the browser rather than on the server", async () => {
     const t = getTool("script.prepare")!;
     const args = t.args.parse({ title: "Physio", lines: ["Please give me time.", "Can I walk further?"] });

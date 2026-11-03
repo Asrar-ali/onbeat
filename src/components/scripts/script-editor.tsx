@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { useScanRegion } from "@/harness/input/selectable";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
+import { useCapacity } from "@/harness/ability/capacity-context";
+import { Selectable, useScanRegion } from "@/harness/input/selectable";
 import { deleteScript, listScripts, moveStep, saveScript, SCRIPT_LIMITS, type Script } from "@/harness/scripts/store";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { fieldLabel, hint, primaryButton, screenCard, secondaryButton, textArea, textField } from "../ui";
@@ -26,20 +27,33 @@ interface Draft {
   title: string;
   rows: Row[];
   pack?: string;
+  /** The words as they were when the form opened, to tell whether anything was changed. */
+  opened: string;
 }
 
 const newRow = (text = ""): Row => ({ key: crypto.randomUUID(), text });
+const wordsOf = (d: Pick<Draft, "title" | "rows">) => JSON.stringify([d.title, d.rows.map((r) => r.text)]);
 const MISSING = "Give your script a title and at least one step.";
+
+type ActionProps = Omit<ComponentProps<typeof Selectable>, "group" | "order" | "style"> & { variant?: "primary" | "secondary" };
+
+/** A button every way of choosing works on, at the size the person's hands need. */
+function Action({ variant = "secondary", className = "", ...rest }: ActionProps) {
+  const { adaptation } = useCapacity();
+  return <Selectable {...rest} group="cards" order={1} style={{ minHeight: Math.max(48, adaptation.targetPx) }} className={`${variant === "primary" ? primaryButton : secondaryButton} ${className}`} />;
+}
 
 /**
  * Where scripts are written on a good day: a list to run, edit or delete, and a form with a title and
  * steps that can be moved up and down. Nothing here needs a network.
  */
 export function ScriptEditor({ profileId, kv, onRun, onClose, announce }: Props) {
+  // The text boxes are reached by a switch through the region; the buttons register themselves.
   const region = useScanRegion<HTMLDivElement>("cards");
   const [scripts, setScripts] = useState<Script[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
@@ -71,10 +85,15 @@ export function ScriptEditor({ profileId, kv, onRun, onClose, announce }: Props)
   const edit = (s?: Script) => {
     setError(null);
     setConfirmId(null);
-    setDraft(s ? { id: s.id, title: s.title, rows: s.steps.map((t) => newRow(t)), pack: s.pack } : { title: "", rows: [newRow()] });
+    setDiscarding(false);
+    const base = s ? { id: s.id, title: s.title, rows: s.steps.map((t) => newRow(t)), pack: s.pack } : { title: "", rows: [newRow()] };
+    setDraft({ ...base, opened: wordsOf(base) });
   };
 
-  const update = (change: (d: Draft) => Draft) => setDraft((d) => (d ? change(d) : d));
+  const update = (change: (d: Draft) => Draft) => {
+    setDiscarding(false);
+    setDraft((d) => (d ? change(d) : d));
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -95,6 +114,12 @@ export function ScriptEditor({ profileId, kv, onRun, onClose, announce }: Props)
     reload();
   };
 
+  const leaveForm = () => {
+    setError(null);
+    setDiscarding(false);
+    setDraft(null);
+  };
+
   const remove = async (s: Script) => {
     try {
       await deleteScript(profileId, s.id, kv);
@@ -108,6 +133,7 @@ export function ScriptEditor({ profileId, kv, onRun, onClose, announce }: Props)
   };
 
   if (draft) {
+    const dirty = wordsOf(draft) !== draft.opened;
     return (
       <div ref={region} className={`${screenCard} flex flex-col gap-5`}>
         <h2 ref={headingRef} tabIndex={-1} className="text-reply font-bold">
@@ -133,53 +159,45 @@ export function ScriptEditor({ profileId, kv, onRun, onClose, announce }: Props)
                 onChange={(e) => update((d) => ({ ...d, rows: d.rows.map((r) => (r.key === row.key ? { ...r, text: e.target.value } : r)) }))}
               />
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={secondaryButton} disabled={i === 0} aria-label={`Move step ${i + 1} up`} onClick={() => update((d) => ({ ...d, rows: moveStep(d.rows, i, -1) }))}>
+                <Action disabled={i === 0} aria-label={`Move step ${i + 1} up`} onSelect={() => update((d) => ({ ...d, rows: moveStep(d.rows, i, -1) }))}>
                   Up
-                </button>
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  disabled={i === draft.rows.length - 1}
-                  aria-label={`Move step ${i + 1} down`}
-                  onClick={() => update((d) => ({ ...d, rows: moveStep(d.rows, i, 1) }))}
-                >
+                </Action>
+                <Action disabled={i === draft.rows.length - 1} aria-label={`Move step ${i + 1} down`} onSelect={() => update((d) => ({ ...d, rows: moveStep(d.rows, i, 1) }))}>
                   Down
-                </button>
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  aria-label={`Remove step ${i + 1}`}
-                  onClick={() => update((d) => ({ ...d, rows: d.rows.length > 1 ? d.rows.filter((r) => r.key !== row.key) : [newRow()] }))}
-                >
+                </Action>
+                <Action aria-label={`Remove step ${i + 1}`} onSelect={() => update((d) => ({ ...d, rows: d.rows.length > 1 ? d.rows.filter((r) => r.key !== row.key) : [newRow()] }))}>
                   Remove
-                </button>
+                </Action>
               </div>
             </li>
           ))}
         </ol>
-        <button type="button" className={`${secondaryButton} self-start`} disabled={draft.rows.length >= SCRIPT_LIMITS.steps} onClick={() => update((d) => ({ ...d, rows: [...d.rows, newRow()] }))}>
+        <Action className="self-start" disabled={draft.rows.length >= SCRIPT_LIMITS.steps} onSelect={() => update((d) => ({ ...d, rows: [...d.rows, newRow()] }))}>
           Add step
-        </button>
+        </Action>
         {error && (
           <p role="alert" className="text-body font-bold">
             {error}
           </p>
         )}
-        <div className="flex flex-wrap gap-3">
-          <button type="button" className={primaryButton} onClick={() => void save()}>
-            Save script
-          </button>
-          <button
-            type="button"
-            className={secondaryButton}
-            onClick={() => {
-              setError(null);
-              setDraft(null);
-            }}
-          >
-            Cancel
-          </button>
-        </div>
+        {discarding ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-body font-bold">Discard your changes?</p>
+            <div className="flex flex-wrap gap-3">
+              <Action variant="primary" onSelect={leaveForm}>
+                Discard
+              </Action>
+              <Action onSelect={() => setDiscarding(false)}>Keep editing</Action>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-3">
+            <Action variant="primary" onSelect={() => void save()}>
+              Save script
+            </Action>
+            <Action onSelect={() => (dirty ? setDiscarding(true) : leaveForm())}>Cancel</Action>
+          </div>
+        )}
       </div>
     );
   }
@@ -207,37 +225,33 @@ export function ScriptEditor({ profileId, kv, onRun, onClose, announce }: Props)
               <div className="flex flex-col gap-3">
                 <p className="text-body font-bold">{`Delete "${s.title}"? This can't be undone.`}</p>
                 <div className="flex flex-wrap gap-3">
-                  <button type="button" className={primaryButton} onClick={() => void remove(s)}>
+                  <Action variant="primary" onSelect={() => void remove(s)}>
                     Delete
-                  </button>
-                  <button type="button" className={secondaryButton} onClick={() => setConfirmId(null)}>
-                    Keep it
-                  </button>
+                  </Action>
+                  <Action onSelect={() => setConfirmId(null)}>Keep it</Action>
                 </div>
               </div>
             ) : (
               <div className="flex flex-wrap gap-3">
-                <button type="button" className={primaryButton} aria-label={`Run ${s.title}`} onClick={() => onRun(s)}>
+                <Action variant="primary" aria-label={`Run ${s.title}`} onSelect={() => onRun(s)}>
                   Run
-                </button>
-                <button type="button" className={secondaryButton} aria-label={`Edit ${s.title}`} onClick={() => edit(s)}>
+                </Action>
+                <Action aria-label={`Edit ${s.title}`} onSelect={() => edit(s)}>
                   Edit
-                </button>
-                <button type="button" className={secondaryButton} aria-label={`Delete ${s.title}`} onClick={() => setConfirmId(s.id)}>
+                </Action>
+                <Action aria-label={`Delete ${s.title}`} onSelect={() => setConfirmId(s.id)}>
                   Delete
-                </button>
+                </Action>
               </div>
             )}
           </li>
         ))}
       </ul>
       <div className="flex flex-wrap gap-3">
-        <button type="button" className={primaryButton} onClick={() => edit()}>
+        <Action variant="primary" onSelect={() => edit()}>
           New script
-        </button>
-        <button type="button" className={secondaryButton} onClick={onClose}>
-          Done
-        </button>
+        </Action>
+        <Action onSelect={onClose}>Done</Action>
       </div>
     </div>
   );

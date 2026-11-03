@@ -27,6 +27,8 @@ interface Props {
   /** Where the ledger is kept; the profile database unless a test gives another. */
   kv?: KeyValue;
   pack?: string;
+  /** False while off the record: lines are said, and nothing is written to the ledger. */
+  record?: boolean;
 }
 
 type Status = "idle" | "loading" | "done" | "failed";
@@ -72,7 +74,7 @@ export function WordsToggle({ open, onToggle, compact = false }: { open: boolean
  * ask for sentences, tap one to say it. The words as they are can always be said. Chips come first,
  * then the sentences, then Speak, in the page and in the order a scanning switch steps through them.
  */
-export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartnerLine, onSpeak, kv, pack = "en" }: Props) {
+export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartnerLine, onSpeak, kv, pack = "en", record = true }: Props) {
   const { mode, adaptation } = useCapacity();
   const announce = useAnnounce();
   const [picked, setPicked] = useState<string[]>([]);
@@ -118,7 +120,7 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
 
   const say = (text: string, aiDrafted: boolean) => {
     // Only a line that is actually being said goes in the ledger.
-    if (onSpeak(text) === false || !profileId) return;
+    if (onSpeak(text) === false || !profileId || !record) return;
     void hashText(text)
       .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", how: "keywords", aiDrafted, textHash, text }, kv))
       .catch(() => {});

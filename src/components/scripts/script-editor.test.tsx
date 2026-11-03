@@ -1,6 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { adaptation, capacityMode } from "@/harness/ability/capacity";
+import { CapacityProvider } from "@/harness/ability/capacity-context";
+import { DEFAULT_ABILITY } from "@/harness/ability/profile";
+import { ScanContext, type ScanApi, type ScanEntry } from "@/harness/input/scan-context";
 import { listScripts, saveScript } from "@/harness/scripts/store";
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import { ScriptEditor } from "./script-editor";
@@ -66,7 +70,7 @@ describe("ScriptEditor", () => {
     expect((await listScripts("p1", kv))[0].steps).toEqual(["three", "uno"]);
   });
 
-  it("leaves a script as it was when editing is cancelled", async () => {
+  it("asks before throwing away changes, and leaves the script as it was", async () => {
     const kv = memoryKeyValue();
     await saveScript("p1", { title: "Physio", steps: ["one"] }, kv);
     render(<ScriptEditor profileId="p1" kv={kv} onRun={() => {}} onClose={() => {}} announce={() => {}} />);
@@ -74,7 +78,56 @@ describe("ScriptEditor", () => {
     await user.click(await screen.findByRole("button", { name: "Edit Physio" }));
     await user.type(screen.getByRole("textbox", { name: "Step 1" }), " changed");
     await user.click(button("Cancel"));
+    expect(screen.getByText("Discard your changes?")).toBeInTheDocument();
+    await user.click(button("Keep editing"));
+    expect(screen.getByRole("textbox", { name: "Step 1" })).toHaveValue("one changed");
+    await user.click(button("Cancel"));
+    await user.click(button("Discard"));
+    expect(await screen.findByRole("button", { name: "Edit Physio" })).toBeInTheDocument();
     expect((await listScripts("p1", kv))[0].steps).toEqual(["one"]);
+  });
+
+  it("cancels without asking when nothing was changed", async () => {
+    const kv = memoryKeyValue();
+    await saveScript("p1", { title: "Physio", steps: ["one"] }, kv);
+    render(<ScriptEditor profileId="p1" kv={kv} onRun={() => {}} onClose={() => {}} announce={() => {}} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit Physio" }));
+    await user.click(button("Cancel"));
+    expect(screen.queryByText("Discard your changes?")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Edit Physio" })).toBeInTheDocument();
+  });
+
+  it("registers its buttons for switch scanning and dwell, sized for the person", async () => {
+    const kv = memoryKeyValue();
+    await saveScript("p1", { title: "Physio", steps: ["one"] }, kv);
+    // One entry for each element, as the real scanner keeps them: registering again replaces.
+    const entries = new Map<HTMLElement, ScanEntry>();
+    const api: ScanApi = {
+      register: (e) => {
+        entries.set(e.el, e);
+        return () => void (entries.get(e.el) === e && entries.delete(e.el));
+      },
+      has: (el) => entries.has(el),
+      active: true,
+      targetPx: 72,
+    };
+    const registered = () => [...entries.values()];
+    const mode = capacityMode({ profile: DEFAULT_ABILITY });
+    const value = { profile: DEFAULT_ABILITY, mode, adaptation: { ...adaptation(mode, DEFAULT_ABILITY), targetPx: 72 as const } };
+    render(
+      <ScanContext.Provider value={api}>
+        <CapacityProvider value={value}>
+          <ScriptEditor profileId="p1" kv={kv} onRun={() => {}} onClose={() => {}} announce={() => {}} />
+        </CapacityProvider>
+      </ScanContext.Provider>,
+    );
+    await screen.findByRole("button", { name: "Run Physio" });
+    await waitFor(() => expect(registered().map((e) => e.el.getAttribute("aria-label") ?? e.el.textContent)).toEqual(expect.arrayContaining(["Run Physio", "Edit Physio", "Delete Physio", "New script", "Done"])));
+    expect(registered().every((e) => e.group === "cards")).toBe(true);
+    // Five buttons in all: the region did not register a second time the ones that registered themselves.
+    expect(registered()).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "Run Physio" }).style.minHeight).toBe("72px");
   });
 
   it("asks for a title and a step, and saves nothing without them", async () => {

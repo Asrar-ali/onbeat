@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SCRIPT_LIMITS } from "@/harness/scripts/limits";
 
 /**
  * The arguments of the core tools. Shared by the server (which checks every call the model makes)
@@ -22,8 +23,8 @@ export const MessageDraftArgs = z.object({
 });
 
 export const ScriptPrepareArgs = z.object({
-  title: z.string().trim().min(1).max(80),
-  lines: z.array(z.string().trim().min(1).max(300)).min(1).max(12),
+  title: z.string().trim().min(1).max(SCRIPT_LIMITS.title),
+  lines: z.array(z.string().trim().min(1).max(SCRIPT_LIMITS.step)).min(1).max(SCRIPT_LIMITS.steps),
 });
 
 export const HandoffShareArgs = z.object({

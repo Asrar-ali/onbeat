@@ -8,10 +8,11 @@ const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spo
 async function startWithProfile(page: Page) {
   await page.goto("/");
   await page.getByLabel("What's your name?").fill("Priya");
-  await page.getByLabel("What's your name?").press("Enter");
-  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByLabel("About you", { exact: true }).fill("I type to talk. I can hear fine.");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByRole("button", { name: "Skip" }).click();
-  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("heading", { name: "Replies" })).toBeAttached();
 }
