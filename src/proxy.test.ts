@@ -66,6 +66,20 @@ describe("proxy: page navigations", () => {
     expect(verifySession(header.split(";")[0].slice("onbeat_s=".length))).not.toBeNull();
   });
 
+  it("lets the pages about OnBeat load with no cookie, and gives the visitor a session for the feedback form", async () => {
+    for (const path of ["/about", "/privacy", "/terms", "/safety"]) {
+      expect(matches({ config, url: path }), path).toBe(true);
+      const res = await proxy(page({ path }));
+      expect(passed(res), path).toBe(true);
+      expect(setCookie(res), path).toMatch(/^onbeat_s=/);
+    }
+  });
+
+  it("refuses the feedback route without a session", async () => {
+    const res = await proxy(new NextRequest("https://onbeat.test/api/feedback", { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test" } }));
+    expect(res.status).toBe(401);
+  });
+
   it("marks the cookie Secure in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     expect(setCookie(await proxy(page()))).toContain("Secure");

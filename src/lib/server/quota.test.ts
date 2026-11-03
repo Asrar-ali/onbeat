@@ -138,8 +138,29 @@ describe("dailyCap", () => {
   });
 });
 
+describe("feedback quota", () => {
+  it("is 5 a day per session (DAILY_FEEDBACK_CAP can change it) and 5 a minute", () => {
+    expect(dailyCap("feedback", {})).toBe(5);
+    expect(dailyCap("feedback", { DAILY_FEEDBACK_CAP: "2" })).toBe(2);
+    expect(dailyCap("feedback", { DAILY_FEEDBACK_CAP: "0" })).toBe(5);
+    expect(MINUTE_LIMITS.feedback).toBe(5);
+  });
+
+  it("refuses the sixth in a day with daily_cap", async () => {
+    let now = 0;
+    const store = memoryStore(() => now);
+    const results: string[] = [];
+    // A minute apart, so it is the day's cap that stops the sixth, not the minute's.
+    for (let i = 0; i < 6; i++, now += 61_000) results.push(await checkQuota("feedback", "session-1", { env: {}, store }));
+    expect(results).toEqual(["ok", "ok", "ok", "ok", "ok", "daily_cap"]);
+    // Another session has its own allowance.
+    expect(await checkQuota("feedback", "session-2", { env: {}, store })).toBe("ok");
+  });
+});
+
 describe("quotaRoute", () => {
   it("names the route a path is limited as", () => {
+    expect(quotaRoute(new URL("/api/feedback", "http://localhost"))).toBe("feedback");
     const route = (path: string) => quotaRoute(new URL(path, "http://localhost"));
     expect(route("/api/suggest")).toBe("suggest");
     expect(route("/api/speak")).toBe("speak");

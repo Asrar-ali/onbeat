@@ -11,6 +11,7 @@ import type { Note } from "@/lib/types";
 import { AbilitySetup } from "./ability-setup";
 import { DocumentImport, draftLabel } from "./document-import";
 import { NoteForm } from "./note-form";
+import { PageLink } from "./site-footer";
 import { VoicePicker } from "./voice-picker";
 import { fieldLabel, hint, linkButton, primaryButton, screenCard, secondaryButton, textArea, textField } from "./ui";
 
@@ -117,6 +118,12 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
           <p className="max-w-[60ch] text-body text-muted">
             OnBeat suggests replies from what it knows about you. This takes a minute, and you can change everything later. It all stays in
             this browser.
+          </p>
+          <p className={hint}>
+            Before you start, read about{" "}
+            <PageLink href="/privacy" newTab className="font-bold underline underline-offset-4">Privacy</PageLink>,{" "}
+            <PageLink href="/safety" newTab className="font-bold underline underline-offset-4">Safety</PageLink> and{" "}
+            <PageLink href="/terms" newTab className="font-bold underline underline-offset-4">Terms</PageLink>. OnBeat is not a medical device.
           </p>
           <div className="flex flex-col gap-1">
             <label htmlFor="setup-name" className={fieldLabel}>

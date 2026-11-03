@@ -326,6 +326,17 @@ describe("SettingsPanel", () => {
     expect(onCaptionSize).toHaveBeenCalledWith("xl");
   });
 
+  it("links to the pages about OnBeat and the feedback form, each in a new tab so a conversation stays open", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    const section = screen.getByRole("region", { name: "About OnBeat" });
+    for (const [label, href] of [["About", "/about"], ["Privacy", "/privacy"], ["Terms", "/terms"], ["Safety", "/safety"], ["Send feedback", "/about#feedback"]]) {
+      const link = within(section).getByRole("link", { name: `${label} (opens in a new tab)` });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    }
+  });
+
   it("has no Abilities section without a profile's abilities (a demo)", () => {
     render(<SettingsPanel {...panelProps()} />);
     expect(screen.queryByRole("region", { name: "Abilities" })).not.toBeInTheDocument();

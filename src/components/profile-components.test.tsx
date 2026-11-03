@@ -174,6 +174,17 @@ describe("DocumentImport", () => {
 });
 
 describe("ProfileSetup", () => {
+  it("has one line on the first step linking to privacy, safety and terms", () => {
+    render(<ProfileSetup onDone={vi.fn()} />);
+    const line = screen.getByText(/Before you start/).closest("p")!;
+    for (const [label, href] of [["Privacy", "/privacy"], ["Safety", "/safety"], ["Terms", "/terms"]]) {
+      const link = within(line).getByRole("link", { name: `${label} (opens in a new tab)` });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+    }
+    expect(line.textContent).toMatch(/not a medical device/i);
+  });
+
   it("says on the last step that suggested notes are optional", async () => {
     render(<ProfileSetup onDone={vi.fn()} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Priya{Enter}");

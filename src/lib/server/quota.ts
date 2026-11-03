@@ -5,7 +5,7 @@
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip" | "feedback";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -29,10 +29,12 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   "partner-room": 60,
   // ... and any one address 120 a minute across all rooms, counted by the guard whether the key is right or not.
   "partner-ip": 120,
+  // A person writes to us a few times at most; the day's cap below is the real limit.
+  feedback: 5,
 };
 
-const DAILY_DEFAULTS = { suggest: 1500, speak: 600, agent: 200 } as const;
-const DAILY_ENV = { suggest: "DAILY_SUGGEST_CAP", speak: "DAILY_SPEAK_CAP", agent: "DAILY_AGENT_CAP" } as const;
+const DAILY_DEFAULTS = { suggest: 1500, speak: 600, agent: 200, feedback: 5 } as const;
+const DAILY_ENV = { suggest: "DAILY_SUGGEST_CAP", speak: "DAILY_SPEAK_CAP", agent: "DAILY_AGENT_CAP", feedback: "DAILY_FEEDBACK_CAP" } as const;
 type CappedRoute = keyof typeof DAILY_DEFAULTS;
 
 const MINUTE_S = 60;
@@ -170,6 +172,8 @@ export function quotaRoute(url: URL): QuotaRoute | null {
       return "document";
     case "/api/partner":
       return "partner";
+    case "/api/feedback":
+      return "feedback";
     default:
       return path !== null && PARTNER_ROOM_PATH.test(path) ? "partner-room" : null;
   }
