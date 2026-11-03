@@ -1954,6 +1954,159 @@ describe("ConversationScreen restore after a reload", () => {
   });
 });
 
+describe("situation packs", () => {
+  it("asks for replies in the situation the person picked, and in none after they clear it", async () => {
+    await startWithMaya();
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "pharmacy");
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Situation: Pharmacy."));
+    await partnerSays("Which pharmacy do you use?");
+    expect(h.requests.at(-1)!.input.situation).toBe("pharmacy");
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "");
+    await waitFor(() => expect(h.requests.at(-1)!.input.situation).toBeUndefined());
+  });
+
+  it("starts with no situation for another person, and the gutter chip shows the icon only", async () => {
+    await startWithMaya();
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "pharmacy");
+    const chip = screen.getByLabelText("Situation").parentElement!;
+    expect(chip).toHaveAttribute("title", "Situation: Pharmacy");
+    // Beside the conversation column there is no room for the name.
+    expect(chip.firstElementChild).not.toHaveTextContent("Pharmacy");
+    await userEvent.click(screen.getByRole("button", { name: "Demo: Maya" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try another demo" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Tom/ }));
+    await screen.findByRole("heading", { name: "Replies" });
+    expect(screen.getByLabelText("Situation")).toHaveValue("");
+  });
+
+  it("gives the agent the situation and the device's date and time", async () => {
+    const bodies: { pack?: string; localNow?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/agent")) return new Response("", { status: 200 });
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response(encodeEvent({ t: "stop", reason: "done" }), { status: 200, headers: { "content-type": "application/x-ndjson" } });
+      }),
+    );
+    await setUpPriya();
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "doctor");
+    await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+    await userEvent.type(await screen.findByLabelText("What do you need?"), "Get me ready for the visit{Enter}");
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].pack).toBe("doctor");
+    expect(bodies[0].localNow).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  });
+
+  it("offers the pack's phrases, one tap to say each", async () => {
+    await startWithMaya();
+    expect(screen.queryByRole("group", { name: /^Phrases for/ })).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Situation"), "doctor");
+    const speak = vi.spyOn(h.voice, "speak");
+    const group = within(screen.getByRole("group", { name: "Phrases for Doctor" }));
+    await userEvent.click(group.getByRole("button", { name: "Can you write that down?" }));
+    expect(speak).toHaveBeenCalledWith("Can you write that down?");
+    speak.mockRestore();
+  });
+});
+
+describe("the emergency button", () => {
+  class Utterance {
+    lang = "";
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(public text: string) {}
+  }
+  let speak: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    speak = vi.fn();
+    vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
+    vi.stubGlobal("speechSynthesis", { speak, cancel: vi.fn() });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("is on the conversation screen and says its words in the device voice with the network off", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const fetchSpy = vi.fn(async () => Promise.reject(new TypeError("offline")));
+    vi.stubGlobal("fetch", fetchSpy);
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect((speak.mock.calls[0][0] as Utterance).text).toMatch(/I need help/);
+    // The app's own voice is stopped first, and nothing goes out on the network.
+    expect(h.voice.stop).toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Call 911" })).toHaveAttribute("href", "tel:911");
+    online.mockRestore();
+  });
+
+  it("says the profile's own message and offers its contacts, as edited in Settings", async () => {
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const message = await screen.findByRole("textbox", { name: "Emergency message" });
+    await userEvent.clear(message);
+    await userEvent.type(message, "I had a stroke. Call my brother.");
+    await userEvent.click(screen.getByRole("button", { name: "Add a contact" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Contact 1 name" }), "Omar");
+    await userEvent.type(screen.getByRole("textbox", { name: "Contact 1 phone" }), "555 0100");
+    await userEvent.click(screen.getByRole("button", { name: "Save emergency card" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
+    expect((speak.mock.calls.at(-1)![0] as Utterance).text).toBe("I had a stroke. Call my brother.");
+    expect(screen.getByRole("link", { name: "Call Omar" })).toHaveAttribute("href", "tel:5550100");
+  });
+
+  it("is not on setup or the demo picker, and is on the other main screens once a profile exists", async () => {
+    render(<ConversationScreen />);
+    // Setup: no profile yet.
+    await screen.findByLabelText("What's your name?");
+    expect(screen.queryByRole("button", { name: "Emergency" })).toBeNull();
+    await fillSetup("Priya");
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
+    await userEvent.click(screen.getByRole("button", { name: "Your notes" }));
+    await screen.findByRole("heading", { name: /notes/i });
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+    await screen.findByRole("heading", { name: "Ask OnBeat" });
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Priya" }));
+    await userEvent.click(screen.getByRole("button", { name: "New profile" }));
+    await screen.findByLabelText("What's your name?");
+    expect(screen.queryByRole("button", { name: "Emergency" })).toBeNull();
+  });
+
+  it("is not on the demo picker", async () => {
+    render(<ConversationScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try a demo first" }));
+    await screen.findByRole("button", { name: /^Maya/ });
+    expect(screen.queryByRole("button", { name: "Emergency" })).toBeNull();
+  });
+
+  it("opens the card from the Ask screen too, and says the profile's message", async () => {
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Ask OnBeat" }));
+    await screen.findByRole("heading", { name: "Ask OnBeat" });
+    await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
+    expect((speak.mock.calls.at(-1)![0] as Utterance).text).toMatch(/I need help/);
+    expect(screen.getByRole("dialog", { name: "Emergency" })).toBeVisible();
+  });
+
+  it("stays on the screen while typing", async () => {
+    await startWithMaya();
+    await userEvent.type(screen.getByLabelText("Type a reply"), "Large");
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
+  });
+});
+
 describe("ConversationScreen words", () => {
   afterEach(() => vi.unstubAllGlobals());
 

@@ -104,6 +104,46 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("AskScreen", () => {
+  it("shows a visit sheet from visit.prepare as a sheet, with the medications left off said so", async () => {
+    replies = [
+      async () =>
+        ndjson([
+          { t: "tool_call", id: "p1", tool: "visit.prepare", args: {} },
+          { t: "tool_result", id: "p1", ok: true, result: { questions: ["Can I walk further?"], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."], notInNotes: ["warfarin"] } },
+          { t: "text", delta: "Your sheet is ready." },
+          { t: "stop", reason: "done" },
+        ]),
+    ];
+    render(<Harness />);
+    await ask("Get me ready for the doctor");
+    const sheet = await screen.findByRole("article");
+    expect(within(sheet).getByRole("heading", { name: "Visit sheet" })).toBeVisible();
+    expect(within(within(sheet).getByRole("region", { name: "My questions" })).getByText("Can I walk further?")).toBeVisible();
+    expect(within(within(sheet).getByRole("region", { name: "My medications" })).getByText("baclofen 10 mg")).toBeVisible();
+    expect(within(sheet).getByText("Left off because your notes don't name them: warfarin.")).toBeVisible();
+    expect(await screen.findByText("Your sheet is ready.")).toBeVisible();
+  });
+
+  it("prints and shares the sheet only when the person presses the button", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", { value: share, configurable: true });
+    replies = [
+      async () =>
+        ndjson([
+          { t: "tool_call", id: "p1", tool: "visit.prepare", args: {} },
+          { t: "tool_result", id: "p1", ok: true, result: { questions: ["Can I walk further?"], medications: [], changes: [] } },
+          { t: "stop", reason: "done" },
+        ]),
+    ];
+    render(<Harness />);
+    await ask("Get me ready for the physio");
+    const sheet = await screen.findByRole("article");
+    expect(share).not.toHaveBeenCalled();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Share" }));
+    expect(share).toHaveBeenCalledWith({ title: "Visit sheet", text: "Visit sheet\n\nMy questions\n- Can I walk further?" });
+    Reflect.deleteProperty(navigator, "share");
+  });
+
   it("shows what you typed and the answer as it streams in", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

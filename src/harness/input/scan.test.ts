@@ -30,6 +30,28 @@ describe("buildLayout", () => {
   });
 });
 
+describe("the emergency button", () => {
+  const base: ScanItem[] = [
+    { id: "r1", group: "replies", order: 0 },
+    { id: "f1", group: "floor", order: 0 },
+    { id: "top1", group: "top", order: 0 },
+    { id: "emergency", group: "emergency", order: 0 },
+  ];
+
+  it("is its own group, scanned right after the replies, so one step reaches it", () => {
+    const layout = buildLayout(base);
+    expect(layout.map((g) => g.group)).toEqual(["replies", "emergency", "floor", "top"]);
+    expect(layout[1].ids).toEqual(["emergency"]);
+    // A group of one is chosen with a single press.
+    expect(stepScan(stepScan(startPos(layout), "next", layout).pos, "select", layout).activate).toBe("emergency");
+  });
+
+  it("does not count as a stop control, so the Stop key never presses it", () => {
+    expect(buildLayout(base).map((g) => g.group)).not.toContain("stop");
+    expect(base.some((i) => i.priority === "stop")).toBe(false);
+  });
+});
+
 describe("Stop and waiting cards", () => {
   const base: ScanItem[] = [
     { id: "r1", group: "replies", order: 0 },

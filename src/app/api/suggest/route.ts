@@ -6,6 +6,7 @@ import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { buildMessages } from "@/lib/suggest/prompt";
 import { SuggestRequestSchema } from "@/lib/suggest/protocol";
+import { routeFor } from "@/harness/packs/packs";
 
 const MAX_BODY_CHARS = 16_000;
 const limiter = createRateLimiter({ limit: 30, windowMs: 60_000 });
@@ -35,7 +36,9 @@ export async function POST(request: Request): Promise<Response> {
   const configs = providerConfigs();
   // The router decides which models may answer and in what order; with only local, Groq and Cloudflare set up
   // that is local first, then Groq, then Cloudflare. Replies stream, so only the OpenAI-compatible ones can be used.
-  const ranked = rankedFor("reply.fast", process.env, cooldown);
+  // A careful situation (doctor, physio, pharmacy, front desk) is answered by the stronger model: reply.careful.
+  const { task, health } = routeFor(parsed.data.pack);
+  const ranked = rankedFor(task, process.env, cooldown, { health });
   let order = compatibleOrder(ranked);
   // A retry after an unusable answer starts with the other cloud provider (still only among the allowed ones).
   if (parsed.data.preferProvider) order = providerOrder(configs, parsed.data.preferProvider).filter((id) => order.includes(id));
@@ -49,7 +52,7 @@ export async function POST(request: Request): Promise<Response> {
       deadModels,
       signal: request.signal,
     });
-    logRoute("reply.fast", ranked.find((e) => e.provider === provider) ?? null, Date.now() - started, provider === order[0] ? "ok" : "fallback");
+    logRoute(task, ranked.find((e) => e.provider === provider) ?? null, Date.now() - started, provider === order[0] ? "ok" : "fallback");
     const body = parsed.data;
     // The reply check may call a cloud model; private mode keeps the words on this machine, so it checks only against a local one.
     const output =
@@ -88,7 +91,7 @@ export async function POST(request: Request): Promise<Response> {
     });
   } catch (err) {
     if (err instanceof AllProvidersFailedError) {
-      logRoute("reply.fast", null, Date.now() - started, "fail");
+      logRoute(task, null, Date.now() - started, "fail");
       return json({ error: "unavailable" }, 503);
     }
     throw err;

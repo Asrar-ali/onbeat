@@ -395,3 +395,20 @@ describe("SuggestClient", () => {
     expect(budget.take("final")).toBeGreaterThan(0);
   });
 });
+
+describe("SuggestClient with a situation pack", () => {
+  const bodyOf = (fetchImpl: ReturnType<typeof vi.fn>, call: number) => JSON.parse((fetchImpl.mock.calls[call] as unknown as [string, RequestInit])[1].body as string);
+
+  it("sends the pack, and does not serve one pack's replies for another", async () => {
+    const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Large, please.", "notes": []}']));
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    await client.request({ ...input, situation: "pharmacy" }, () => {});
+    expect(bodyOf(fetchImpl, 0).pack).toBe("pharmacy");
+    await client.request(input, () => {});
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(bodyOf(fetchImpl, 1)).not.toHaveProperty("pack");
+    // The same pack again is served from the cache.
+    await client.request({ ...input, situation: "pharmacy" }, () => {});
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});

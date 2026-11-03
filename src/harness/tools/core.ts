@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
 import { checkSpoken, HEALTH_PACKS, HEALTH_REJECTED, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
+import { PHONE } from "@/lib/phone";
 import { registerTool } from "./registry";
 import {
   HandoffShareArgs,
@@ -16,12 +17,12 @@ import {
 /** A tool failing in a way the model and the person may be told about. Other errors are reported plainly. */
 export class ToolError extends Error {}
 
-const short = (text: string, max = 80) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+export const short = (text: string, max = 80) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 const sources = (ctx: ToolContext): SpokenSources => ({ notes: ctx.notes, userTexts: ctx.userTexts, partnerSaid: ctx.partnerSaid });
 
 /** The reply guard, and in a health pack the agent.check pass, for text the person will say or send. */
-async function checkDraft(text: string, ctx: ToolContext, maxWords?: number, label = "The draft"): Promise<void> {
+export async function checkDraft(text: string, ctx: ToolContext, maxWords?: number, label = "The draft"): Promise<void> {
   const checked = checkSpoken(text, sources(ctx), maxWords);
   if (!checked.ok) throw new ToolError(`${label}: ${checked.reason}`);
   if (ctx.pack && HEALTH_PACKS.has(ctx.pack) && ctx.checkHealth && (await ctx.checkHealth(text)) === "invented") {
@@ -107,7 +108,7 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   preview: (a) => [a.title, "", ...a.lines.map((l, i) => `${i + 1}. ${l}`)].join("\n"),
 };
 
-const PHONE = /^\+?[\d\s().-]{2,30}$/;
+export { PHONE };
 const EMAIL = /^[^\s@?&#/:,;]+@[^\s@?&#/:,;]+\.[^\s@?&#/:,;]+$/;
 
 /** The link the person's device opens. Only phone numbers and email addresses are let into it. */

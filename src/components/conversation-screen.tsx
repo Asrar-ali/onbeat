@@ -5,6 +5,8 @@ import { Sparkle } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
+import { useEmergencyCard } from "@/harness/emergency/use-emergency";
+import { packById } from "@/harness/packs/packs";
 import { forgetAgentSession } from "@/harness/client/forget-session";
 import { ScanProvider } from "@/harness/input/use-scanning";
 import { saveAbility } from "@/harness/ability/store";
@@ -17,7 +19,7 @@ import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/respo
 import { clearSession } from "@/lib/conversation/restore";
 import { useSessionRestore } from "@/lib/conversation/use-session-restore";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
-import { useMedia, WIDE } from "@/lib/use-media";
+import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
 import { currentLine, OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
 import { getBrowserHearing } from "@/lib/hearing/browser";
@@ -70,11 +72,13 @@ import { OpeningAsk } from "./ask/opening-ask";
 import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
-import { ContextButton, ContextChips, OffTheRecordStrip } from "./context-bar";
+import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
 import { DemoChip } from "./demo-chip";
+import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { Notice } from "./notice-banner";
+import { PackPhrases } from "./pack-picker";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
@@ -149,6 +153,8 @@ function Screen() {
   const [voiceWaiting, setVoiceWaiting] = useState(false);
   const [state, dispatch] = useReducer(conversationReducer, initialConversation);
   const wide = useMedia(WIDE);
+  /** Room at each side of the conversation column: the emergency button and the situation sit there. */
+  const gutter = useMedia(GUTTER);
   const [theySaidOpen, setTheySaidOpen] = useState(false);
   /** The script being said, one step at a time; kept while other screens are open. */
   const [runningScript, setRunningScript] = useState<Script | null>(null);
@@ -156,6 +162,8 @@ function Screen() {
   const [scriptRun, setScriptRun] = useState(0);
   /** The big step is showing, so the conversation is put away until the other person speaks. */
   const [scriptStepping, setScriptStepping] = useState(false);
+  /** The situation pack picked (doctor, pharmacy, ...): replies are asked for in that setting. */
+  const [packId, setPackId] = useState<string | undefined>(undefined);
   /** Set when "+ They said" closes, so focus goes back to the reply box once it is shown again. */
   const refocusComposer = useRef(false);
   useEffect(() => {
@@ -331,6 +339,7 @@ function Screen() {
   // Beside the type box when there is room; on phones, and with one hand, a row of its own (a third button would crowd Speak).
   const wordsBesideTyping = wide && !capacity.adaptation.oneHand;
   const capacityValue = useMemo(() => ({ profile: capacity.profile, mode: capacity.mode, adaptation: capacity.adaptation }), [capacity.profile, capacity.mode, capacity.adaptation]);
+  const emergency = useEmergencyCard(activeProfileId, registry?.keyValue);
   const replies = useMemo(() => state.replies.slice(0, capacity.adaptation.options), [state.replies, capacity.adaptation.options]);
   useEffect(() => {
     replyLimit.set(capacity.adaptation.maxReplyWords);
@@ -382,7 +391,7 @@ function Screen() {
   const replyListRef = useRef<HTMLElement>(null);
   const releaseHeld = useCallback(() => dispatch({ type: "releaseHeld" }), []);
   const isHolding = useStableTargets(replyListRef, releaseHeld);
-  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding });
+  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding, pack: packId });
   useEffect(() => {
     if (replyService === "offline") announce(OFFLINE_NOTICE);
   }, [replyService, announce]);
@@ -672,6 +681,8 @@ function Screen() {
     client?.cancel();
     if (state.speaking) stop();
     dispatch({ type: "reset" });
+    // A situation belongs to one conversation of one person: a new profile starts with none.
+    setPackId(undefined);
     gapTimer.reset();
     shown.reset();
     dispatch({ type: "setContext", placeId: context.placeId, partnerId: context.partnerId });
@@ -874,6 +885,9 @@ function Screen() {
 
   const profiles = registry?.list() ?? [];
   const showMenu = view !== "loading" && (profiles.length > 0 || demo !== null);
+  /** The Emergency button is on every main screen once a profile (or a demo) is open, never on setup or the demo picker. */
+  const showEmergency = memory !== null && view !== "loading" && view !== "setup" && view !== "demo-picker";
+  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2" /> : null;
   // Setup and the demo picker can go back only to something that is open.
   const back = memory ? () => setView("conversation") : undefined;
 
@@ -888,6 +902,11 @@ function Screen() {
     onOffTheRecord: (on: boolean) => {
       setOffTheRecord(on);
       announce(on ? OFF_THE_RECORD_ON : "Back on the record.");
+    },
+    packId,
+    onPack: (id: string | undefined) => {
+      setPackId(id);
+      announce(id ? `Situation: ${packById(id)?.label ?? id}.` : "No situation.");
     },
   };
   const listen = (
@@ -904,13 +923,17 @@ function Screen() {
         start={
           inConversation && wide ? (
             <>
-              <ContextChips {...contextProps} />
+              <ContextChips {...contextProps} onPack={gutter ? undefined : contextProps.onPack} />
               {listen}
             </>
-          ) : undefined
+          ) : (
+            // Next to the mark, in the bar's first row: on a phone the rest of the bar wraps below it, and a button added there would add a row.
+            emergencyButton
+          )
         }
         end={
           <>
+            {inConversation && wide && !gutter && emergencyButton}
             {showMenu && memory && view !== "read-fill" && <ReadFillEntry onOpen={openReadFill} />}
             {inConversation && !wide && listen}
             {showMenu && !demo && memory && view !== "ask" && (
@@ -958,6 +981,13 @@ function Screen() {
           ) : undefined
         }
       />
+      {inConversation && gutter && (
+        // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
+        <div className="fixed top-24 left-4 z-30 flex flex-col gap-3">
+          <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} />
+          <SituationChip packId={packId} onPack={contextProps.onPack} compact />
+        </div>
+      )}
       <main
         id="main"
         className={
@@ -976,6 +1006,7 @@ function Screen() {
             autoOpen={view === "ask"}
             announce={announce}
             onChanged={onAgentChanged}
+            pack={packId}
             // An Ask conversation ended: suggest one note of what was typed in it, if Suggest notes is on.
             onEnd={(lines) => void learning.session?.askEnded(lines).catch(() => {})}
             onState={setAgent}
@@ -1181,7 +1212,12 @@ function Screen() {
               onStop={stop}
               onPrefetch={(text) => voice?.prepareReply(text)}
               aside={<ReactionBar reactions={reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
-              below={<PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />}
+              below={
+                <>
+                  <PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />
+                  <PackPhrases packId={packId} onSpeak={(text) => speak(text, { quick: true })} />
+                </>
+              }
             />
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
             {theySaidOpen && (
@@ -1240,6 +1276,9 @@ function Screen() {
         autoHold={settings.autoHold}
         captionSize={settings.captionSize}
         ability={activeProfileId && capacity.ready ? capacity.profile : undefined}
+        emergency={activeProfileId && emergency.ready ? emergency.card : undefined}
+        emergencyFor={activeProfileId ?? undefined}
+        onEmergency={(card) => void emergency.save?.(card).catch(() => dispatch({ type: "notice", text: SAVE_FAILED }))}
         onAbility={(next) => void capacity.changeProfile(next)}
         research={{ profileId: activeProfileId, kv: registry?.keyValue }}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}

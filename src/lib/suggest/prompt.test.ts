@@ -114,3 +114,27 @@ describe("buildMessages", () => {
     expect(user.content).toContain("If the person has typed something, all 3 replies keep that meaning");
   });
 });
+
+describe("buildMessages with a situation pack", () => {
+  const text = (b: SuggestRequestBody) => buildMessages(b)[1].content;
+
+  it("sets the style and words for a careful pack, after the situation line", () => {
+    const t = text({ ...body, pack: "pharmacy" });
+    expect(t).toContain("Setting: Pharmacy. Be careful here");
+    expect(t).toContain("prescription");
+    expect(t).toContain("Never name a medication, dose");
+    expect(t.indexOf("Situation: It is Tuesday")).toBeLessThan(t.indexOf("Setting: Pharmacy"));
+    expect(t.indexOf("Setting: Pharmacy")).toBeLessThan(t.indexOf("Notes about the person"));
+  });
+
+  it("keeps a casual pack light", () => {
+    const t = text({ ...body, pack: "cafe" });
+    expect(t).toContain("Setting: Café. Keep replies friendly");
+    expect(t).not.toContain("Be careful here");
+  });
+
+  it("changes nothing without a pack, or with one it does not know", () => {
+    expect(text(body)).not.toContain("Setting:");
+    expect(text({ ...body, pack: "nope" })).toBe(text(body));
+  });
+});

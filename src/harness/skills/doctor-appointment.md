@@ -19,7 +19,11 @@ Goal: a short, accurate sheet the person can show or say, built only from what t
    - "My medications are in my notes. Can I show you?"
    - Their questions
    - "Can you write the plan down for me?"
-6. If they want a sheet to hand over, draft it with message_draft and offer handoff_share
+6. The sheet to hand over: make it with visit_prepare (their questions, medications from the
+   notes, what changed). Medications the notes do not name are left off. Offer handoff_share
    with kind "print" or "share".
+7. Offer a calendar reminder with reminder_ics. Ask the date and time; never guess them.
+8. After the visit, ask what happened. Write a short summary in their words with visit_summarize,
+   and offer to keep it as a note (notes_propose).
 
 Never add a symptom, medication, dose, allergy or diagnosis. If something is missing, ask.

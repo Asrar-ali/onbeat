@@ -23,7 +23,10 @@ Goal: the person walks in with their questions ready and can answer the usual qu
    - Their questions
    - "Can you write that down for me?"
    The person reads the script and agrees before it is saved. Then it is in Scripts in their menu, ready to say one step at a time.
-6. Offer to propose a note with what they learn (notes_propose) after the visit.
-7. If they want to send the questions ahead, draft them and offer handoff_share.
+6. A sheet to hand over: visit_prepare (questions, medications from the notes, what changed).
+   A calendar reminder: reminder_ics, once they have told you the date and time.
+7. After the visit, write what they tell you in their words with visit_summarize, then offer
+   to keep it as a note (notes_propose).
+8. If they want to send the questions ahead, draft them and offer handoff_share.
 
 Use only what the person told you or what the notes say. If you don't know, ask.

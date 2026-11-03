@@ -46,9 +46,9 @@ test.describe("switch scanning", () => {
   test("step scan reaches the quick lines, the type row and the menu", async ({ page }) => {
     await prepare(page);
     await setUpWith(page, ["A switch"], { "onbeat:scan-mode": "step" });
-    // No replies yet, so scanning starts at the quick lines.
-    await expect(where(page)).toHaveText("Quick lines");
-    for (const group of ["Type a reply", "Menu"]) {
+    // No replies yet, so scanning starts at the emergency button, which is always one step away, then the quick lines.
+    await expect(where(page)).toHaveText("Emergency");
+    for (const group of ["Quick lines", "Type a reply", "Menu"]) {
       await page.keyboard.press("Space");
       await expect(where(page)).toHaveText(group);
     }
@@ -68,7 +68,7 @@ test.describe("switch scanning", () => {
     await expect(where(page)).toHaveText("Close settings");
     await panel.getByRole("button", { name: "Select", exact: true }).click();
     await expect(panel).toBeHidden();
-    await expect(where(page)).toHaveText("Quick lines");
+    await expect(where(page)).toHaveText("Emergency");
   });
 
   test("auto scan moves by itself and any key selects", async ({ page }) => {

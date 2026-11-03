@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { readEvents } from "@/harness/agent/events";
 import { AGENT_LIMITS, CUT_NOTE, FAILED_MESSAGE, MESSAGE_MAX_CHARS, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
 import { DEFAULT_POLICY } from "@/harness/policy/types";
+import { localNowText } from "@/lib/local-time";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
 import { fetchWithSession } from "@/lib/session-client";
@@ -22,7 +23,8 @@ export interface AgentSessionDeps {
   kv: KeyValue;
   online: () => boolean;
   policy?: StandingPolicy;
-  pack?: string;
+  /** The situation pack picked, by id. A function is read at each turn, so a pick made mid-conversation counts. */
+  pack?: string | (() => string | undefined);
   privateMode?: boolean;
   /** Read each time the conversation would be read from or written to this device. False (for example, off the record): nothing is kept. */
   shouldPersist?: () => boolean;
@@ -253,6 +255,7 @@ export class AgentSession {
     const [ability, memory] = await Promise.all([this.deps.ability(), this.deps.memory()]);
     const lastUser = [...this.messages].reverse().find((m) => m.role === "user" && !m.untrusted)?.content ?? "";
     const notes = (await memory.searchNotes(lastUser, { now: new Date() }, AGENT_LIMITS.notes)).map((n) => ({ id: n.id, kind: n.kind, text: n.text.slice(0, 2000) }));
+    const pack = typeof this.deps.pack === "function" ? this.deps.pack() : this.deps.pack;
     const body: AgentTurnRequest = {
       sessionId: this.sessionId,
       messages: this.messages.slice(-AGENT_LIMITS.messages),
@@ -261,7 +264,9 @@ export class AgentSession {
       ability,
       notes,
       policy: this.deps.policy ?? DEFAULT_POLICY,
-      ...(this.deps.pack ? { pack: this.deps.pack } : {}),
+      ...(pack ? { pack } : {}),
+      // The device's own date and time, so "Tuesday" and "next week" are worked out from the right day.
+      localNow: localNowText(),
       ...(this.deps.privateMode ? { privateMode: true } : {}),
       ...(this.steps > 0 ? { continuation: { steps: this.steps } } : {}),
     };
@@ -326,7 +331,7 @@ export class AgentSession {
     if (toRun.length) {
       const memory = await this.deps.memory();
       for (const c of toRun) {
-        const result = await runClientTool(c.id, c.tool, c.args, memory, { profileId: this.profileId, kv: this.deps.kv, pack: this.deps.pack });
+        const result = await runClientTool(c.id, c.tool, c.args, memory, { profileId: this.profileId, kv: this.deps.kv, pack: typeof this.deps.pack === "function" ? this.deps.pack() : this.deps.pack });
         this.results.push(result);
         try {
           this.deps.onClientTool?.(c.tool, result);

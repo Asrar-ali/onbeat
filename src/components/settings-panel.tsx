@@ -2,8 +2,10 @@
 
 import type { AbilityProfile } from "@/harness/ability/types";
 import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import type { EmergencyCard } from "@/harness/emergency/store";
 import { InputSettings } from "@/harness/input/input-settings";
 import { AbilityFields } from "./ability-setup";
+import { EmergencyEditor } from "./emergency-editor";
 import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
 import type { EngineChoice } from "@/lib/voice/choices";
@@ -54,6 +56,11 @@ interface Props {
   ability?: AbilityProfile;
   /** Where the open profile's record lives, for the Research study section. It shows only with this and `ability` (not in a demo). */
   research?: { profileId: string | null; kv?: KeyValue };
+  /** The open profile's emergency card. The editor shows only when this and onEmergency are given (not in a demo). */
+  emergency?: EmergencyCard;
+  onEmergency?: (card: EmergencyCard) => void;
+  /** Whose card it is (the profile id): the editor starts afresh when it changes, so one profile's draft never carries to another. */
+  emergencyFor?: string;
   metricsLog: boolean;
   /** The last 7 days of the timing log; null until it has been read. */
   stats: MetricsSummary | null;
@@ -88,6 +95,9 @@ export function SettingsPanel({
   captionSize,
   ability,
   research,
+  emergency,
+  onEmergency,
+  emergencyFor,
   metricsLog,
   stats,
   gaps,
@@ -237,6 +247,7 @@ export function SettingsPanel({
           <InputSettings input={ability.input} />
         </section>
       )}
+      {emergency && onEmergency && <EmergencyEditor key={emergencyFor} card={emergency} onSave={onEmergency} />}
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input

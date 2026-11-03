@@ -64,12 +64,20 @@ interface Args {
   dispatch: Dispatch<ConversationAction>;
   isHolding: () => boolean;
   debounceMs?: number;
+  /** The situation pack the person picked, by id. Replies are asked for in that setting. */
+  pack?: string;
 }
 
-export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300 }: Args): { replyService: ReplyService } {
+export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300, pack }: Args): { replyService: ReplyService } {
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
+  });
+
+  // Read at each request, so a change of situation applies to the next one without remaking `run`.
+  const packRef = useRef(pack);
+  useEffect(() => {
+    packRef.current = pack;
   });
 
   // R2: keep a latest-value ref for isHolding so its identity never appears in
@@ -175,7 +183,7 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       };
       try {
         const final = await client.request(
-          { mode, typed, partnerSaid, priority, history, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
+          { mode, typed, partnerSaid, priority, history, situation: packRef.current, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
           (u) =>
             dispatch({
               type: "suggestions",
@@ -309,8 +317,8 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     return () => clearTimeout(handle);
   }, [typed, memory, client, run, dispatch, debounceMs]);
 
-  // The place or partner changed: refresh if there is something to reply to.
-  const contextKey = `${state.placeId ?? ""}|${state.partnerId ?? ""}`;
+  // The place, partner or situation changed: refresh if there is something to reply to.
+  const contextKey = `${state.placeId ?? ""}|${state.partnerId ?? ""}|${pack ?? ""}`;
   const firstContext = useRef(true);
   useEffect(() => {
     if (firstContext.current) {

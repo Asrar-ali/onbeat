@@ -73,7 +73,7 @@ describe("server code never logs what people say", () => {
     expect(files).toEqual(expect.arrayContaining(["src/lib/server/guard.ts", "src/lib/server/providers.ts", "src/lib/server/document-reading.ts", "src/proxy.ts"]));
     // The agent: its runtime, the policy layer and the tools.
     for (const dir of ["agent", "policy", "tools"]) expect(files.some((f) => f.startsWith(`src/harness/${dir}/`)), dir).toBe(true);
-    expect(files).toEqual(expect.arrayContaining(["src/harness/agent/runtime.ts", "src/harness/policy/gate.ts", "src/harness/tools/core.ts", "src/harness/tools/documents.ts"]));
+    expect(files).toEqual(expect.arrayContaining(["src/harness/agent/runtime.ts", "src/harness/policy/gate.ts", "src/harness/tools/core.ts", "src/harness/tools/documents.ts", "src/harness/tools/appointments.ts", "src/harness/packs/packs.ts", "src/harness/emergency/store.ts"]));
   });
 
   it("finds no console.log, console.info or console.debug, and no logged value that came from a request", () => {

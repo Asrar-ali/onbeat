@@ -12,6 +12,11 @@ export const SuggestRequestSchema = z.object({
   /** The conversation apart from the line being answered (your lines since included), oldest first (C3). */
   history: z.array(z.object({ speaker: z.enum(["partner", "user"]), text: z.string().max(300) })).max(4).optional(),
   preferProvider: z.enum(["groq", "cloudflare"]).optional(),
+  /** The situation pack the person picked (see src/harness/packs). An id this server does not know is treated as none. */
+  pack: z
+    .string()
+    .regex(/^[a-z][a-z-]{0,29}$/)
+    .optional(),
 });
 
 export type SuggestRequestBody = z.infer<typeof SuggestRequestSchema>;

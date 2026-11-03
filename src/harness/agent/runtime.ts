@@ -4,6 +4,7 @@ import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 import { checkHealthFacts, HEALTH_PACKS } from "@/harness/policy/hooks";
 import { usedTokens } from "@/harness/policy/used-tokens";
 import { logRoute } from "@/harness/router";
+import { registerAppointmentTools } from "@/harness/tools/appointments";
 import { registerCoreTools } from "@/harness/tools/core";
 import { registerDocumentTools } from "@/harness/tools/documents";
 import { toolForModelName } from "@/harness/tools/registry";
@@ -46,6 +47,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
   const maxSteps = opts.maxSteps ?? AGENT_LIMITS.maxSteps;
   const maxOutputTokens = opts.maxOutputTokens ?? AGENT_LIMITS.maxOutputTokens;
   registerCoreTools();
+  registerAppointmentTools();
   registerDocumentTools();
   // Steps count across the turns of one request (browser tools, approvals), from what the browser says.
   let steps = Math.min(maxSteps, Math.max(0, Math.floor(req.continuation?.steps ?? 0)));
@@ -62,6 +64,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
       untrustedTexts: history.untrustedTexts,
       partnerSaid: history.partnerSaid,
       pack: req.pack,
+      localNow: req.localNow,
       maxReplyWords: adaptation(req.ability.mode, DEFAULT_ABILITY).maxReplyWords,
       signal,
       get formFields() {

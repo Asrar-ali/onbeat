@@ -1,3 +1,4 @@
+import { packPromptLines } from "@/harness/packs/packs";
 import type { SuggestRequestBody } from "./protocol";
 
 export type ChatMessage = { role: "system" | "user"; content: string };
@@ -48,6 +49,7 @@ export function buildMessages(b: SuggestRequestBody): ChatMessage[] {
   lines.push(
     "",
     `Situation: ${b.contextLine}`,
+    ...packPromptLines(b.pack),
     "",
     "Notes about the person's life. Use only these facts:",
     notes,
