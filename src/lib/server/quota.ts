@@ -5,7 +5,7 @@
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip" | "report" | "health";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -29,6 +29,10 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   "partner-room": 60,
   // ... and any one address 120 a minute across all rooms, counted by the guard whether the key is right or not.
   "partner-ip": 120,
+  // Error reports come from the app, a handful at most; a page that loops on an error must not flood the log.
+  report: 20,
+  // The health page is public and cheap, counted per address (an uptime monitor asks every minute or so).
+  health: 60,
 };
 
 const DAILY_DEFAULTS = { suggest: 1500, speak: 600, agent: 200 } as const;
@@ -170,6 +174,10 @@ export function quotaRoute(url: URL): QuotaRoute | null {
       return "document";
     case "/api/partner":
       return "partner";
+    case "/api/report":
+      return "report";
+    case "/api/health":
+      return "health";
     default:
       return path !== null && PARTNER_ROOM_PATH.test(path) ? "partner-room" : null;
   }

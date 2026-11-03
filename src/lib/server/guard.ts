@@ -52,12 +52,19 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
- * The checks in front of every /api request, in this order: the request comes from this site
+ * The checks in front of every /api request, except /api/health (the one public route, which has only its per-address limit), in this order: the request comes from this site
  * (403), it carries a valid unexpired session cookie (401), the path is a known route (404),
  * it is not switched off (503), and the session is within its per-minute and daily quota (429). The proxy runs it, so the routes
  * need no change. A session with under 3.5 days left comes back with a renewed cookie to send.
  */
 export async function guard(request: Request): Promise<GuardResult> {
+  // The health page is for uptime monitors: no cookie, no Origin. It is read-only and holds nothing secret
+  // (see the route), so it is let in from anywhere at a limit per address.
+  if (quotaRoute(new URL(request.url)) === "health") {
+    const verdict = await checkQuota("health", clientIp(request));
+    return verdict === "ok" ? { ok: true } : { ok: false, response: json({ error: verdict }, 429) };
+  }
+
   if (!fromThisSite(request)) return { ok: false, response: json({ error: "forbidden" }, 403) };
 
   // The other person's phone in the partner view has no session. It is let in from this site only, at a

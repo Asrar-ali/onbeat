@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AllProvidersFailedError, createCooldown, groqExtraBody, providerConfigs, providerOrder, resetLocalLoadedCache, retryAfterMs, streamCompletion } from "./providers";
+import { AllProvidersFailedError, createCooldown, providerIsCooling, groqExtraBody, providerConfigs, providerOrder, resetLocalLoadedCache, retryAfterMs, streamCompletion } from "./providers";
 
 // What the local server said about its model is remembered per process; every test starts without it.
 beforeEach(() => resetLocalLoadedCache());
@@ -102,6 +102,16 @@ describe("streamCompletion", () => {
     clientController.abort();
     await expect(resultPromise).rejects.toBeInstanceOf(AllProvidersFailedError);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells whether any route's cooldown is holding a provider (for the health page), but not a test's own clock", () => {
+    expect(providerIsCooling("cooling-probe")).toBe(false);
+    createCooldown(() => 0).block("cooling-probe", 10_000);
+    expect(providerIsCooling("cooling-probe")).toBe(false);
+    const routeCooldown = createCooldown();
+    routeCooldown.block("cooling-probe", 10_000);
+    expect(providerIsCooling("cooling-probe")).toBe(true);
+    expect(providerIsCooling("another-probe")).toBe(false);
   });
 
   it("skips a provider that is cooling down after a 429", async () => {

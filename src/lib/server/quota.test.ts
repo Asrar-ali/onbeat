@@ -171,4 +171,11 @@ describe("quotaRoute: the partner view", () => {
     expect(MINUTE_LIMITS["partner-ip"]).toBe(120);
     expect(MINUTE_LIMITS.partner).toBeGreaterThan(60);
   });
+
+  it("limits error reports to 20 a minute, and counts the public health page per address", () => {
+    expect(route("/api/report")).toBe("report");
+    expect(route("/api/health")).toBe("health");
+    expect(MINUTE_LIMITS.report).toBe(20);
+    expect(MINUTE_LIMITS.health).toBe(60);
+  });
 });
