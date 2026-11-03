@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { KeyValue } from "@/lib/profiles/kv";
-import { loadEmergency, normalizeEmergency, saveEmergency, type EmergencyCard } from "./store";
+import { normalizeEmergency, readEmergency, saveEmergency, type EmergencyCard } from "./store";
 
 const DEFAULT_CARD = normalizeEmergency(null);
 
@@ -17,19 +17,32 @@ export const READ_WAIT_MS = 1500;
  * `ready` is false only while the profile's own card is being read, so the button waits for it rather than
  * speak the default over what the person wrote. It turns true after READ_WAIT_MS whatever happens: a
  * storage that never answers must not leave the button dead.
+ *
+ * `loaded` is true only once the stored card has really been read for this profile. It is what an editor waits
+ * for: `ready` can be true while the card in hand is still the default, and saving from that would overwrite
+ * what the person wrote. It stays false if storage cannot be read, and with no profile.
  */
-export function useEmergencyCard(profileId: string | null, kv?: KeyValue): { card: EmergencyCard; ready: boolean; save: ((card: EmergencyCard) => Promise<void>) | undefined } {
-  // Which profile the card in state belongs to, so a stale one is never shown for another profile.
-  const [loaded, setLoaded] = useState<{ id: string | null; card: EmergencyCard }>({ id: null, card: DEFAULT_CARD });
+export function useEmergencyCard(
+  profileId: string | null,
+  kv?: KeyValue,
+): { card: EmergencyCard; ready: boolean; loaded: boolean; save: ((card: EmergencyCard) => Promise<void>) | undefined } {
+  // Which profile the card in state belongs to, so a stale one is never shown for another profile. `read` is false when it could not be read.
+  const [loaded, setLoaded] = useState<{ id: string | null; card: EmergencyCard; read: boolean }>({ id: null, card: DEFAULT_CARD, read: false });
   /** The profile whose wait ran out. */
   const [gaveUp, setGaveUp] = useState<string | null>(null);
 
   useEffect(() => {
     if (!profileId) return;
     let current = true;
-    void loadEmergency(profileId, kv).then((card) => {
-      if (current) setLoaded({ id: profileId, card });
-    });
+    void readEmergency(profileId, kv).then(
+      (card) => {
+        if (current) setLoaded({ id: profileId, card, read: true });
+      },
+      () => {
+        // The button still gets the default; the editor does not open on it.
+        if (current) setLoaded({ id: profileId, card: DEFAULT_CARD, read: false });
+      },
+    );
     const timer = setTimeout(() => current && setGaveUp(profileId), READ_WAIT_MS);
     return () => {
       current = false;
@@ -43,12 +56,12 @@ export function useEmergencyCard(profileId: string | null, kv?: KeyValue): { car
       if (!profileId) return;
       const next = normalizeEmergency(card);
       // The new words are used at once. If the device cannot keep them, this rejects so the screen can say so.
-      setLoaded({ id: profileId, card: next });
+      setLoaded({ id: profileId, card: next, read: true });
       await saveEmergency(profileId, next, kv);
     },
     [profileId, kv],
   );
 
   const mine = profileId !== null && loaded.id === profileId;
-  return { card: mine ? loaded.card : DEFAULT_CARD, ready: profileId === null || mine || gaveUp === profileId, save: profileId ? save : undefined };
+  return { card: mine ? loaded.card : DEFAULT_CARD, ready: profileId === null || mine || gaveUp === profileId, loaded: mine && loaded.read, save: profileId ? save : undefined };
 }

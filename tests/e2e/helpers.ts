@@ -66,6 +66,12 @@ export async function startWithMaya(page: Page) {
   await expect(page.getByRole("heading", { name: "Replies" })).toBeAttached();
 }
 
+/** Opens the top bar’s More menu and presses one of its entries (Read a letter or form, Share on their phone). */
+export async function fromMore(page: Page, name: string) {
+  await page.getByRole("button", { name: /^More(,|$)/ }).click();
+  await page.getByRole("button", { name, exact: true }).click();
+}
+
 /** Types a line for the other person with "+ They said". */
 export async function theySaid(page: Page, text: string) {
   await page.getByRole("button", { name: "They said", exact: true }).click();

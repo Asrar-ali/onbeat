@@ -51,7 +51,7 @@ test("write a script on a good day, then say it a step at a time with no network
   await expectTappable(say);
   await say.click();
   await expect.poll(() => spoken(page)).toContain("I use this device to talk.");
-  await expect(page.getByText("2 of 3")).toBeVisible();
+  await expect(page.getByText("2 of 3", { exact: true })).toBeVisible();
   await expect(page.getByText("Can you write that down for me?")).toBeVisible();
 
   // They speak: the script waits, the replies are there, and Back to my script comes back to step 2.
@@ -59,7 +59,7 @@ test("write a script on a good day, then say it a step at a time with no network
   await expect(page.getByText(/paused at step 2 of 3/i)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Replies" })).toBeVisible();
   await page.getByRole("button", { name: "Back to my script" }).click();
-  await expect(page.getByText("2 of 3")).toBeVisible();
+  await expect(page.getByText("2 of 3", { exact: true })).toBeVisible();
   await say.click();
   await expect.poll(() => spoken(page)).toContain("Can you write that down for me?");
   await script.getByRole("button", { name: "Skip", exact: true }).click();

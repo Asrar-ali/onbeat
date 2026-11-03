@@ -1004,6 +1004,7 @@ describe("ConversationScreen Ask OnBeat", () => {
       );
       const askEnded = vi.spyOn(LearningSession.prototype, "askEnded");
       await setUpPriya();
+      await userEvent.click(screen.getByRole("button", { name: "More" }));
       await userEvent.click(screen.getByRole("button", { name: "Read a letter or form" }));
       await userEvent.upload(await screen.findByLabelText(/Choose a letter or form/), new File(["Name: ____"], "form.txt", { type: "text/plain" }));
       await screen.findByText("It is a letter.");
@@ -2059,6 +2060,27 @@ describe("the emergency button", () => {
     expect(screen.getByRole("link", { name: "Call Omar" })).toHaveAttribute("href", "tel:5550100");
   });
 
+  it("keeps the emergency editor away until the stored card has been read, even after the button has become ready", async () => {
+    const { ProfileRegistry } = await import("@/lib/profiles/registry");
+    const { memoryKeyValue } = await import("@/lib/profiles/kv");
+    const { READ_WAIT_MS } = await import("@/harness/emergency/use-emergency");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const base = memoryKeyValue();
+    // Reading the stored card is slow; everything else answers at once.
+    const slow = { ...base, get: async <T,>(key: string) => (key.includes("emergency") ? (await gate, base.get<T>(key)) : base.get<T>(key)) };
+    vi.spyOn(browserMemory, "getBrowserRegistry").mockImplementationOnce(async () => ProfileRegistry.open(slow));
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings" });
+    // The wait that makes the button usable has run out, but the editor still has nothing real to start from.
+    await new Promise((r) => setTimeout(r, READ_WAIT_MS + 200));
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeEnabled();
+    expect(screen.queryByRole("textbox", { name: "Emergency message" })).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByRole("textbox", { name: "Emergency message" })).toBeVisible();
+  });
+
   it("is not on setup or the demo picker, and is on the other main screens once a profile exists", async () => {
     render(<ConversationScreen />);
     // Setup: no profile yet.
@@ -2104,6 +2126,27 @@ describe("the emergency button", () => {
     await startWithMaya();
     await userEvent.type(screen.getByLabelText("Type a reply"), "Large");
     expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
+  });
+});
+
+describe("the top bar keeps to one row", () => {
+  it("has Ask OnBeat and Emergency straight in it, and Read a letter and Share behind More", async () => {
+    await setUpPriya();
+    expect(screen.getByRole("button", { name: "Ask OnBeat" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Read a letter or form" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Share on their phone" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "Read a letter or form" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Share on their phone" }));
+    expect(await screen.findByRole("dialog", { name: "Share on their phone" })).toBeVisible();
+  });
+
+  it("in a demo, More offers Share, and Stop is not in the bar until there is something to stop", async () => {
+    await startWithMaya();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "Share on their phone" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 });
 

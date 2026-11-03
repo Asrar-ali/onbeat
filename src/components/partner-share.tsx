@@ -147,9 +147,16 @@ export function PartnerShare({ room, offTheRecord }: { room: PartnerShareRoom; o
       >
         <QrIcon aria-hidden="true" size={22} weight={live ? "fill" : "regular"} />
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="Share on their phone" closeLabel="Close sharing">
-        <Contents room={room} offTheRecord={offTheRecord} />
-      </Sheet>
+      <PartnerShareSheet open={open} onClose={() => setOpen(false)} room={room} offTheRecord={offTheRecord} />
     </>
+  );
+}
+
+/** The sheet itself, for a screen that opens it from a menu instead of from the Share button. */
+export function PartnerShareSheet({ open, onClose, room, offTheRecord }: { open: boolean; onClose: () => void; room: PartnerShareRoom; offTheRecord: boolean }) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Share on their phone" closeLabel="Close sharing">
+      <Contents room={room} offTheRecord={offTheRecord} />
+    </Sheet>
   );
 }

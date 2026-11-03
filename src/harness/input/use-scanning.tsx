@@ -264,9 +264,10 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       const tapped = controlAt(e.target);
       const entry = tapped && entries.current.get(tapped);
       if (!tapped || !entry || entry.group === "confirm" || isTextEntry(tapped) || tapped instanceof HTMLSelectElement) return;
-      // Only controls that take up room on the screen.
+      // Only controls that take up room on the screen, and, with a panel open, only the panel’s: the page behind it cannot be tapped.
+      const panel = document.querySelector("dialog[open]");
       const boxes = live()
-        .filter((o) => o.group !== "confirm")
+        .filter((o) => o.group !== "confirm" && (!panel || panel.contains(o.el)))
         .map((o) => ({ o, r: o.el.getBoundingClientRect() }))
         .filter(({ r }) => r.width > 0 || r.height > 0);
       const others = boxes.map(({ o }) => o);

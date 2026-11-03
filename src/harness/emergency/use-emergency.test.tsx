@@ -78,3 +78,53 @@ describe("useEmergencyCard ready", () => {
     }
   });
 });
+
+describe("useEmergencyCard loaded", () => {
+  it("is false until the stored card has really been read, and stays false past the ready wait if storage never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = { ...memoryKeyValue(), get: () => new Promise<never>(() => {}) };
+      const { result } = renderHook(() => useEmergencyCard("p1", never));
+      expect(result.current.loaded).toBe(false);
+      await act(async () => {
+        vi.advanceTimersByTime(READ_WAIT_MS + 10);
+      });
+      // The button is usable (ready), but the card in hand is only the default: the editor must not start from it.
+      expect(result.current.ready).toBe(true);
+      expect(result.current.loaded).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("turns true with the stored card once it has been read", async () => {
+    const kv = memoryKeyValue();
+    await saveEmergency("p1", { message: "Please call Sam.", contacts: [] }, kv);
+    const { result } = renderHook(() => useEmergencyCard("p1", kv));
+    expect(result.current.loaded).toBe(false);
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.card.message).toBe("Please call Sam.");
+  });
+
+  it("stays false when the stored card could not be read, so a save never replaces it with the default", async () => {
+    const failing = { ...memoryKeyValue(), get: async () => Promise.reject(new Error("locked")) };
+    const { result } = renderHook(() => useEmergencyCard("p1", failing));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.loaded).toBe(false);
+    expect(result.current.card.message).toBe(DEFAULT_EMERGENCY_MESSAGE);
+  });
+
+  it("is false for another profile until that profile's card has been read", async () => {
+    const kv = memoryKeyValue();
+    const { result, rerender } = renderHook(({ id }: { id: string | null }) => useEmergencyCard(id, kv), { initialProps: { id: "p1" as string | null } });
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    rerender({ id: "p2" });
+    expect(result.current.loaded).toBe(false);
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+  });
+
+  it("is false with no profile (a demo has no editor)", () => {
+    const { result } = renderHook(() => useEmergencyCard(null, memoryKeyValue()));
+    expect(result.current.loaded).toBe(false);
+  });
+});

@@ -39,9 +39,15 @@ export function normalizeEmergency(raw: unknown): EmergencyCard {
   return { message: text(o.message, MESSAGE_MAX) || DEFAULT_EMERGENCY_MESSAGE, contacts };
 }
 
+/** The stored card. Rejects when storage could not be read, so a caller that will write can tell that from "nothing stored". */
+export async function readEmergency(profileId: string, kv: KeyValue = defaultKv()): Promise<EmergencyCard> {
+  return normalizeEmergency(await kv.get<unknown>(emergencyKey(profileId)));
+}
+
+/** The stored card, or the default when there is none or storage cannot be read. */
 export async function loadEmergency(profileId: string, kv: KeyValue = defaultKv()): Promise<EmergencyCard> {
   try {
-    return normalizeEmergency(await kv.get<unknown>(emergencyKey(profileId)));
+    return await readEmergency(profileId, kv);
   } catch {
     return normalizeEmergency(null);
   }

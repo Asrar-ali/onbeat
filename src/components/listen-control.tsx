@@ -34,7 +34,7 @@ export function ListenControl({ hearing, status, progress, cloudCaptions = false
         type="button"
         aria-pressed={on}
         onClick={onToggle}
-        className={`inline-flex min-h-12 items-center gap-2 rounded-full border-2 px-5 text-body font-bold transition-[border-color,background-color] duration-150 ${
+        className={`inline-flex min-h-12 items-center gap-2 rounded-full border-2 px-4 text-body sm:px-5 font-bold transition-[border-color,background-color] duration-150 ${
           status === "listening" ? "border-transparent bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink"
         }`}
       >

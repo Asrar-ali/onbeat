@@ -254,6 +254,32 @@ for (const size of [
 for (const size of [
   { width: 1280, height: 720 },
   { width: 1440, height: 800 },
+]) {
+  test(`at ${size.width}×${size.height} the bar stays one row when Stop appears, and Emergency stays on the screen`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await prepare(page);
+    // A voice that never finishes, so Stop stays on the screen.
+    await page.addInitScript(() => {
+      const synth = window.speechSynthesis as unknown as { speak: (u: SpeechSynthesisUtterance) => void };
+      synth.speak = (u) => void (window as unknown as { __spoken: string[] }).__spoken.push(u.text);
+    });
+    await startWithMaya(page);
+    const before = (await page.locator("header").first().boundingBox())!.height;
+    await theySaid(page, "What size would you like?");
+    await page.getByRole("button", { name: "Large, please." }).click();
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    const after = await page.locator("header").first().boundingBox();
+    expect(after?.height, "Stop made the bar wrap").toBe(before);
+    expect(after?.height).toBeLessThan(90);
+    await expectTappable(stop);
+    await expectTappable(page.getByRole("button", { name: "Emergency" }));
+  });
+}
+
+for (const size of [
+  { width: 1280, height: 720 },
+  { width: 1440, height: 800 },
   { width: 390, height: 844 },
 ]) {
   test(`at ${size.width}×${size.height} Newest never covers their words`, async ({ page }) => {

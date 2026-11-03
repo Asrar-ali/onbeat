@@ -1,0 +1,100 @@
+"use client";
+
+import { DotsThree } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { secondaryButton } from "./ui";
+
+/** One entry of a menu in the top bar: an icon, its name, and what it does. */
+export interface MenuAction {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  onSelect: () => void;
+}
+
+/** The buttons of a menu's entries, one under the other. `onPick` runs first, so the menu can close and give focus back before the entry acts. */
+export function MenuActions({ actions, onPick, className = "" }: { actions: MenuAction[]; onPick?: () => void; className?: string }) {
+  return (
+    <>
+      {actions.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          onClick={() => {
+            onPick?.();
+            a.onSelect();
+          }}
+          className={`${secondaryButton} flex w-full items-center gap-3 text-left ${className}`}
+        >
+          <span aria-hidden="true" className="shrink-0">
+            {a.icon}
+          </span>
+          {a.label}
+        </button>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The "More" button in the top bar, for the entries a person needs now and then (Read a letter, Share).
+ * It keeps the bar to one row. `note` is something that is going on behind it ("sharing on their phone"):
+ * the button turns dark and says so in its name, so it is never hidden from someone who needs to stop it.
+ */
+export function MoreMenu({ actions, note }: { actions: MenuAction[]; note?: string }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Clicking elsewhere closes the panel, as with any menu that isn't modal.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  if (actions.length === 0) return null;
+  return (
+    <div
+      ref={wrapRef}
+      className="relative"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        e.stopPropagation();
+        setOpen(false);
+        toggleRef.current?.focus();
+      }}
+    >
+      <button
+        ref={toggleRef}
+        type="button"
+        aria-label={note ? `More, ${note}` : "More"}
+        title="More"
+        aria-expanded={open}
+        aria-controls={`${id}-panel`}
+        onClick={() => setOpen((o) => !o)}
+        className={`grid size-12 shrink-0 place-items-center rounded-full border-2 shadow-lift transition-[border-color] duration-150 hover:border-ink ${
+          note ? "border-ink bg-ink text-ground" : "border-edge bg-raised"
+        }`}
+      >
+        <DotsThree aria-hidden="true" size={26} weight="bold" />
+      </button>
+      {open && (
+        <div id={`${id}-panel`} className="absolute top-full right-0 z-20 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-control border-2 border-edge bg-surface p-3 shadow-tray">
+          <MenuActions
+            actions={actions}
+            onPick={() => {
+              // Focus goes to the button first, so a sheet the entry opens gives focus back to it when it closes.
+              toggleRef.current?.focus();
+              setOpen(false);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { installFakeHearing, listen, prepare, settle, startWithMaya } from "./helpers";
+import { fromMore, installFakeHearing, listen, prepare, settle, startWithMaya } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
@@ -16,7 +16,7 @@ async function hear(page: Page, event: "partial" | "turnEnd", text: string) {
 
 /** Opens the share sheet, starts sharing and returns the link the QR code holds. */
 async function startSharing(host: Page): Promise<string> {
-  await host.getByRole("button", { name: "Share on their phone" }).click();
+  await fromMore(host, "Share on their phone");
   const sheet = host.getByRole("dialog", { name: "Share on their phone" });
   await sheet.getByRole("button", { name: "Start sharing" }).click();
   await expect(sheet.getByRole("img", { name: /QR code/ })).toBeVisible();
@@ -139,7 +139,7 @@ test("stopping the share shows This conversation has ended on their phone", asyn
   const link = await startSharing(page);
   const partner = await openPartner(browser, baseURL, link);
 
-  await page.getByRole("button", { name: "Sharing on their phone" }).click();
+  await fromMore(page, "Sharing on their phone");
   await page.getByRole("dialog", { name: "Share on their phone" }).getByRole("button", { name: "Stop sharing" }).click();
   await expect(partner.getByRole("status", { name: "Connection" })).toHaveText("This conversation has ended");
   await expect(partner.getByLabel("Your message")).toHaveCount(0);

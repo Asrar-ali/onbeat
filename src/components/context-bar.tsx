@@ -24,7 +24,7 @@ interface Props {
 }
 
 const nameOf = (n: Note) => n.entities[0] ?? n.text;
-const chip = "min-h-12 max-w-[16rem] rounded-full border-2 border-edge bg-raised pr-3 pl-10 text-body font-semibold text-ink shadow-lift";
+const chip = "min-h-12 w-full min-w-0 max-w-[16rem] truncate rounded-full border-2 border-edge bg-raised pr-3 pl-10 text-body font-semibold text-ink shadow-lift";
 const field = "min-h-12 w-full rounded-control border-2 border-muted bg-raised px-3 text-body text-ink";
 
 function PlaceSelect({ places, placeId, partnerId, onChange, className }: Props & { className: string }) {
@@ -61,7 +61,7 @@ function PersonSelect({ people, placeId, partnerId, onChange, className }: Props
 export function SituationChip({ packId, onPack, compact = false }: { packId?: string; onPack: (id: string | undefined) => void; compact?: boolean }) {
   const label = packById(packId)?.label;
   return (
-    <div title={label ? `Situation: ${label}` : "Situation"} className="relative flex items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
+    <div title={label ? `Situation: ${label}` : "Situation"} className="relative flex shrink-0 items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
       <div
         aria-hidden="true"
         className={`pointer-events-none flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border-2 px-3 text-body font-semibold shadow-lift ${
@@ -79,13 +79,14 @@ export function SituationChip({ packId, onPack, compact = false }: { packId?: st
 /** Wide screens: the place and the person as two chips in the top bar, then the Off the record switch (an icon). */
 export function ContextChips(props: Props) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label className="relative flex items-center">
+    // One row that gives way before the bar wraps (Stop appears, a long name): the chips shrink and cut a name short.
+    <div className="flex min-w-0 items-center gap-2">
+      <label className="relative flex min-w-0 items-center">
         <span className="sr-only">Place</span>
         <MapPin aria-hidden="true" size={20} className="pointer-events-none absolute left-3.5 text-muted" />
         <PlaceSelect {...props} className={chip} />
       </label>
-      <label className="relative flex items-center">
+      <label className="relative flex min-w-0 items-center">
         <span className="sr-only">Talking with</span>
         <User aria-hidden="true" size={20} className="pointer-events-none absolute left-3.5 text-muted" />
         <PersonSelect {...props} className={chip} />

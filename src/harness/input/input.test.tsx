@@ -571,6 +571,33 @@ describe("Did you mean", () => {
     expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.");
   });
 
+  it("does not offer a control behind an open panel, which the person cannot tap", async () => {
+    const onOther = vi.fn();
+    withAbility(
+      "minimal",
+      { confirmAmbiguous: true },
+      <>
+        {list()}
+        <dialog open>
+          <button type="button" onClick={onOther}>
+            Other
+          </button>
+        </dialog>
+      </>,
+    );
+    screen.getByRole("button", { name: "Large, please." }).getBoundingClientRect = () => box(0, 50);
+    // 4 px under the reply that is behind the panel.
+    const other = screen.getByRole("button", { name: "Other", hidden: true });
+    other.getBoundingClientRect = () => box(54, 100);
+    // Let the panel register its controls.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    fireEvent.click(other, { clientX: 50, clientY: 56, detail: 1 });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onOther).toHaveBeenCalledOnce();
+  });
+
   it("does not ask about a key press on a focused button", () => {
     const onSpeak = setUp(true);
     fireEvent.click(screen.getByRole("button", { name: "Large, please." }), { clientX: 50, clientY: 49, detail: 0 });

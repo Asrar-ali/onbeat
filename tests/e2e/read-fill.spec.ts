@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { prepare, startWithMaya } from "./helpers";
+import { fromMore, prepare, startWithMaya } from "./helpers";
 
 /**
  * Read a letter and fill a form, end to end, with the scripted agent model (AGENT_MOCK only works
@@ -44,7 +44,7 @@ const FORM = "Clinic intake form\nPlease return this form by May 3.\nFull name: 
 test.beforeEach(async ({ page }) => {
   await prepare(page);
   await startWithMaya(page);
-  await page.getByRole("button", { name: "Read a letter or form" }).click();
+  await fromMore(page, "Read a letter or form");
   await expect(page.getByRole("heading", { name: "Read a letter or form" })).toBeVisible();
 });
 

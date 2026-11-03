@@ -3,6 +3,7 @@
 import { CaretDown, List, UserCircle } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { NAME_MAX, type ProfileInfo } from "@/lib/profiles/registry";
+import { MenuActions, type MenuAction } from "./more-menu";
 import { Sheet } from "./sheet";
 import { fieldLabel, hint, primaryButton, secondaryButton, textField } from "./ui";
 
@@ -33,6 +34,10 @@ interface Props {
   compact?: boolean;
   /** Phones: Settings lives in this menu instead of behind a gear. */
   onSettings?: () => void;
+  /** Phones: the entries that sit under "More" in a wider bar (Ask, Read a letter, Share) live at the top of this menu. */
+  extras?: MenuAction[];
+  /** Something going on that the menu’s button should say in its name and show (sharing on their phone). */
+  note?: string;
   /** Phones: New conversation lives in this menu, asked about first. Left out when there is nothing to clear. */
   onNewConversation?: () => void;
 }
@@ -52,7 +57,8 @@ export function ProfileMenu(props: Props) {
   const label = demoName ? `Demo: ${demoName}` : (active?.name ?? "Profiles");
   const count = props.suggestionCount ?? 0;
   // Named in full here: a visually hidden span next to the name gets a stray space before its comma in Chromium.
-  const toggleName = count > 0 ? `${label}, ${count} suggested ${count === 1 ? "note" : "notes"}` : undefined;
+  const toggleName = [count > 0 ? `${count} suggested ${count === 1 ? "note" : "notes"}` : null, props.note ?? null].filter(Boolean).join(", ");
+  const ariaLabel = toggleName ? `${label}, ${toggleName}` : undefined;
 
   // Going back from a step puts focus on the button that opened it.
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -107,11 +113,11 @@ export function ProfileMenu(props: Props) {
       <button
         ref={toggleRef}
         type="button"
-        aria-label={toggleName}
+        aria-label={ariaLabel}
         aria-expanded={open}
         aria-controls={`${id}-panel`}
         onClick={() => (open ? close(false) : setOpen(true))}
-        className={`flex min-h-12 max-w-full items-center gap-2 rounded-full border-2 border-edge bg-raised px-4 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink sm:max-w-[16rem] sm:text-body ${props.compact ? "min-w-12 justify-center px-3" : ""}`}
+        className={`flex min-h-12 max-w-full items-center gap-2 rounded-full border-2 ${props.note ? "border-ink" : "border-edge"} bg-raised px-4 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink sm:max-w-[16rem] sm:text-body ${props.compact ? "min-w-12 justify-center px-3" : ""}`}
       >
         {props.compact ? <List aria-hidden="true" size={22} className="shrink-0" /> : <UserCircle aria-hidden="true" size={22} className="shrink-0" />}
         <span className={props.compact ? "sr-only" : "truncate"}>{label}</span>
@@ -222,6 +228,7 @@ export function ProfileMenu(props: Props) {
           </div>
         ) : (
           <>
+            {props.extras && props.extras.length > 0 && <MenuActions actions={props.extras} onPick={() => close(false)} />}
             {props.onNewConversation && (
               <button ref={clearButton} type="button" onClick={() => setMode("clear")} className={item}>
                 New conversation

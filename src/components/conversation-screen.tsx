@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { Sparkle } from "@phosphor-icons/react";
+import { FileText, QrCode, Sparkle } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
@@ -83,7 +83,8 @@ import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
-import { PartnerShare } from "./partner-share";
+import { MoreMenu, type MenuAction } from "./more-menu";
+import { PartnerShareSheet } from "./partner-share";
 import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
 import { ProfilePicker } from "./profile-picker";
@@ -97,7 +98,6 @@ import { VoiceScreen } from "./voice-picker";
 import { TheySaidButton, TheySaidForm } from "./they-said";
 import { Thread } from "./thread";
 import { TopBar } from "./top-bar";
-import { ReadFillEntry } from "./read-fill/read-fill-entry";
 import { ReadFillScreen } from "./read-fill/read-fill-screen";
 import { ScriptEditor } from "./scripts/script-editor";
 import { ScriptRunner } from "./scripts/script-runner";
@@ -110,7 +110,8 @@ const AskScreen = dynamic(() => import("./ask/ask-screen").then((m) => m.AskScre
 const LedgerView = dynamic(() => import("./ask/ledger-view").then((m) => m.LedgerView), { ssr: false });
 
 const subscribeNever = () => () => {};
-const askButton = "flex min-h-12 items-center gap-2 rounded-full border-2 border-ink bg-raised px-4 text-label font-bold shadow-lift sm:text-body";
+// A round icon until 90rem, where there is room for its name: the top bar stays one row. The name is always there for a screen reader.
+const askButton = "flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border-2 border-ink bg-raised px-3 text-label font-bold shadow-lift min-[90rem]:px-4 sm:text-body";
 const noVoice = (): VoiceEngine | null => null;
 const noHearing = (): Hearing | null => null;
 
@@ -156,6 +157,8 @@ function Screen() {
   /** Room at each side of the conversation column: the emergency button and the situation sit there. */
   const gutter = useMedia(GUTTER);
   const [theySaidOpen, setTheySaidOpen] = useState(false);
+  /** The "Share on their phone" sheet, opened from More (or the phone menu). */
+  const [shareOpen, setShareOpen] = useState(false);
   /** The script being said, one step at a time; kept while other screens are open. */
   const [runningScript, setRunningScript] = useState<Script | null>(null);
   /** Bumped on every Run, so a script run again starts at its first step, whatever it was doing. */
@@ -909,6 +912,14 @@ function Screen() {
       announce(id ? `Situation: ${packById(id)?.label ?? id}.` : "No situation.");
     },
   };
+  /** What sits behind More (a wider bar) or at the top of the menu (a phone): used now and then, so they stay out of the bar’s one row. */
+  const sharing = partnerRoom.status === "live";
+  const askAction: MenuAction | null =
+    showMenu && !demo && memory && view !== "ask" ? { id: "ask", label: "Ask OnBeat", icon: <Sparkle size={22} />, onSelect: openAsk } : null;
+  const moreActions = ([
+    showMenu && memory && view !== "read-fill" ? { id: "read", label: "Read a letter or form", icon: <FileText size={22} />, onSelect: openReadFill } : null,
+    inConversation ? { id: "share", label: sharing ? "Sharing on their phone" : "Share on their phone", icon: <QrCode size={22} weight={sharing ? "fill" : "regular"} />, onSelect: () => setShareOpen(true) } : null,
+  ] as (MenuAction | null)[]).filter((a): a is MenuAction => a !== null);
   const listen = (
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
   );
@@ -922,10 +933,11 @@ function Screen() {
         stop={<StopButton active={somethingToStop} onStop={stopEverything} />}
         start={
           inConversation && wide ? (
-            <>
+            // One box that takes what is left of the row, so the bar wraps only when it truly has no room: its chips shrink first.
+            <div className="flex min-w-0 flex-1 basis-80 items-center gap-2 sm:gap-3">
               <ContextChips {...contextProps} onPack={gutter ? undefined : contextProps.onPack} />
               {listen}
-            </>
+            </div>
           ) : (
             // Next to the mark, in the bar's first row: on a phone the rest of the bar wraps below it, and a button added there would add a row.
             emergencyButton
@@ -934,15 +946,14 @@ function Screen() {
         end={
           <>
             {inConversation && wide && !gutter && emergencyButton}
-            {showMenu && memory && view !== "read-fill" && <ReadFillEntry onOpen={openReadFill} />}
             {inConversation && !wide && listen}
-            {showMenu && !demo && memory && view !== "ask" && (
-              <button type="button" onClick={openAsk} className={askButton}>
+            {wide && askAction && (
+              <button type="button" onClick={openAsk} title="Ask OnBeat" className={askButton}>
                 <Sparkle aria-hidden="true" size={22} className="shrink-0" />
-                Ask OnBeat
+                <span className="sr-only min-[90rem]:not-sr-only">Ask OnBeat</span>
               </button>
             )}
-            {inConversation && <PartnerShare room={partnerRoom} offTheRecord={settings.offTheRecord} />}
+            {wide && <MoreMenu actions={moreActions} note={sharing ? "sharing on their phone" : undefined} />}
             {demo && inConversation && wide && <DemoChip onSetup={() => leaveConversation("setup")} />}
             {showMenu && (
               <ProfileMenu
@@ -966,6 +977,8 @@ function Screen() {
                 compact={!wide}
                 onSettings={wide ? undefined : () => setSettingsOpen(true)}
                 onNewConversation={!wide && inConversation && conversationStarted ? newConversation : undefined}
+                extras={wide ? undefined : [...(askAction ? [askAction] : []), ...moreActions]}
+                note={!wide && sharing ? "sharing on their phone" : undefined}
               />
             )}
             {(wide || !showMenu) && <SettingsButton onOpen={() => setSettingsOpen(true)} />}
@@ -981,6 +994,7 @@ function Screen() {
           ) : undefined
         }
       />
+      {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
       {inConversation && gutter && (
         // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
         <div className="fixed top-24 left-4 z-30 flex flex-col gap-3">
@@ -1276,7 +1290,8 @@ function Screen() {
         autoHold={settings.autoHold}
         captionSize={settings.captionSize}
         ability={activeProfileId && capacity.ready ? capacity.profile : undefined}
-        emergency={activeProfileId && emergency.ready ? emergency.card : undefined}
+        // Not until the stored card has been read: an editor that opened on the default could save it over what the person wrote.
+        emergency={activeProfileId && emergency.loaded ? emergency.card : undefined}
         emergencyFor={activeProfileId ?? undefined}
         onEmergency={(card) => void emergency.save?.(card).catch(() => dispatch({ type: "notice", text: SAVE_FAILED }))}
         onAbility={(next) => void capacity.changeProfile(next)}
