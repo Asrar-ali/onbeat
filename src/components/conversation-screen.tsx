@@ -11,6 +11,7 @@ import { saveAbility } from "@/harness/ability/store";
 import { usePartnerRoom } from "@/harness/partner/use-partner-room";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { useAbilityState } from "@/harness/ability/use-ability-state";
+import { useStudyCapacityLog } from "@/harness/research/use-study-capacity-log";
 import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { clearSession } from "@/lib/conversation/restore";
@@ -315,6 +316,8 @@ function Screen() {
 
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
+  // In a research study, the times the screen changed mode are kept (a time and a mode, nothing else).
+  useStudyCapacityLog(capacity.mode, capacity.ready && activeProfileId !== null);
   const words = useWordsOpen(capacity.profile.reading);
   // Beside the type box when there is room; on phones, and with one hand, a row of its own (a third button would crowd Speak).
   const wordsBesideTyping = wide && !capacity.adaptation.oneHand;
@@ -1186,6 +1189,7 @@ function Screen() {
         captionSize={settings.captionSize}
         ability={activeProfileId && capacity.ready ? capacity.profile : undefined}
         onAbility={(next) => void capacity.changeProfile(next)}
+        research={{ profileId: activeProfileId, kv: registry?.keyValue }}
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceEngine={engineOf(currentChoice)}
         voiceBasic={voiceMode === "basic"}
