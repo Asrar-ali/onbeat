@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Feedback } from "./feedback";
@@ -93,6 +93,28 @@ describe("Feedback", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send feedback" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/tomorrow/i);
     expect(screen.getByLabelText("Your message")).toHaveValue("Again");
+  });
+
+  it("says to try again in a minute when it is the minute's limit, not the day's", async () => {
+    setup(new Response(JSON.stringify({ error: "rate_limited" }), { status: 429 }));
+    await userEvent.type(screen.getByLabelText("Your message"), "Again");
+    await userEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/in a minute/i);
+    expect(alert).not.toHaveTextContent(/tomorrow/i);
+  });
+
+  it("cuts a long message in the email and tells the person to paste the rest", async () => {
+    const { openMail } = setup(new Response(null, { status: 204, headers: { "x-feedback-email": "team@example.org" } }));
+    const long = "a".repeat(1400) + "b".repeat(300);
+    fireEvent.change(screen.getByLabelText("Your message"), { target: { value: long } });
+    await userEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+    await waitFor(() => expect(openMail).toHaveBeenCalledTimes(1));
+    const body = new URLSearchParams((openMail.mock.calls[0][0] as string).split("?")[1]).get("body")!;
+    expect(body).toContain("a".repeat(1400) + "b".repeat(100));
+    expect(body).not.toContain("b".repeat(101));
+    expect(body.length).toBeLessThan(1700);
+    expect(screen.getByRole("status")).toHaveTextContent(/paste the rest/i);
   });
 
   it("explains a lost connection", async () => {

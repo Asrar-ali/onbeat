@@ -34,11 +34,11 @@ export default function SafetyPage() {
 
       <Section title="You decide">
         <P>
-          You approve every action. OnBeat shows you what it wants to do and waits for you. It never speaks, saves or hands anything to another
-          app until you say so.
+          You approve every action that saves something or leaves OnBeat. OnBeat can look up your notes and write drafts by itself, but it shows
+          you what it wants to do and waits for you before it speaks, saves or hands anything to another app.
         </P>
         <P>
-          OnBeat itself sends nothing to anyone. When something is meant for another person, such as a text, an email, a call or a calendar
+          OnBeat sends nothing on your behalf. When something is meant for another person, such as a text, an email, a call or a calendar
           entry, OnBeat opens it in your own app. You press send there.
         </P>
       </Section>

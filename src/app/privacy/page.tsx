@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { leavesDeviceItems, yourVoiceHint } from "@/components/privacy-copy";
+import { leavesDeviceItems, PARTNER_VIEW_HINT, yourVoiceHint } from "@/components/privacy-copy";
 import { CONTACT_PLACEHOLDER, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
 
 export const metadata: Metadata = {
@@ -44,8 +44,9 @@ export default function PrivacyPage() {
           words are not used by OnBeat to train anything.
         </P>
         <P>
-          Ask OnBeat, Read and fill, Scripts and Words use the same services. What you type or pick there, and the few notes that fit, are sent for
-          that request. They only prepare things for you. You approve every action, and OnBeat itself sends nothing to anyone.
+          Ask OnBeat, Words, Read and fill and suggested notes use the same services. Exactly what each one sends is in the list above, under
+          What leaves this device. OnBeat sends nothing on your behalf: anything meant for another person opens in your own app, and you press
+          send.
         </P>
       </Section>
 
@@ -57,11 +58,8 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="Partner view">
-        <P>
-          When you start sharing on the other person&apos;s phone, captions of what they say, the lines you speak and a typing signal are passed
-          through OnBeat&apos;s server to their phone. They are kept in a room that only the link you share can open. They are deleted when you stop
-          sharing, or after 2 hours at most. You must start sharing each time. Sharing stops while a conversation is off the record.
-        </P>
+        <P>{PARTNER_VIEW_HINT}</P>
+        <P>Only the link you share, with its private key, opens the room.</P>
       </Section>
 
       <Section title="Limits and the session cookie">

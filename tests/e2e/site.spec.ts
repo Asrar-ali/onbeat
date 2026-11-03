@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { leavesDeviceItems } from "../../src/components/privacy-copy";
 
 // New sessions are capped per address, and a test server sees every test as "local": this file comes from an address of its own.
 const address = `203.0.113.${1 + Math.floor(Math.random() * 250)}`;
@@ -50,7 +51,7 @@ test("the pages work with the keyboard alone: skip link, tab order and the feedb
 test("privacy lists the same rows as Settings' What leaves this device", async ({ page }) => {
   await page.goto("/privacy");
   const rows = page.locator("#leaves-device dt");
-  await expect(rows).toHaveText(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Letters and forms", "Timing stats", "Everything else", "Analytics"]);
+  await expect(rows).toHaveText(leavesDeviceItems("server").map(([feature]) => feature));
 });
 
 test.describe("feedback", () => {

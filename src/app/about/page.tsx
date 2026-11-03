@@ -13,7 +13,7 @@ const ABILITIES: [name: string, text: string][] = [
   ["Talk", "See what the other person says as captions. OnBeat suggests replies. You pick one or type your own, and your device speaks it."],
   ["Words", "Pick one to four words. OnBeat turns them into a few sentences. You choose which one to say."],
   ["Partner view", "Show the captions on the other person's phone with a QR code. They can type to you."],
-  ["Ask OnBeat", "Ask for help with a task, by typing, with words or with your voice. It asks you before it does anything."],
+  ["Ask OnBeat", "Ask for help with a task, by typing, with words or with your voice. It asks you before it saves or sends anything."],
   ["Read and fill", "Take a photo of a letter or a form. OnBeat explains it in plain words and suggests answers from your notes. You approve each answer, then print."],
   ["Scripts", "Write what you want to say ahead of time, when you feel well. Say it later one step at a time, with one tap."],
   ["Situation packs", "Words and a style for a place, such as a doctor's office, a pharmacy or a café."],

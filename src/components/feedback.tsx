@@ -15,6 +15,9 @@ const KINDS: [FeedbackCategory, string][] = [
 /** The server says which address to write to in a header; anything that isn't a plain address is ignored. */
 const PLAIN_ADDRESS = /^[^\s@<>,;?&:]+@[^\s@<>,;?&:]+\.[^\s@<>,;?&:]+$/;
 
+/** A mailto: link has to stay short enough for email apps; a longer message is cut and the person is told to paste the rest. */
+export const MAILTO_MESSAGE_MAX = 1500;
+
 type Notice = { kind: "status" | "alert"; text: string } | null;
 
 interface Props {
@@ -58,13 +61,25 @@ export function Feedback({ fetchImpl, openMail = (href) => window.location.assig
         const address = res.headers.get("x-feedback-email")?.trim();
         if (address && PLAIN_ADDRESS.test(address)) {
           const subject = `OnBeat feedback (${KINDS.find(([k]) => k === category)?.[1].toLowerCase()})`;
-          openMail(`mailto:${address}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${text}\n\n--\nOnBeat ${appVersion}`)}`);
-          setNotice({ kind: "status", text: "Your email app should open with your message ready. Press send there. OnBeat has not sent anything." });
+          const long = text.length > MAILTO_MESSAGE_MAX;
+          const body = long ? text.slice(0, MAILTO_MESSAGE_MAX) : text;
+          openMail(`mailto:${address}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${body}\n\n--\nOnBeat ${appVersion}`)}`);
+          setNotice({
+            kind: "status",
+            text: `Your email app should open with your message ready. Press send there. OnBeat has not sent anything.${long ? " Your message is long, so the email has only the first part. Paste the rest in before you send." : ""}`,
+          });
         } else {
           setNotice({ kind: "alert", text: "This copy of OnBeat has no feedback address set up yet. Your message is still here." });
         }
       } else if (res.status === 429) {
-        setNotice({ kind: "alert", text: "You have sent a few already. Please try again tomorrow. Your message is still here." });
+        const reason = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error;
+        setNotice({
+          kind: "alert",
+          text:
+            reason === "daily_cap"
+              ? "You have sent a few already today. Please try again tomorrow. Your message is still here."
+              : "That was a lot at once. Try again in a minute. Your message is still here.",
+        });
       } else {
         setNotice({ kind: "alert", text: "Could not send. Please try again in a moment. Your message is still here." });
       }

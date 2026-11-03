@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HISTORY_TURNS } from "@/lib/suggest/request";
-import { REPLIES_HINT } from "./privacy-copy";
+import { leavesDeviceItems, REPLIES_HINT, yourVoiceHint } from "./privacy-copy";
 import { PrivacySheet } from "./privacy-sheet";
 import { WhatLeavesDevice } from "./what-leaves-device";
 
@@ -24,6 +24,34 @@ describe("what a reply request sends, in words", () => {
     unmount();
     render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={() => {}} onClose={() => {}} />);
     expect(screen.getByText(REPLIES_HINT)).toBeInTheDocument();
+  });
+
+  it("has a row for every feature that sends words, sound or text out of the device, and says what each sends", () => {
+    const rows = new Map(leavesDeviceItems("server"));
+    for (const feature of ["Clearer captions", "Replies", "Your voice", "Words", "Ask OnBeat", "Partner view", "Suggested notes", "Notes from a document", "Letters and forms", "Scripts", "Research study", "Feedback", "Analytics"]) {
+      expect(rows.has(feature), feature).toBe(true);
+    }
+    expect(rows.get("Ask OnBeat")).toMatch(/conversation so far.*what its tools found.*notes that fit.*summary of how you use OnBeat.*situation pack/);
+    expect(rows.get("Ask OnBeat")).toMatch(/waits for your approval/);
+    expect(rows.get("Ask OnBeat")).toMatch(/opens in your own app/);
+    expect(rows.get("Partner view")).toMatch(/captions of what they say, the lines you speak and whether you are typing/i);
+    expect(rows.get("Partner view")).toMatch(/line they type comes back/);
+    expect(rows.get("Partner view")).toMatch(/deleted when you stop sharing, or after 2 hours at most/);
+    expect(rows.get("Partner view")).toMatch(/10 minutes/);
+    expect(rows.get("Partner view")).toMatch(/off the record/);
+    expect(rows.get("Words")).toMatch(/last thing the other person said/);
+    expect(rows.get("Letters and forms")).toMatch(/Nothing is submitted anywhere/);
+    expect(rows.get("Scripts")).toMatch(/stay on this device/);
+    expect(rows.get("Research study")).toMatch(/sends nothing/i);
+    expect(rows.get("Feedback")).toMatch(/message you write, the kind you pick and the OnBeat version/);
+  });
+
+  it("keeps the voice row aware of where the voice is made, and nothing else changes with it", () => {
+    const server = new Map(leavesDeviceItems("server"));
+    const device = new Map(leavesDeviceItems("device"));
+    expect(device.get("Your voice")).toBe(yourVoiceHint("device"));
+    expect([...device.keys()]).toEqual([...server.keys()]);
+    for (const [feature, sentence] of server) if (feature !== "Your voice") expect(device.get(feature)).toBe(sentence);
   });
 
   it("the sheet says the two choices send words or sound", () => {

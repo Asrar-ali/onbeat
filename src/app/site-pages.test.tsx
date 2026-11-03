@@ -51,7 +51,7 @@ describe("/privacy", () => {
   it("lists every row of What leaves this device, from privacy-copy", () => {
     render(<PrivacyPage />);
     const items = leavesDeviceItems("server");
-    expect(items.length).toBeGreaterThanOrEqual(10);
+    expect(screen.getAllByRole("term")).toHaveLength(items.length);
     for (const [feature, sentence] of items) {
       expect(screen.getByText(feature, { selector: "dt" })).toBeInTheDocument();
       expect(screen.getByText(sentence, { selector: "dd" })).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("/safety", () => {
     expect(text).toMatch(/AI can be wrong/i);
     expect(text).toMatch(/cannot catch everything/i);
     expect(text).toMatch(/You approve every action/i);
-    expect(text).toMatch(/OnBeat itself sends nothing/i);
+    expect(text).toMatch(/OnBeat sends nothing on your behalf/i);
     expect(text).toMatch(/does not call for you/i);
     expect(text).toMatch(/911, 999 or 112/);
     expect(text).toMatch(/not a replacement/i);
