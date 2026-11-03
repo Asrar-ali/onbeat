@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetReports } from "@/lib/monitoring/report-client";
-import { ErrorBoundary } from "./error-boundary";
+import { ErrorBoundary, isLoadFailure } from "./error-boundary";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -116,6 +116,43 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>,
     );
     expect(mounts).toBe(1);
+  });
+
+  it("reloads the page for Try again when a screen's code could not be fetched, since drawing again would get the same failure", async () => {
+    const reload = vi.fn();
+    function Lazy(): never {
+      const error = new Error("Failed to load chunk /_next/static/chunks/ask.js from module [project]/src/components/ask/agent-host.tsx");
+      error.name = "ChunkLoadError";
+      throw error;
+    }
+    render(
+      <ErrorBoundary reload={reload}>
+        <Lazy />
+      </ErrorBoundary>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    // Still the card: nothing was drawn again in place.
+    expect(screen.getByRole("alert")).toBeVisible();
+  });
+
+  it("recognises the ways a browser says a dynamic import failed, and nothing else", () => {
+    for (const message of ["Failed to fetch dynamically imported module: https://x/a.js", "Importing a module script failed.", "Loading chunk 12 failed."]) expect(isLoadFailure(new Error(message)), message).toBe(true);
+    expect(isLoadFailure(Object.assign(new Error("x"), { name: "ChunkLoadError" }))).toBe(true);
+    for (const other of [new TypeError("Cannot read x"), "text", null, undefined]) expect(isLoadFailure(other)).toBe(false);
+  });
+
+  it("draws again in place, without reloading, for an ordinary error", async () => {
+    const reload = vi.fn();
+    render(
+      <ErrorBoundary reload={reload}>
+        <Reply text="hello" />
+      </ErrorBoundary>,
+    );
+    failing.on = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText("Reply: hello")).toBeVisible();
   });
 
   it("can offer a way out, for a screen that is opened from another", async () => {

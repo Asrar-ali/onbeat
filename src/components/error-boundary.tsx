@@ -30,25 +30,36 @@ function Failed({ onRetry, leave }: { onRetry: () => void; leave?: Leave }) {
   );
 }
 
+/** A screen's code that could not be fetched (a deploy replaced it, or the network dropped). The loader remembers the failure, so only a reload gets it again. */
+export function isLoadFailure(error: unknown): boolean {
+  const e = error as { name?: unknown; message?: unknown } | null;
+  const text = `${typeof e?.name === "string" ? e.name : ""} ${typeof e?.message === "string" ? e.message : ""}`;
+  return /ChunkLoadError|Loading chunk|Failed to load chunk|dynamically imported module|Importing a module script failed/i.test(text);
+}
+
 /**
  * Catches a part of the app that throws while it draws, tells the server what kind of error it was
  * (name, scrubbed message, file:line; see lib/monitoring), and shows "Something went wrong. Your
  * conversation is safe." with Try again in its place. Only the part inside it is replaced: what is
  * outside keeps its state, and the children are not remounted unless they failed. Try again draws
- * them again, from fresh. `leave` adds a second button for a screen the person opened from another.
+ * them again, from fresh; when what failed was fetching a screen's code, drawing again would only
+ * get the same remembered failure, so it reloads the page (the conversation is restored from the device). `leave` adds a second button for a screen the person opened from another.
  */
-export class ErrorBoundary extends Component<{ children: ReactNode; leave?: Leave }, { failed: boolean }> {
-  state = { failed: false };
+export class ErrorBoundary extends Component<{ children: ReactNode; leave?: Leave; reload?: () => void }, { failed: boolean; stale: boolean }> {
+  state = { failed: false, stale: false };
 
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): { failed: boolean; stale: boolean } {
+    return { failed: true, stale: isLoadFailure(error) };
   }
 
   componentDidCatch(error: unknown): void {
     reportError(error);
   }
 
-  private retry = () => this.setState({ failed: false });
+  private retry = () => {
+    if (this.state.stale) (this.props.reload ?? (() => window.location.reload()))();
+    else this.setState({ failed: false });
+  };
 
   render() {
     return this.state.failed ? <Failed onRetry={this.retry} leave={this.props.leave} /> : this.props.children;

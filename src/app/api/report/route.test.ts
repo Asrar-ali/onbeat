@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// `after` only works inside a request; here it just remembers the work so a test can run it, or not.
+const afterWork: (() => unknown)[] = [];
+vi.mock("next/server", () => ({ after: (work: () => unknown) => void afterWork.push(work) }));
+const runAfter = async () => {
+  for (const work of afterWork.splice(0)) await work();
+};
+
 let POST: (r: Request) => Promise<Response>;
 
 function req(body: unknown, opts: { origin?: string; ip?: string; raw?: string } = {}) {
@@ -18,6 +25,7 @@ let warn: ReturnType<typeof vi.spyOn>;
 let log: ReturnType<typeof vi.spyOn>;
 
 beforeEach(async () => {
+  afterWork.length = 0;
   vi.resetModules();
   vi.stubEnv("SENTRY_DSN", "");
   error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -96,10 +104,12 @@ describe("/api/report", () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     await POST(req(good));
+    await runAfter();
     expect(fetchMock).not.toHaveBeenCalled();
 
     vi.stubEnv("SENTRY_DSN", "https://pub@o1.ingest.sentry.io/12");
     await POST(req({ ...good, message: 'Bad "private words"' }));
+    await runAfter();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://o1.ingest.sentry.io/api/12/envelope/");
@@ -111,5 +121,18 @@ describe("/api/report", () => {
     vi.stubEnv("SENTRY_DSN", "https://pub@o1.ingest.sentry.io/12");
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
     expect((await POST(req(good))).status).toBe(204);
+    await expect(runAfter()).resolves.toBeUndefined();
+  });
+
+  it("answers 204 without waiting for Sentry: the forward is left to run after the response", async () => {
+    vi.stubEnv("SENTRY_DSN", "https://pub@o1.ingest.sentry.io/12");
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const started = Date.now();
+    expect((await POST(req(good))).status).toBe(204);
+    expect(Date.now() - started).toBeLessThan(500);
+    // Nothing was sent yet; it is queued for after the response.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(afterWork).toHaveLength(1);
   });
 });

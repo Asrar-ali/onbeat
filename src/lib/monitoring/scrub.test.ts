@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reportLine, sanitizeReport, scrubMessage, scrubName, scrubRoute, scrubStack } from "./scrub";
+import { reportFromError, reportLine, sanitizeReport, scrubMessage, scrubName, scrubRoute, scrubStack } from "./scrub";
 
 describe("scrubMessage", () => {
   it("removes quoted strings of every kind", () => {
@@ -7,6 +7,17 @@ describe("scrubMessage", () => {
     expect(scrubMessage("Cannot read 'my secret plan' of undefined")).toBe("Cannot read [text] of undefined");
     expect(scrubMessage("Bad value `pick me up at six`")).toBe("Bad value [text]");
     expect(scrubMessage("Bad value \u201Cpick me up\u201D here")).toBe("Bad value [text] here");
+  });
+
+  it("removes quotes written the way other languages write them", () => {
+    expect(scrubMessage("Bad «je t'aime» here")).toBe("Bad [text] here");
+    expect(scrubMessage("Bad »jeg elsker dig« here")).toBe("Bad [text] here");
+    expect(scrubMessage("Bad „ich liebe dich“ here")).toBe("Bad [text] here");
+    expect(scrubMessage("Bad ‚ich liebe dich‘ here")).toBe("Bad [text] here");
+    expect(scrubMessage("Bad 「愛してる」 here")).toBe("Bad [text] here");
+    expect(scrubMessage("Bad 『愛してる』 here")).toBe("Bad [text] here");
+    expect(scrubMessage("Bad «never closed")).toBe("Bad [text]");
+    expect(scrubMessage("Bad 「never closed")).toBe("Bad [text]");
   });
 
   it("removes a quote that is never closed, and what follows it", () => {
@@ -60,18 +71,45 @@ describe("scrubMessage", () => {
 });
 
 describe("scrubStack", () => {
-  it("keeps only file:line, from Chrome, Firefox and bare frames", () => {
+  it("keeps only file:line from a Chrome stack, without function names, columns or query strings", () => {
     const stack = [
       "Error: the secret words",
       "    at Reply (https://onbeat.test/_next/static/chunks/app-1a2b.js:10:20)",
       "    at https://onbeat.test/_next/static/chunks/main.js:3:4",
-      "render@https://onbeat.test/_next/static/chunks/x.js?v=abc:5:6",
+      "    at render (https://onbeat.test/_next/static/chunks/x.js?v=abc:5:6)",
     ].join("\n");
     expect(scrubStack(stack)).toEqual(["/_next/static/chunks/app-1a2b.js:10", "/_next/static/chunks/main.js:3", "/_next/static/chunks/x.js:5"]);
   });
 
   it("drops function names, origins, query strings and Windows folders", () => {
     expect(scrubStack(String.raw`    at secretFunction (C:\Users\jo\proj\src\a.ts:7:8)`)).toEqual(["a.ts:7"]);
+  });
+
+  it("never passes message text as a frame: only lines shaped like frames count, and only for a file", () => {
+    const chrome = "Error: meeting at 10:30\n    at f (https://x/_next/static/chunks/a.js:1:2)";
+    expect(scrubStack(chrome)).toEqual(["/_next/static/chunks/a.js:1"]);
+    expect(scrubStack("Error: my plan is mum:7\nmum:7\n10:30\n    at f (https://x/a.js:3:4)")).toEqual(["/a.js:3"]);
+    // Only what looks like a file is kept, even in a line that is shaped like a frame.
+    expect(scrubStack("    at f (mum:7:1)\n    at g (secret plan:3:4)\n    at h (https://x/b.ts:9:1)")).toEqual(["/b.ts:9"]);
+    expect(scrubStack("Error: hello\n10:30")).toEqual([]);
+    expect(scrubStack("Error: mum:7")).toEqual([]);
+  });
+
+  it("does not take a frame from a message that is itself written like one", () => {
+    expect(scrubStack("Error: write me@home.js:3\n    at f (https://x/a.js:1:2)")).toEqual(["/a.js:1"]);
+    // A multi-line message is cut from the front of the stack before it is read.
+    const error = new Error("one\n    at fake (https://x/hello-world.js:5:5)");
+    error.stack = "Error: one\n    at fake (https://x/hello-world.js:5:5)\n    at real (https://x/real.js:2:2)";
+    expect(reportFromError(error, "/", "1").stack).toEqual(["/real.js:2"]);
+  });
+
+  it("still reads Firefox, Safari and bare frames", () => {
+    const firefox = "render@https://onbeat.test/_next/static/chunks/x.js:5:6\nsetup/<@https://onbeat.test/_next/static/chunks/y.js:7:8";
+    expect(scrubStack(firefox)).toEqual(["/_next/static/chunks/x.js:5", "/_next/static/chunks/y.js:7"]);
+    const safari = "@https://onbeat.test/_next/static/chunks/z.js:1:2\nglobal code@https://onbeat.test/_next/static/chunks/w.js:3:4";
+    expect(scrubStack(safari)).toEqual(["/_next/static/chunks/z.js:1", "/_next/static/chunks/w.js:3"]);
+    expect(scrubStack("https://onbeat.test/_next/static/chunks/v.js:9:9")).toEqual(["/_next/static/chunks/v.js:9"]);
+    expect(scrubStack("    at async f (webpack-internal:///(app-pages-browser)/./src/c.tsx:4:5)")).toEqual(["/(app-pages-browser)/./src/c.tsx:4"]);
   });
 
   it("returns at most 10 frames and nothing for a missing stack", () => {
@@ -103,7 +141,7 @@ describe("sanitizeReport", () => {
     const report = sanitizeReport({
       name: "TypeError",
       message: 'Cannot read "I love you" of 1235850',
-      stack: ["/_next/a.js:10", "bad frame with text:3", "/_next/b.js:11"],
+      stack: ["/_next/a.js:10", "bad frame with text:3", "mum:7", "10:30", "/_next/b.js:11"],
       route: "/p/ABC234?k=secret",
       appVersion: "0.1.0+abc1234",
     });

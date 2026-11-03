@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { readBounded } from "@/harness/partner/auth";
 import { forwardToSentry } from "@/lib/monitoring/sentry";
 import { reportLine, sanitizeReport } from "@/lib/monitoring/scrub";
@@ -18,7 +19,7 @@ const BODY_MAX = 8_000;
  * It is behind the session cookie like every route. The scrubbed report is written to the server log
  * as one line with the prefix "[onbeat-report]": the one place a client error is logged, and the
  * no-logging test allows exactly that call here and nothing else. If SENTRY_DSN is set the same
- * scrubbed report is also sent to Sentry. The answer is 204 and carries nothing back.
+ * scrubbed report is also sent to Sentry, after the answer. The answer is 204 and carries nothing back.
  */
 export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return json({ error: "forbidden" }, 403);
@@ -35,6 +36,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!report) return json({ error: "invalid_request" }, 400);
   const line = reportLine(report);
   console.error("[onbeat-report]", line);
-  await forwardToSentry(report);
+  // After the answer goes out: Sentry being slow must not hold the app's request (forwardToSentry is bounded to 2 s and never throws).
+  after(() => forwardToSentry(report));
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
