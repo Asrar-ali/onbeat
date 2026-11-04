@@ -98,6 +98,7 @@ import { VoiceScreen } from "./voice-picker";
 import { TheySaidButton, TheySaidForm } from "./they-said";
 import { Thread } from "./thread";
 import { TopBar } from "./top-bar";
+import { ErrorBoundary } from "./error-boundary";
 import { ReadFillScreen } from "./read-fill/read-fill-screen";
 import { ScriptEditor } from "./scripts/script-editor";
 import { ScriptRunner } from "./scripts/script-runner";
@@ -627,6 +628,15 @@ function Screen() {
     document.body.removeAttribute("tabindex");
   };
 
+  /** For a screen that failed to draw: the way back to the conversation, which is still here. */
+  const backToConversation = {
+    label: "Back to your conversation",
+    onLeave: () => {
+      setView("conversation");
+      resetFocusToTop();
+    },
+  };
+
   const bumpProfiles = () => setProfilesVersion((v) => v + 1);
 
   /** Another view is about to cover the conversation, so its Stop button goes: stop speech now. */
@@ -1012,19 +1022,21 @@ function Screen() {
       >
         <h1 className="sr-only">{view === "conversation" ? "Conversation" : "OnBeat"}</h1>
         {askLoaded && memory && activeProfileId && (
-          <AgentHost
-            key={activeProfileId}
-            profileId={activeProfileId}
-            memory={agentMemory}
-            offTheRecord={settings.offTheRecord}
-            autoOpen={view === "ask"}
-            announce={announce}
-            onChanged={onAgentChanged}
-            pack={packId}
-            // An Ask conversation ended: suggest one note of what was typed in it, if Suggest notes is on.
-            onEnd={(lines) => void learning.session?.askEnded(lines).catch(() => {})}
-            onState={setAgent}
-          />
+          <ErrorBoundary>
+            <AgentHost
+              key={activeProfileId}
+              profileId={activeProfileId}
+              memory={agentMemory}
+              offTheRecord={settings.offTheRecord}
+              autoOpen={view === "ask"}
+              announce={announce}
+              onChanged={onAgentChanged}
+              pack={packId}
+              // An Ask conversation ended: suggest one note of what was typed in it, if Suggest notes is on.
+              onEnd={(lines) => void learning.session?.askEnded(lines).catch(() => {})}
+              onState={setAgent}
+            />
+          </ErrorBoundary>
         )}
         <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "px-4 pt-3" : "pb-4"}`}>
           {/* The daily question waits while a script is being said: one thing to press at a time. */}
@@ -1056,18 +1068,24 @@ function Screen() {
         {view === "demo-picker" && (
           <ProfilePicker personas={personas} onChoose={(p) => void startDemo(p)} onBack={back ?? (() => setView("setup"))} />
         )}
-        {view === "ask" && memory && activeProfileId && !agent && <OpeningAsk />}
+        {view === "ask" && memory && activeProfileId && !agent && (
+          <ErrorBoundary leave={backToConversation}>
+            <OpeningAsk />
+          </ErrorBoundary>
+        )}
         {view === "ask" && memory && activeProfileId && agent && (
-          <AskScreen
-            key={activeProfileId}
-            session={agent.session}
-            announce={announce}
-            conversation={state.turns}
-            onClose={() => {
-              setView("conversation");
-              resetFocusToTop();
-            }}
-          />
+          <ErrorBoundary leave={backToConversation}>
+            <AskScreen
+              key={activeProfileId}
+              session={agent.session}
+              announce={announce}
+              conversation={state.turns}
+              onClose={() => {
+                setView("conversation");
+                resetFocusToTop();
+              }}
+            />
+          </ErrorBoundary>
         )}
         {view === "scripts" && memory && activeProfileId && (
           <ScriptEditor
@@ -1087,35 +1105,39 @@ function Screen() {
           />
         )}
         {view === "read-fill" && memory && (
-          <ReadFillScreen
-            key={activeProfileId ?? "demo"}
-            profileId={activeProfileId ?? "demo"}
-            memory={memory}
-            // A sample, not a reply: a letter read aloud must not appear as a line the person said.
-            readAloud={(text) => {
-              if (!voice) return false;
-              // A rejected sample means nothing was said; the summary is on the screen either way.
-              voice.sample(text, { voice: voiceId(currentChoice), speed: speedValue(currentChoice) }).catch(() => {});
-              return true;
-            }}
-            stopReading={stop}
-            announce={announce}
-            onClose={() => {
-              setView("conversation");
-              resetFocusToTop();
-            }}
-          />
+          <ErrorBoundary leave={backToConversation}>
+            <ReadFillScreen
+              key={activeProfileId ?? "demo"}
+              profileId={activeProfileId ?? "demo"}
+              memory={memory}
+              // A sample, not a reply: a letter read aloud must not appear as a line the person said.
+              readAloud={(text) => {
+                if (!voice) return false;
+                // A rejected sample means nothing was said; the summary is on the screen either way.
+                voice.sample(text, { voice: voiceId(currentChoice), speed: speedValue(currentChoice) }).catch(() => {});
+                return true;
+              }}
+              stopReading={stop}
+              announce={announce}
+              onClose={() => {
+                setView("conversation");
+                resetFocusToTop();
+              }}
+            />
+          </ErrorBoundary>
         )}
         {view === "record" && activeProfileId && (
-          <LedgerView
-            key={activeProfileId}
-            profileId={activeProfileId}
-            announce={announce}
-            onDone={() => {
-              setView("conversation");
-              resetFocusToTop();
-            }}
-          />
+          <ErrorBoundary leave={backToConversation}>
+            <LedgerView
+              key={activeProfileId}
+              profileId={activeProfileId}
+              announce={announce}
+              onDone={() => {
+                setView("conversation");
+                resetFocusToTop();
+              }}
+            />
+          </ErrorBoundary>
         )}
         {view === "notes" && memory && (
           <NotesEditor

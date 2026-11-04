@@ -118,14 +118,31 @@ export interface ProviderCooldown {
   block(id: string, ms: number): void;
 }
 
-export function createCooldown(now: () => number = Date.now): ProviderCooldown {
+/** Every cooldown made with the real clock, so the health page can ask whether a provider is cooling in any route. Held on globalThis so bundles of one server share it. */
+const TRACKED = Symbol.for("onbeat.cooldowns");
+function tracked(): Set<ProviderCooldown> {
+  const g = globalThis as unknown as Record<symbol, Set<ProviderCooldown> | undefined>;
+  return (g[TRACKED] ??= new Set());
+}
+
+export function createCooldown(now?: () => number): ProviderCooldown {
+  const clock = now ?? Date.now;
   const until = new Map<string, number>();
-  return {
-    isCooling: (id) => (until.get(id) ?? 0) > now(),
+  const cooldown: ProviderCooldown = {
+    isCooling: (id) => (until.get(id) ?? 0) > clock(),
     block: (id, ms) => {
-      until.set(id, Math.max(until.get(id) ?? 0, now() + ms));
+      until.set(id, Math.max(until.get(id) ?? 0, clock() + ms));
     },
   };
+  // A cooldown with its own clock belongs to a test; only the server's are tracked.
+  if (!now) tracked().add(cooldown);
+  return cooldown;
+}
+
+/** True while any route's cooldown says provider `id` should be skipped. It reads state and calls nothing. */
+export function providerIsCooling(id: string): boolean {
+  for (const cooldown of tracked()) if (cooldown.isCooling(id)) return true;
+  return false;
 }
 
 /** How long to leave a provider alone after it says its model doesn't exist or was decommissioned (C9). */

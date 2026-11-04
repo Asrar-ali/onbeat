@@ -192,6 +192,13 @@ describe("proxy: the partner view", () => {
     expect(foreign.status).toBe(403);
   });
 
+  it("passes the public health page with no cookie and no Origin, and asks /api/report for a cookie", async () => {
+    const health = await proxy(new NextRequest("https://onbeat.test/api/health", { headers: { host: "onbeat.test", "x-forwarded-for": "198.51.100.77" } }));
+    expect(passed(health)).toBe(true);
+    const report = await proxy(new NextRequest("https://onbeat.test/api/report", { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test" } }));
+    expect(report.status).toBe(401);
+  });
+
   it("still asks the person's own endpoint for a cookie", async () => {
     const res = await proxy(new NextRequest("https://onbeat.test/api/partner", { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test" } }));
     expect(res.status).toBe(401);

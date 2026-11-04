@@ -210,6 +210,29 @@ describe("guard: the partner view", () => {
     expect((await denied(guard(req({ path: "/api/partner/abc" })))).status).toBe(404);
   });
 
+  describe("/api/health and /api/report", () => {
+    const monitor = (ip: string) => new Request("https://onbeat.test/api/health", { headers: { host: "onbeat.test", "x-forwarded-for": ip } });
+
+    it("lets an uptime monitor read the health page with no cookie and no Origin, at 60 a minute per address", async () => {
+      for (let i = 0; i < 60; i++) expect((await guard(monitor("203.0.113.40"))).ok).toBe(true);
+      expect(await denied(guard(monitor("203.0.113.40")))).toEqual({ status: 429, body: { error: "rate_limited" }, cache: "no-store" });
+      expect((await guard(monitor("203.0.113.41"))).ok).toBe(true);
+    });
+
+    it("keeps error reports behind the session cookie and the same site, at 20 a minute per session", async () => {
+      expect((await denied(guard(req({ path: "/api/report", cookie: null })))).status).toBe(401);
+      expect((await denied(guard(req({ path: "/api/report", origin: "https://evil.example" })))).status).toBe(403);
+      const cookie = `${SESSION_COOKIE}=${createSession().token}`;
+      for (let i = 0; i < 20; i++) expect((await guard(req({ path: "/api/report", cookie }))).ok).toBe(true);
+      expect(await denied(guard(req({ path: "/api/report", cookie })))).toEqual({ status: 429, body: { error: "rate_limited" }, cache: "no-store" });
+    });
+
+    it("does not open any other route to a cookieless caller", async () => {
+      expect((await denied(guard(req({ path: "/api/health/x", cookie: null })))).status).toBe(401);
+      expect((await denied(guard(req({ path: "/api/healthz", cookie: null })))).status).toBe(401);
+    });
+  });
+
   it("503 for both when PARTNER_DISABLED is set, and only for them", async () => {
     vi.stubEnv("PARTNER_DISABLED", "1");
     expect((await denied(guard(req({ path: `/api/partner/${room()}`, cookie: null })))).body).toEqual({ error: "paused" });
