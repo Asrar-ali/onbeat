@@ -84,7 +84,7 @@ import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
 import { MoreMenu, type MenuAction } from "./more-menu";
-import { PartnerShareSheet } from "./partner-share";
+import { PartnerShareSheet, SHARE_LABEL, SHARING_LABEL } from "./partner-share";
 import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
 import { ProfilePicker } from "./profile-picker";
@@ -157,6 +157,8 @@ function Screen() {
   const wide = useMedia(WIDE);
   /** Room at each side of the conversation column: the emergency button and the situation sit there. */
   const gutter = useMedia(GUTTER);
+  /** The top bar has room for the chips, Listen, Ask and More in its one row; narrower, Listen goes under it beside Where and who. */
+  const roomy = gutter;
   const [theySaidOpen, setTheySaidOpen] = useState(false);
   /** The "Share on their phone" sheet, opened from More (or the phone menu). */
   const [shareOpen, setShareOpen] = useState(false);
@@ -928,7 +930,7 @@ function Screen() {
     showMenu && !demo && memory && view !== "ask" ? { id: "ask", label: "Ask OnBeat", icon: <Sparkle size={22} />, onSelect: openAsk } : null;
   const moreActions = ([
     showMenu && memory && view !== "read-fill" ? { id: "read", label: "Read a letter or form", icon: <FileText size={22} />, onSelect: openReadFill } : null,
-    inConversation ? { id: "share", label: sharing ? "Sharing on their phone" : "Share on their phone", icon: <QrCode size={22} weight={sharing ? "fill" : "regular"} />, onSelect: () => setShareOpen(true) } : null,
+    inConversation ? { id: "share", label: sharing ? SHARING_LABEL : SHARE_LABEL, icon: <QrCode size={22} weight={sharing ? "fill" : "regular"} />, onSelect: () => setShareOpen(true) } : null,
   ] as (MenuAction | null)[]).filter((a): a is MenuAction => a !== null);
   const listen = (
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
@@ -942,29 +944,27 @@ function Screen() {
       <TopBar
         stop={<StopButton active={somethingToStop} onStop={stopEverything} />}
         start={
-          inConversation && wide ? (
+          inConversation && roomy ? (
             // One box that takes what is left of the row, so the bar wraps only when it truly has no room: its chips shrink first.
             <div className="flex min-w-0 flex-1 basis-80 items-center gap-2 sm:gap-3">
-              <ContextChips {...contextProps} onPack={gutter ? undefined : contextProps.onPack} />
+              <ContextChips {...contextProps} onPack={undefined} />
               {listen}
             </div>
           ) : (
-            // Next to the mark, in the bar's first row: on a phone the rest of the bar wraps below it, and a button added there would add a row.
+            // Next to the mark, in the bar's first row, which holds only the mark, Stop, this and the menu, so it is one row with or without Stop.
             emergencyButton
           )
         }
         end={
           <>
-            {inConversation && wide && !gutter && emergencyButton}
-            {inConversation && !wide && listen}
-            {wide && askAction && (
+            {roomy && askAction && (
               <button type="button" onClick={openAsk} title="Ask OnBeat" className={askButton}>
                 <Sparkle aria-hidden="true" size={22} className="shrink-0" />
                 <span className="sr-only min-[90rem]:not-sr-only">Ask OnBeat</span>
               </button>
             )}
-            {wide && <MoreMenu actions={moreActions} note={sharing ? "sharing on their phone" : undefined} />}
-            {demo && inConversation && wide && <DemoChip onSetup={() => leaveConversation("setup")} />}
+            {roomy && <MoreMenu actions={moreActions} note={sharing ? "sharing on their phone" : undefined} />}
+            {demo && inConversation && roomy && <DemoChip onSetup={() => leaveConversation("setup")} />}
             {showMenu && (
               <ProfileMenu
                 profiles={profiles}
@@ -984,20 +984,23 @@ function Screen() {
                 onSuggestions={() => goTo("suggestions")}
                 onScripts={demo ? undefined : () => goTo("scripts")}
                 onRecord={demo ? undefined : () => goTo("record")}
-                compact={!wide}
-                onSettings={wide ? undefined : () => setSettingsOpen(true)}
-                onNewConversation={!wide && inConversation && conversationStarted ? newConversation : undefined}
-                extras={wide ? undefined : [...(askAction ? [askAction] : []), ...moreActions]}
-                note={!wide && sharing ? "sharing on their phone" : undefined}
+                compact={!roomy}
+                onSettings={roomy ? undefined : () => setSettingsOpen(true)}
+                onNewConversation={!roomy && inConversation && conversationStarted ? newConversation : undefined}
+                extras={roomy ? undefined : [...(askAction ? [askAction] : []), ...moreActions]}
+                note={!roomy && sharing ? "sharing on their phone" : undefined}
               />
             )}
-            {(wide || !showMenu) && <SettingsButton onOpen={() => setSettingsOpen(true)} />}
+            {(roomy || !showMenu) && <SettingsButton onOpen={() => setSettingsOpen(true)} />}
           </>
         }
         below={
-          inConversation && !wide ? (
-            <div className="typing-hide px-4 pb-3">
-              <ContextButton {...contextProps} />
+          inConversation && !roomy ? (
+            <div className="typing-hide flex items-start gap-2 px-4 pb-3">
+              <div className="min-w-0 flex-1">
+                <ContextButton {...contextProps} />
+              </div>
+              {listen}
             </div>
           ) : inConversation && settings.offTheRecord ? (
             <OffTheRecordStrip />
@@ -1315,6 +1318,8 @@ function Screen() {
         // Not until the stored card has been read: an editor that opened on the default could save it over what the person wrote.
         emergency={activeProfileId && emergency.loaded ? emergency.card : undefined}
         emergencyFor={activeProfileId ?? undefined}
+        emergencyUnreadable={emergency.failed}
+        onEmergencyRetry={emergency.retry}
         onEmergency={(card) => void emergency.save?.(card).catch(() => dispatch({ type: "notice", text: SAVE_FAILED }))}
         onAbility={(next) => void capacity.changeProfile(next)}
         research={{ profileId: activeProfileId, kv: registry?.keyValue }}

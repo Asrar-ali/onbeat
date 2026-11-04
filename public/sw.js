@@ -4,8 +4,8 @@
  *  - Pages: the network first, but not for more than 3 seconds; then the page stored last time.
  *  - /_next/static files (named by content): from the cache, the network only for a file not seen yet.
  *  - Other files of this site (worklet, icons, manifest): from the cache and refreshed behind it.
- *  - The pages about OnBeat (/about, /privacy, /terms, /safety): stored when the worker installs, with
- *    the files they load, so they open offline after the first visit to anything.
+ *  - The pages about OnBeat (/about, /privacy, /terms, /safety): stored when the page asks, a few seconds after
+ *    it is up, with the files they load, so they open offline after the first visit to anything.
  *  - /api, other sites (the model downloads, which transformers.js caches itself), and anything
  *    that isn't a plain GET: never touched, never stored.
  *
@@ -30,10 +30,9 @@ const STATIC_FILE = /\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|jpe?g|gif|webp|avif|
 /** Vary headers on a stored response must not stop it matching. */
 const MATCH = { ignoreVary: true };
 
-self.addEventListener("install", (event) => {
+self.addEventListener("install", () => {
   // The new worker serves from its first moment; stored files are named by content, so old pages still work.
   self.skipWaiting();
-  event.waitUntil(precachePages());
 });
 
 self.addEventListener("activate", (event) => {
@@ -62,6 +61,8 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("message", (event) => {
   const data = event.data;
   if (data && data.type === "warm") event.waitUntil(warm(data.page, data.assets));
+  // Asked for by the page a few seconds after it is up, so the first visit’s own downloads are not slowed or counted against.
+  if (data && data.type === "precache") event.waitUntil(precachePages());
 });
 
 /** Only whole, plain answers are worth keeping: not errors, partial content, redirects or other sites' files. */

@@ -62,6 +62,9 @@ interface Props {
   onEmergency?: (card: EmergencyCard) => void;
   /** Whose card it is (the profile id): the editor starts afresh when it changes, so one profile's draft never carries to another. */
   emergencyFor?: string;
+  /** The stored card could not be read: the editor stays away (saving would replace it) and this offers another try. */
+  emergencyUnreadable?: boolean;
+  onEmergencyRetry?: () => void;
   metricsLog: boolean;
   /** The last 7 days of the timing log; null until it has been read. */
   stats: MetricsSummary | null;
@@ -99,6 +102,8 @@ export function SettingsPanel({
   emergency,
   onEmergency,
   emergencyFor,
+  emergencyUnreadable,
+  onEmergencyRetry,
   metricsLog,
   stats,
   gaps,
@@ -249,6 +254,19 @@ export function SettingsPanel({
         </section>
       )}
       {emergency && onEmergency && <EmergencyEditor key={emergencyFor} card={emergency} onSave={onEmergency} />}
+      {!emergency && emergencyUnreadable && onEmergencyRetry && (
+        <section aria-labelledby="emergency-unreadable" className="flex flex-col gap-3">
+          <h2 id="emergency-unreadable" className="text-label font-bold">
+            Emergency card
+          </h2>
+          <p role="alert" className="text-body font-bold">
+            Couldn&apos;t open your emergency card. Try again.
+          </p>
+          <button type="button" onClick={onEmergencyRetry} className={`${secondaryButton} self-start`}>
+            Try again
+          </button>
+        </section>
+      )}
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input

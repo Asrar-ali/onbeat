@@ -317,7 +317,7 @@ describe("service worker: the pages about OnBeat", () => {
   const page = (name: string) =>
     html(`<html><head><link rel="stylesheet" href="/_next/static/css/site.css"><script src="/_next/static/chunks/${name}.js"></script></head><body>${name}</body></html>`);
 
-  it("stores them when it installs, with the files they need, so they open offline after the first visit", async () => {
+  it("stores them when the page asks, not when it installs, with the files they need, so they open offline after the first visit", async () => {
     let up = true;
     const sw = startWorker((req) => {
       if (!up) return offline();
@@ -325,6 +325,8 @@ describe("service worker: the pages about OnBeat", () => {
       return LEGAL.includes(path) ? page(path.slice(1)) : reply(`file ${path}`);
     });
     await sw.lifecycle("install");
+    expect(sw.calls).toEqual([]);
+    await sw.message({ type: "precache" });
     for (const path of LEGAL) expect(await (await sw.cached("onbeat-shell-v1", path))!.text()).toContain(path.slice(1));
     expect(await sw.cached("onbeat-static-v1", "/_next/static/css/site.css")).toBeDefined();
     expect(await sw.cached("onbeat-static-v1", "/_next/static/chunks/privacy.js")).toBeDefined();
@@ -339,7 +341,7 @@ describe("service worker: the pages about OnBeat", () => {
 
   it("fetches only the pages about OnBeat, none from /api, and is not stopped by one that fails", async () => {
     const sw = startWorker((req) => (req.url.endsWith("/terms") ? reply("gone", { status: 404 }) : req.url.endsWith("/safety") ? offline() : page("x")));
-    await sw.lifecycle("install");
+    await sw.message({ type: "precache" });
     expect(sw.calls.filter((c) => !c.includes("/_next/static/")).sort()).toEqual(LEGAL.map((p) => ORIGIN + p).sort());
     expect(await sw.cached("onbeat-shell-v1", "/about")).toBeDefined();
     expect(await sw.cached("onbeat-shell-v1", "/privacy")).toBeDefined();

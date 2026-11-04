@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { expectTappable, expectThreadAboveTray, prepare, startWithMaya, theySaid, settle } from "./helpers";
+import { expectBarSteadyWhenStopAppears, expectTappable, expectThreadAboveTray, neverEndingVoice, prepare, startWithMaya, theySaid, settle } from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -190,5 +190,15 @@ for (const theme of [undefined, "dark", "contrast"]) {
     await expect(page.getByRole("dialog", { name: "Demo: Maya" })).toBeVisible();
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  });
+}
+
+for (const width of [390, 320]) {
+  test(`on a ${width} px phone the bar keeps its height when Stop appears, and Stop and Emergency can be tapped`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await prepare(page);
+    await neverEndingVoice(page);
+    await startWithMaya(page);
+    await expectBarSteadyWhenStopAppears(page);
   });
 }

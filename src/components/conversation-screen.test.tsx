@@ -2081,6 +2081,22 @@ describe("the emergency button", () => {
     expect(await screen.findByRole("textbox", { name: "Emergency message" })).toBeVisible();
   });
 
+  it("tells you in Settings when the stored card cannot be read, and offers another try instead of an editor", async () => {
+    const { ProfileRegistry } = await import("@/lib/profiles/registry");
+    const { memoryKeyValue } = await import("@/lib/profiles/kv");
+    let broken = true;
+    const base = memoryKeyValue();
+    const flaky = { ...base, get: async <T,>(key: string) => (key.includes("emergency") && broken ? Promise.reject(new Error("locked")) : base.get<T>(key)) };
+    vi.spyOn(browserMemory, "getBrowserRegistry").mockImplementationOnce(async () => ProfileRegistry.open(flaky));
+    await setUpPriya();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText("Couldn’t open your emergency card. Try again.".replace("’", "'"))).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Emergency message" })).toBeNull();
+    broken = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("textbox", { name: "Emergency message" })).toBeVisible();
+  });
+
   it("is not on setup or the demo picker, and is on the other main screens once a profile exists", async () => {
     render(<ConversationScreen />);
     // Setup: no profile yet.

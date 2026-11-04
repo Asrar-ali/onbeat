@@ -1,6 +1,5 @@
 "use client";
 
-import { QrCode as QrIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { PartnerRoomStatus } from "@/harness/partner/use-partner-room";
 import { Sheet } from "./sheet";
@@ -129,33 +128,14 @@ function Contents({ room, offTheRecord }: { room: PartnerShareRoom; offTheRecord
   );
 }
 
-/** The Share button for the top bar (a round icon button like Settings; dark while sharing) and the sheet it opens. */
-export function PartnerShare({ room, offTheRecord }: { room: PartnerShareRoom; offTheRecord: boolean }) {
-  const [open, setOpen] = useState(false);
-  const live = room.status === "live";
-  return (
-    <>
-      <button
-        type="button"
-        aria-label={live ? "Sharing on their phone" : "Share on their phone"}
-        title={live ? "Sharing on their phone" : "Share on their phone"}
-        onClick={() => setOpen(true)}
-        // Round like the Settings button beside it, so the top bar keeps to one row.
-        className={`grid size-12 shrink-0 place-items-center rounded-full border-2 shadow-lift transition-[border-color] duration-150 hover:border-ink ${
-          live ? "border-ink bg-ink text-ground" : "border-edge bg-raised"
-        }`}
-      >
-        <QrIcon aria-hidden="true" size={22} weight={live ? "fill" : "regular"} />
-      </button>
-      <PartnerShareSheet open={open} onClose={() => setOpen(false)} room={room} offTheRecord={offTheRecord} />
-    </>
-  );
-}
+/** What the Share entry in the top bar is called, and what it is called while a room is live. */
+export const SHARE_LABEL = "Share on their phone";
+export const SHARING_LABEL = "Sharing on their phone";
 
-/** The sheet itself, for a screen that opens it from a menu instead of from the Share button. */
+/** The sheet the Share entry (in More, or a phone’s menu) opens. */
 export function PartnerShareSheet({ open, onClose, room, offTheRecord }: { open: boolean; onClose: () => void; room: PartnerShareRoom; offTheRecord: boolean }) {
   return (
-    <Sheet open={open} onClose={onClose} title="Share on their phone" closeLabel="Close sharing">
+    <Sheet open={open} onClose={onClose} title={SHARE_LABEL} closeLabel="Close sharing">
       <Contents room={room} offTheRecord={offTheRecord} />
     </Sheet>
   );

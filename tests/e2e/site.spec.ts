@@ -108,7 +108,7 @@ test.describe("offline", () => {
       .poll(async () => {
         const urls = await stored();
         return ["/about", "/privacy", "/terms", "/safety"].every((p) => urls.includes(p));
-      }, { message: "the four pages are stored" })
+      }, { message: "the four pages are stored", timeout: 20_000 })
       .toBe(true);
 
     await context.setOffline(true);

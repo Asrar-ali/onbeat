@@ -114,6 +114,21 @@ describe("useEmergencyCard loaded", () => {
     expect(result.current.card.message).toBe(DEFAULT_EMERGENCY_MESSAGE);
   });
 
+  it("says it failed when the stored card could not be read, and reads again on retry", async () => {
+    const base = memoryKeyValue();
+    await saveEmergency("p1", { message: "Please call Sam.", contacts: [] }, base);
+    let broken = true;
+    const flaky = { ...base, get: async <T,>(key: string) => (broken ? Promise.reject(new Error("locked")) : base.get<T>(key)) };
+    const { result } = renderHook(() => useEmergencyCard("p1", flaky));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.loaded).toBe(false);
+    broken = false;
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.card.message).toBe("Please call Sam.");
+  });
+
   it("is false for another profile until that profile's card has been read", async () => {
     const kv = memoryKeyValue();
     const { result, rerender } = renderHook(({ id }: { id: string | null }) => useEmergencyCard(id, kv), { initialProps: { id: "p1" as string | null } });

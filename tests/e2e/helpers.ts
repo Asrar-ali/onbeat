@@ -152,3 +152,34 @@ export async function listen(page: Page, choices: { cloudCaptions?: boolean; not
   await sheet.getByRole("button", { name: "Save and listen" }).click();
   await expect(sheet).toBeHidden();
 }
+
+/** A voice that never finishes, so Stop stays on the screen once something is spoken. Call after prepare(). */
+export async function neverEndingVoice(page: Page) {
+  await page.addInitScript(() => {
+    const synth = window.speechSynthesis as unknown as { speak: (u: SpeechSynthesisUtterance) => void };
+    synth.speak = (u) => void (window as unknown as { __spoken: string[] }).__spoken.push(u.text);
+  });
+}
+
+/**
+ * The demo bar keeps its height when Stop appears (a person aiming at a reply must not see it move),
+ * its row of controls is one row, and Stop and Emergency can be tapped. Start with Maya open and a never-ending voice.
+ */
+export async function expectBarSteadyWhenStopAppears(page: Page) {
+  await theySaid(page, "What size would you like?");
+  await page.getByLabel("Type a reply").blur();
+  await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
+  const header = page.locator("header").first();
+  const rowOf = async () => (await header.locator("> div").first().boundingBox())!.height;
+  const before = { bar: (await header.boundingBox())!.height, row: await rowOf() };
+  expect(before.row, "the controls are more than one row").toBeLessThan(90);
+  const reply = page.getByRole("button", { name: "Large, please." });
+  await reply.click();
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await expect(stop).toBeVisible();
+  const after = { bar: (await header.boundingBox())!.height, row: await rowOf() };
+  expect(after, "Stop changed the height of the bar").toEqual(before);
+  await expectTappable(stop);
+  await expectTappable(page.getByRole("button", { name: "Emergency" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+}

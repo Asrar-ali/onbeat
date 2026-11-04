@@ -59,7 +59,7 @@ export function ListenControl({ hearing, status, progress, cloudCaptions = false
       <p
         className={
           PROBLEMS.has(status)
-            ? "absolute top-full left-0 z-10 mt-2 w-max max-w-[min(22rem,calc(100vw-2rem))] rounded-control border-2 border-edge bg-surface p-3 text-label shadow-tray"
+            ? "absolute top-full right-0 z-10 lg:right-auto lg:left-0 mt-2 w-max max-w-[min(22rem,calc(100vw-2rem))] rounded-control border-2 border-edge bg-surface p-3 text-label shadow-tray"
             : "sr-only"
         }
       >

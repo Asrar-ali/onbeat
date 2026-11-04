@@ -5,6 +5,7 @@ import { Composer } from "@/components/composer";
 import { FloorBar } from "@/components/floor-bar";
 import { ReplyList } from "@/components/reply-list";
 import { Sheet } from "@/components/sheet";
+import { MoreMenu } from "@/components/more-menu";
 import { TopBar } from "@/components/top-bar";
 import { adaptation } from "@/harness/ability/capacity";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
@@ -226,6 +227,39 @@ describe("scanning the rest of the screen", () => {
     expect(where()).toBe("Type a reply");
     key(" ");
     expect(where()).toBe("Menu");
+  });
+
+  it("scans the entries of the open More menu, and Select presses one", async () => {
+    const onRead = vi.fn();
+    switchUser(
+      <>
+        <TopBar
+          end={
+            <MoreMenu
+              actions={[
+                { id: "read", label: "Read a letter or form", icon: <span />, onSelect: onRead },
+                { id: "share", label: "Share on their phone", icon: <span />, onSelect: vi.fn() },
+              ]}
+            />
+          }
+        />
+        {list()}
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    // The bar watches for the entries that appear.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const lit = () => screen.getByRole("status").textContent ?? "";
+    // Walk to the first entry and press it.
+    for (let i = 0; i < 6 && !lit().includes("Menu"); i++) key(" ");
+    expect(lit()).toContain("Menu");
+    key("Enter");
+    for (let i = 0; i < 4 && !lit().includes("Read a letter"); i++) key(" ");
+    expect(lit()).toContain("Read a letter");
+    key("Enter");
+    expect(onRead).toHaveBeenCalledOnce();
   });
 
   it("scanning reaches approval card and stop", () => {
@@ -596,6 +630,33 @@ describe("Did you mean", () => {
     fireEvent.click(other, { clientX: 50, clientY: 56, detail: 1 });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onOther).toHaveBeenCalledOnce();
+  });
+
+  it("with a sheet open over a panel, only the topmost one’s controls are candidates", async () => {
+    const onTop = vi.fn();
+    withAbility(
+      "minimal",
+      { confirmAmbiguous: true },
+      <>
+        <dialog open>
+          <button type="button">Under</button>
+        </dialog>
+        <dialog open>
+          <button type="button" onClick={onTop}>
+            Top
+          </button>
+        </dialog>
+      </>,
+    );
+    screen.getByRole("button", { name: "Under", hidden: true }).getBoundingClientRect = () => box(0, 50);
+    const top = screen.getByRole("button", { name: "Top", hidden: true });
+    top.getBoundingClientRect = () => box(54, 100);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    fireEvent.click(top, { clientX: 50, clientY: 56, detail: 1 });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onTop).toHaveBeenCalledOnce();
   });
 
   it("does not ask about a key press on a focused button", () => {

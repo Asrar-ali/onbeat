@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { expectTappable, expectThreadAboveTray, prepare, startWithMaya, theySaid, settle } from "./helpers";
+import { expectBarSteadyWhenStopAppears, expectTappable, expectThreadAboveTray, neverEndingVoice, prepare, startWithMaya, theySaid, settle } from "./helpers";
 
 test("a partner line produces checked replies that can be spoken", async ({ page }) => {
   await prepare(page);
@@ -77,6 +77,12 @@ for (const theme of [undefined, "dark", "contrast"]) {
     await settle(page);
     const conversation = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     expect(conversation.violations).toEqual([]);
+    // The More menu, open.
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Read a letter or form" })).toBeVisible();
+    await settle(page);
+    const more = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(more.violations).toEqual([]);
   });
 }
 
@@ -251,29 +257,20 @@ for (const size of [
   });
 }
 
+// From a tablet to a wide desktop: one row of controls, and the same height with or without Stop.
 for (const size of [
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1152, height: 800 },
   { width: 1280, height: 720 },
   { width: 1440, height: 800 },
 ]) {
   test(`at ${size.width}×${size.height} the bar stays one row when Stop appears, and Emergency stays on the screen`, async ({ page }) => {
     await page.setViewportSize(size);
     await prepare(page);
-    // A voice that never finishes, so Stop stays on the screen.
-    await page.addInitScript(() => {
-      const synth = window.speechSynthesis as unknown as { speak: (u: SpeechSynthesisUtterance) => void };
-      synth.speak = (u) => void (window as unknown as { __spoken: string[] }).__spoken.push(u.text);
-    });
+    await neverEndingVoice(page);
     await startWithMaya(page);
-    const before = (await page.locator("header").first().boundingBox())!.height;
-    await theySaid(page, "What size would you like?");
-    await page.getByRole("button", { name: "Large, please." }).click();
-    const stop = page.getByRole("button", { name: "Stop", exact: true });
-    await expect(stop).toBeVisible();
-    const after = await page.locator("header").first().boundingBox();
-    expect(after?.height, "Stop made the bar wrap").toBe(before);
-    expect(after?.height).toBeLessThan(90);
-    await expectTappable(stop);
-    await expectTappable(page.getByRole("button", { name: "Emergency" }));
+    await expectBarSteadyWhenStopAppears(page);
   });
 }
 

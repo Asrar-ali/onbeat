@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SwRegister, setUpOfflineShell } from "./sw-register";
+import { PRECACHE_DELAY_MS, SwRegister, setUpOfflineShell } from "./sw-register";
 
 function fakeWorkers(over: Record<string, unknown> = {}) {
   const active = { postMessage: vi.fn() };
@@ -56,6 +56,19 @@ describe("setUpOfflineShell", () => {
       page: "/",
       assets: [`${location.origin}/_next/static/chunks/main.js`],
     });
+  });
+
+  it("asks the worker to keep the pages about OnBeat a few seconds later, not at once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { active } = fakeWorkers();
+      await setUpOfflineShell();
+      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "precache" });
+      vi.advanceTimersByTime(PRECACHE_DELAY_MS + 10);
+      expect(active.postMessage).toHaveBeenCalledWith({ type: "precache" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is started by the component, once, and renders nothing", async () => {

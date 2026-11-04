@@ -25,10 +25,12 @@ export const READ_WAIT_MS = 1500;
 export function useEmergencyCard(
   profileId: string | null,
   kv?: KeyValue,
-): { card: EmergencyCard; ready: boolean; loaded: boolean; save: ((card: EmergencyCard) => Promise<void>) | undefined } {
+): { card: EmergencyCard; ready: boolean; loaded: boolean; failed: boolean; retry: () => void; save: ((card: EmergencyCard) => Promise<void>) | undefined } {
   // Which profile the card in state belongs to, so a stale one is never shown for another profile. `read` is false when it could not be read.
-  const [loaded, setLoaded] = useState<{ id: string | null; card: EmergencyCard; read: boolean }>({ id: null, card: DEFAULT_CARD, read: false });
+  const [loaded, setLoaded] = useState<{ id: string | null; card: EmergencyCard; read: boolean; failed?: boolean }>({ id: null, card: DEFAULT_CARD, read: false });
   /** The profile whose wait ran out. */
+  /** Bumped to read again after a failed read. */
+  const [attempt, setAttempt] = useState(0);
   const [gaveUp, setGaveUp] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,7 +42,7 @@ export function useEmergencyCard(
       },
       () => {
         // The button still gets the default; the editor does not open on it.
-        if (current) setLoaded({ id: profileId, card: DEFAULT_CARD, read: false });
+        if (current) setLoaded({ id: profileId, card: DEFAULT_CARD, read: false, failed: true });
       },
     );
     const timer = setTimeout(() => current && setGaveUp(profileId), READ_WAIT_MS);
@@ -49,7 +51,11 @@ export function useEmergencyCard(
       clearTimeout(timer);
       setGaveUp(null);
     };
-  }, [profileId, kv]);
+  }, [profileId, kv, attempt]);
+
+  const retry = useCallback(() => {
+    setAttempt((n) => n + 1);
+  }, []);
 
   const save = useCallback(
     async (card: EmergencyCard) => {
@@ -63,5 +69,5 @@ export function useEmergencyCard(
   );
 
   const mine = profileId !== null && loaded.id === profileId;
-  return { card: mine ? loaded.card : DEFAULT_CARD, ready: profileId === null || mine || gaveUp === profileId, loaded: mine && loaded.read, save: profileId ? save : undefined };
+  return { card: mine ? loaded.card : DEFAULT_CARD, ready: profileId === null || mine || gaveUp === profileId, loaded: mine && loaded.read, failed: mine && !!loaded.failed, retry, save: profileId ? save : undefined };
 }

@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 
 const WORKER = "/sw.js";
+/** How long after the page is up the worker is asked to keep the pages about OnBeat. */
+export const PRECACHE_DELAY_MS = 4000;
 
 /**
  * Registers the offline worker (public/sw.js) in a production build, where the browser has
@@ -32,6 +34,8 @@ export async function setUpOfflineShell(): Promise<void> {
       .map((entry) => entry.name)
       .filter((name) => name.startsWith(location.origin + "/"));
     active?.postMessage({ type: "warm", page: location.pathname + location.search, assets });
+    // The pages about OnBeat are kept too, once the page has been quiet for a while: that is not part of getting started.
+    setTimeout(() => active?.postMessage({ type: "precache" }), PRECACHE_DELAY_MS);
   } catch {
     // Offline support is a bonus.
   }

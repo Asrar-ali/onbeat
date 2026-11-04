@@ -142,7 +142,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     let stop: (() => void) | null = null;
     let watching: Element | null = null;
     const sync = () => {
-      const dialog = document.querySelector<HTMLElement>("dialog[open]");
+      const dialog = [...document.querySelectorAll<HTMLElement>("dialog[open]")].at(-1) ?? null;
       if (dialog === watching) return;
       stop?.();
       watching = dialog;
@@ -265,7 +265,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       const entry = tapped && entries.current.get(tapped);
       if (!tapped || !entry || entry.group === "confirm" || isTextEntry(tapped) || tapped instanceof HTMLSelectElement) return;
       // Only controls that take up room on the screen, and, with a panel open, only the panel’s: the page behind it cannot be tapped.
-      const panel = document.querySelector("dialog[open]");
+      // The topmost one: a sheet opened from a panel is last.
+      const panel = [...document.querySelectorAll("dialog[open]")].at(-1);
       const boxes = live()
         .filter((o) => o.group !== "confirm" && (!panel || panel.contains(o.el)))
         .map((o) => ({ o, r: o.el.getBoundingClientRect() }))

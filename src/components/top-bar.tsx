@@ -12,10 +12,11 @@ export function TopBar({ start, end, below, stop }: { start?: ReactNode; end?: R
   const region = useScanRegion<HTMLElement>("top");
   return (
     <header ref={region} className="border-b border-edge bg-surface">
-      <div className="mx-auto flex w-full max-w-[90rem] flex-wrap items-center gap-2 px-4 py-3 sm:gap-3 lg:px-8">
+      <div className="group/row mx-auto flex w-full max-w-[90rem] flex-wrap items-center gap-2 px-4 py-3 sm:gap-3 lg:px-8">
         <p className="flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight sm:mr-2 sm:text-2xl" translate="no">
           <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)]" />
-          OnBeat
+          {/* While Stop shows on a phone only the dot is left of the mark, so the first row never wraps. */}
+          <span className="max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only">OnBeat</span>
         </p>
         {stop}
         {start}
