@@ -1,5 +1,6 @@
+import { scrubClaims, type Allowed } from "@/harness/agent/claims";
 import type { AgentEvent, Handoff, ProposedAction } from "@/harness/agent/types";
-import type { PrepSheet } from "@/harness/tools/appointments";
+import type { OfferedLine, PrepSheet } from "@/harness/tools/appointments";
 
 /** What the screen draws, in order, from the agent's events. */
 export type Item =
@@ -23,11 +24,55 @@ function asPrepSheet(result: unknown): PrepSheet | null {
   if (!result || typeof result !== "object") return null;
   const r = result as Record<string, unknown>;
   if (!isStrings(r.questions) || !isStrings(r.medications) || !isStrings(r.changes)) return null;
-  return { questions: r.questions, medications: r.medications, changes: r.changes, ...(isStrings(r.notInNotes) && r.notInNotes.length ? { notInNotes: r.notInNotes } : {}) };
+  const offered = Array.isArray(r.offered) ? r.offered.flatMap(asOffered) : [];
+  return {
+    questions: r.questions,
+    medications: r.medications,
+    changes: r.changes,
+    ...(isStrings(r.notInNotes) && r.notInNotes.length ? { notInNotes: r.notInNotes } : {}),
+    ...(offered.length ? { offered } : {}),
+  };
 }
 
-/** The events as items: text deltas joined, tool traffic left out (but a visit sheet shown), a stop that matters turned into a note. */
+/** One line the sheet offers but leaves off, if it has the right shape. */
+function asOffered(v: unknown): OfferedLine[] {
+  if (!v || typeof v !== "object") return [];
+  const o = v as Record<string, unknown>;
+  if (typeof o.text !== "string" || (o.part !== "questions" && o.part !== "changes") || (o.source !== "notes" && o.source !== "added")) return [];
+  return [{ text: o.text, part: o.part, source: o.source, ...(typeof o.detail === "string" ? { detail: o.detail } : {}) }];
+}
+
+/**
+ * What each request (the events from one of the person's messages to the next) really put to the
+ * person: a card or a receipt that shares, or one that saves. Only those back OnBeat saying so.
+ */
+function allowedByRequest(events: AgentEvent[]): Allowed[] {
+  const out: Allowed[] = [{ share: false, save: false }];
+  for (const e of events) {
+    if (e.t === "user") out.push({ share: false, save: false });
+    const now = out[out.length - 1];
+    if (e.t === "needs_approval") {
+      if (e.action.tier === "external") now.share = true;
+      if (e.action.tier === "local") now.save = true;
+    }
+    if (e.t === "receipt") {
+      if (e.handoff) now.share = true;
+      else now.save = true;
+    }
+    // The browser saving a phrase, note or script for the agent (only searching changes nothing).
+    if (e.t === "client_tool" && e.tool !== "notes.search") now.save = true;
+  }
+  return out;
+}
+
+/**
+ * The events as items: text deltas joined, tool traffic left out (but a visit sheet shown), a stop
+ * that matters turned into a note. OnBeat's text never claims a share or save that didn't happen.
+ */
 export function toItems(events: AgentEvent[]): Item[] {
+  const allowed = allowedByRequest(events);
+  let request = 0;
+  const said: { item: Extract<Item, { kind: "assistant" }>; request: number }[] = [];
   const items: Item[] = [];
   /** Which tool each call was, to know what a result belongs to. */
   const tools = new Map<string, string>();
@@ -44,12 +89,17 @@ export function toItems(events: AgentEvent[]): Item[] {
         break;
       }
       case "user":
+        request++;
         items.push({ kind: "user", key, text: e.text, untrusted: !!e.untrusted, withContext: !!e.withContext });
         break;
       case "text": {
         const last = items.at(-1);
         if (last?.kind === "assistant") last.text += e.delta;
-        else items.push({ kind: "assistant", key, text: e.delta });
+        else {
+          const item = { kind: "assistant" as const, key, text: e.delta };
+          items.push(item);
+          said.push({ item, request });
+        }
         break;
       }
       case "needs_approval":
@@ -65,6 +115,7 @@ export function toItems(events: AgentEvent[]): Item[] {
       }
     }
   });
+  for (const { item, request: r } of said) item.text = scrubClaims(item.text, allowed[r]);
   return items;
 }
 

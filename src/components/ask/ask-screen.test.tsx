@@ -53,13 +53,15 @@ interface HarnessProps {
   /** Where the conversation is kept; shared with a test that wants to look at it or seed it. */
   kv?: KeyValue;
   onChanged?: () => void;
+  /** How long a request may run before OnBeat gives up. */
+  timeoutMs?: number;
 }
 
 /** The pieces the app puts together: the host that keeps the agent, the top bar's Stop, a banner, and the Ask screen. */
-function Harness({ conversation, minimal = false, scanning = false, offTheRecord = false, kv, onChanged }: HarnessProps) {
+function Harness({ conversation, minimal = false, scanning = false, offTheRecord = false, kv, onChanged, timeoutMs }: HarnessProps) {
   const [state, setState] = useState<AgentHostState | null>(null);
   const [showAsk, setShowAsk] = useState(true);
-  const [deps] = useState(() => ({ fetchImpl: fetchImpl as unknown as typeof fetch, ability: async () => ({ summary: "Capacity: full.", mode: "full" as const, lowEnergy: false }), kv: kv ?? memoryKeyValue(), online: () => navigator.onLine !== false }));
+  const [deps] = useState(() => ({ fetchImpl: fetchImpl as unknown as typeof fetch, ability: async () => ({ summary: "Capacity: full.", mode: "full" as const, lowEnergy: false }), kv: kv ?? memoryKeyValue(), online: () => navigator.onLine !== false, ...(timeoutMs ? { timeoutMs } : {}) }));
   const base = minimal || scanning ? adaptation("minimal", DEFAULT_ABILITY) : adaptation("full", DEFAULT_ABILITY);
   const value = { profile: DEFAULT_ABILITY, mode: minimal || scanning ? ("minimal" as const) : ("full" as const), adaptation: scanning ? { ...base, scanning: true, confirmAmbiguous: false } : base };
   const running = state?.session.status === "running" || state?.session.status === "waiting_approval";
@@ -167,7 +169,10 @@ describe("AskScreen", () => {
     await ask("Who is my physio?");
     expect(await screen.findByText("Who is my physio?")).toBeVisible();
     expect(await screen.findByText(/Your physio\s*$/)).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent("OnBeat is working on it.");
+    expect(screen.getByRole("status")).toHaveTextContent("OnBeat is working on it…");
+    // From the moment of Send, the same place holds a large Cancel.
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     release();
     expect(await screen.findByText("Your physio is Priya.")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(""));
@@ -313,7 +318,10 @@ describe("AskScreen", () => {
     const { unmount } = render(<Harness />);
     const full = within(screen.getByRole("group", { name: "Ideas to start with" })).getAllByRole("button");
     expect(full).toHaveLength(3);
-    expect(full[0]).toHaveStyle({ minHeight: "44px" });
+    // 56 px tall, a 16 px inset (px-4) and a 20 px icon (UX-37).
+    expect(full[0]).toHaveStyle({ minHeight: "56px" });
+    expect(full[0].className).toContain("px-4");
+    expect(full[0].querySelector("svg")).toHaveAttribute("width", "20");
     unmount();
     render(<Harness minimal />);
     const minimal = within(screen.getByRole("group", { name: "Ideas to start with" })).getAllByRole("button");
@@ -595,3 +603,25 @@ describe("The waiting message, with a switch and off the record decided at the y
   });
 });
 
+describe("A request that takes too long, or is cancelled (UX-08)", () => {
+  const never = () => new Promise<Response>(() => {});
+
+  it("gives up after the time limit, says so plainly, and gives the typed words back", async () => {
+    replies = [never];
+    render(<Harness timeoutMs={60} />);
+    await ask("physio tomorrow arm worse night");
+    expect(await screen.findByText("This is taking too long. Try again, or type fewer words.")).toBeVisible();
+    await waitFor(() => expect(screen.getByLabelText("What do you need?")).toHaveValue("physio tomorrow arm worse night"));
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("Cancel stops the request at once and gives the typed words back", async () => {
+    replies = [never];
+    render(<Harness />);
+    await ask("physio tomorrow arm worse night");
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText("What do you need?")).toHaveValue("physio tomorrow arm worse night");
+    expect(announce).toHaveBeenCalledWith("Stopped. Nothing was sent.");
+    expect(screen.getByRole("button", { name: "Send" })).toBeVisible();
+  });
+});

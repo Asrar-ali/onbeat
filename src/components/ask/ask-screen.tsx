@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarCheck, ChatText, NotePencil } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { ScanRegion } from "@/harness/input/selectable";
@@ -8,14 +9,23 @@ import type { ProposedAction } from "@/harness/agent/types";
 import { ApprovalCard } from "./approval-card";
 import { handoffSaid, openHandoff } from "./handoff";
 import { conversationContext, pendingApprovals, toItems } from "./model";
-import { PrepSheet, prepSheetText } from "../prep-sheet";
+import { AskPrepSheet } from "./ask-prep-sheet";
 import { ReceiptCard } from "./receipt-card";
 import { fieldLabel, hint, primaryButton, quietButton, screenCard, secondaryButton, textArea } from "../ui";
 
 export const OFFLINE_TEXT = "You're offline. Talk and your phrases still work.";
 
 /** Things to start with: the jobs the old assistant did, now done by the agent's own guides. */
-const STARTERS = ["Help me prepare for an appointment.", "Help me update my notes.", "Help me write a message."] as const;
+const STARTERS = [
+  { text: "Help me prepare for an appointment.", Icon: CalendarCheck },
+  { text: "Help me update my notes.", Icon: NotePencil },
+  { text: "Help me write a message.", Icon: ChatText },
+] as const;
+
+export const WORKING_TEXT = "OnBeat is working on it…";
+
+/** A starter: full width, a 16 px inset, a 20 px icon and at least 56 px tall. */
+const starterButton = `${secondaryButton.replace("px-5", "px-4")} flex w-full items-center gap-3 text-left`;
 
 interface ConversationLine {
   speaker: "partner" | "user";
@@ -51,7 +61,7 @@ export function AskScreen(props: Props) {
 }
 
 function AskBody({ session, onClose, announce, conversation }: Props) {
-  const { events, status, send, approve, deny, clear } = session;
+  const { events, status, send, approve, deny, stop, clear } = session;
   const { adaptation } = useCapacity();
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
   const [draft, setDraft] = useState("");
@@ -62,6 +72,8 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
   const busy = status === "running" || status === "waiting_approval";
   const offline = !online || status === "offline";
   const context = conversationContext(conversation ?? []);
+  /** What the person last sent, given back to them if nothing came of it. */
+  const lastSent = useRef("");
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -84,12 +96,17 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
     else if (before === "running" && (status === "idle" || status === "error")) {
       const last = [...latest.current].reverse().find((i) => i.kind === "assistant" || i.kind === "note");
       if (last && "text" in last) announce(last.text.slice(0, 300));
+      // Failed with nothing back: the typed words come back, so nothing has to be typed again.
+      const failedAtOnce = status === "error" && latest.current.at(-1)?.kind === "note" && latest.current.at(-2)?.kind === "user";
+      const text = lastSent.current;
+      if (failedAtOnce && text) setDraft((d) => d || text);
     }
   }, [status, announce]);
 
   const submit = (text: string) => {
     const t = text.trim();
     if (!t || busy) return;
+    lastSent.current = t;
     setDraft("");
     setAnswered(new Set());
     if (withConversation && context) send(t, { context: [context] });
@@ -98,9 +115,19 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
   };
 
   const answer = (id: string) => setAnswered((s) => new Set(s).add(id));
-  const onApprove = (a: ProposedAction, token: string) => {
+  const onApprove = (a: ProposedAction, token: string, kept?: string[]) => {
     answer(a.id);
-    approve(a, token);
+    approve(a, token, kept);
+  };
+  const restore = () => {
+    const text = lastSent.current;
+    if (text) setDraft((d) => d || text);
+  };
+  const cancel = () => {
+    stop();
+    restore();
+    announce("Stopped. Nothing was sent.");
+    boxRef.current?.focus();
   };
   const onDeny = (id: string) => {
     answer(id);
@@ -108,6 +135,7 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
     announce("Okay. Not done.");
   };
   const newChat = () => {
+    lastSent.current = "";
     clear();
     setAnswered(new Set());
     announce("Started a new chat.");
@@ -116,7 +144,7 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
 
   const size = { minHeight: adaptation.targetPx };
   const starters = STARTERS.slice(0, adaptation.options);
-  const statusText = offline ? OFFLINE_TEXT : status === "running" ? "OnBeat is working on it." : status === "waiting_approval" ? "Waiting for your OK." : "";
+  const statusText = offline ? OFFLINE_TEXT : status === "running" ? WORKING_TEXT : status === "waiting_approval" ? "Waiting for your OK." : "";
 
   return (
     <section aria-labelledby="ask-heading" className={`${screenCard} flex max-w-3xl flex-col gap-6`}>
@@ -140,9 +168,10 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
         <div className="flex flex-col gap-4">
           <p className="max-w-[60ch] text-body">Tell OnBeat what you need. It asks you before it does anything, and you can stop it any time.</p>
           <div className="flex flex-col gap-3 sm:max-w-md" role="group" aria-label="Ideas to start with">
-            {starters.map((s) => (
-              <button key={s} type="button" className={`${secondaryButton} text-left`} style={size} disabled={busy} onClick={() => submit(s)}>
-                {s}
+            {starters.map(({ text, Icon }) => (
+              <button key={text} type="button" className={starterButton} style={{ minHeight: Math.max(56, adaptation.targetPx) }} disabled={busy} onClick={() => submit(text)}>
+                <Icon size={20} aria-hidden="true" className="shrink-0" />
+                {text}
               </button>
             ))}
           </div>
@@ -169,10 +198,10 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
                 <ApprovalCard action={item.action} token={item.token} position={cards.findIndex((c) => c.action.id === item.action.id)} onApprove={onApprove} onDeny={onDeny} />
               )}
               {item.kind === "prep" && (
-                <PrepSheet
+                <AskPrepSheet
                   sheet={item.sheet}
-                  onPrint={() => void openHandoff({ kind: "print", title: "Visit sheet", text: prepSheetText(item.sheet) }).then((r) => announce(handoffSaid(r)))}
-                  onShare={() => void openHandoff({ kind: "share", title: "Visit sheet", text: prepSheetText(item.sheet) }).then((r) => announce(handoffSaid(r)))}
+                  onPrint={(text) => void openHandoff({ kind: "print", title: "Visit sheet", text }).then((r) => announce(handoffSaid(r)))}
+                  onShare={(text) => void openHandoff({ kind: "share", title: "Visit sheet", text }).then((r) => announce(handoffSaid(r)))}
                 />
               )}
               {item.kind === "receipt" && (
@@ -219,9 +248,16 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
           </label>
         )}
         <div>
-          <button type="submit" className={primaryButton} style={size} disabled={busy || !draft.trim()}>
-            Send
-          </button>
+          {status === "running" ? (
+            // From the moment of Send, the same place holds a way to stop.
+            <button type="button" className={primaryButton} style={{ minHeight: Math.max(56, adaptation.targetPx), minWidth: 160 }} onClick={cancel}>
+              Cancel
+            </button>
+          ) : (
+            <button type="submit" className={primaryButton} style={size} disabled={busy || !draft.trim()}>
+              Send
+            </button>
+          )}
         </div>
       </form>
     </section>

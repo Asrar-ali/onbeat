@@ -13,12 +13,14 @@ Goal: the person understands what is asked and answers it themselves, with less 
 4. Go through the questions one at a time. For each:
    - Say what it means in plain words.
    - Check the notes for an answer (name, address, date of birth).
-   - Ask the person to confirm or give the answer. Never fill in a guess.
-5. Draft any written answer with message_draft so the person can check it.
-6. If they need to call, prepare the call with script_prepare:
+   - Ask the person to confirm or give the answer, with choices where the form has them.
+     Never fill in a guess.
+5. Draft any written answer from their words with message_draft so they can check it.
+6. If they need to call, prepare the call with script_prepare, from their words:
    - "I use a device to talk. Please give me time."
    - "I'm calling about [the letter, its reference number]."
    - Their questions.
+   Lines you add show unticked; they tick the ones to keep.
 7. Offer handoff_share to print or share the answers. The person sends it themselves.
 
 Never ask for or repeat bank details, passwords or full ID numbers in a message.

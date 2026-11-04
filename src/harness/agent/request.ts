@@ -38,7 +38,16 @@ export const AgentTurnRequestSchema = z.object({
     )
     .min(1)
     .max(AGENT_LIMITS.messages),
-  approvals: z.array(z.object({ actionId: Id, token: z.string().max(200) })).max(16),
+  approvals: z
+    .array(
+      z.object({
+        actionId: Id,
+        token: z.string().max(200),
+        // The lines the person kept on the card, as they left them.
+        kept: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
+      }),
+    )
+    .max(16),
   clientResults: z.array(z.object({ id: Id, ok: z.boolean(), result: z.unknown().optional() })).max(16),
   ability: z.object({ summary: z.string().max(300), mode: z.enum(["full", "simple", "minimal"]), lowEnergy: z.boolean() }),
   notes: z.array(z.object({ id: Id, kind: z.string().max(40), text: z.string().max(2000) })).max(AGENT_LIMITS.notes),

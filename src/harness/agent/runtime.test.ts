@@ -318,7 +318,7 @@ describe("runAgentTurn", () => {
   it("drafts through the reply guard, and in a health pack through the agent.check pass", async () => {
     models.push({
       entry: entry("a"),
-      model: scripted([[call("c1", "message_draft", { text: "My arm hurts at night." }), finish("tool-calls")], [...text("Tell me more."), finish()]]),
+      model: scripted([[call("c1", "message_draft", { text: "My leg feels much worse." }), finish("tool-calls")], [...text("Tell me more."), finish()]]),
     });
     checkAnswer.mockResolvedValue("invented");
     const events = await collect(request({ pack: "physio" }));
@@ -342,7 +342,7 @@ describe("runAgentTurn", () => {
     ]);
   });
 
-  it("asks before a script is saved, showing every line, then hands the save to the browser", async () => {
+  it("asks before a script is saved, showing every line, then hands the lines the person ticked to the browser", async () => {
     const script = { title: "Physio", lines: ["I use this device to talk.", "Can you write that down for me?"] };
     models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", script), finish("tool-calls")]]) });
     const req = request();
@@ -350,16 +350,69 @@ describe("runAgentTurn", () => {
     const ask = events.find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action).toMatchObject({ tool: "script.prepare", tier: "local", preview: "Physio\n\n1. I use this device to talk.\n2. Can you write that down for me?" });
+    // OnBeat wrote both lines, so neither is ticked until the person ticks it.
+    expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added"]);
     expect(events.some((e) => e.t === "client_tool")).toBe(false);
 
     const approved = await collect({
       ...req,
       messages: [...req.messages, { role: "tool", toolCallId: "c1", content: JSON.stringify({ tool: "script.prepare", args: ask.action.args }) }],
-      approvals: [{ actionId: "c1", token: ask.token }],
+      approvals: [{ actionId: "c1", token: ask.token, kept: script.lines }],
     });
     expect(approved).toEqual([
       { t: "client_tool", id: "c1", tool: "script.prepare", args: script },
       { t: "stop", reason: "client_tool", steps: 0 },
     ]);
+  });
+});
+
+describe("the no-invention gate (UX-01)", () => {
+  const raj = () => request({ messages: [{ role: "user", content: "physio tomorrow arm worse night" }], notes: [] });
+  const script = { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] };
+
+  async function asked(req: AgentTurnRequest) {
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", script), finish("tool-calls")]]) });
+    const ask = (await collect(req)).find((e) => e.t === "needs_approval");
+    if (ask?.t !== "needs_approval") throw new Error("expected approval");
+    return ask;
+  }
+  const approve = (req: AgentTurnRequest, ask: Extract<AgentEvent, { t: "needs_approval" }>, kept?: string[]) =>
+    collect({
+      ...req,
+      messages: [...req.messages, { role: "tool", toolCallId: "c1", content: JSON.stringify({ tool: "script.prepare", args: ask.action.args }) }],
+      approvals: [{ actionId: "c1", token: ask.token, ...(kept ? { kept } : {}) }],
+    });
+
+  it("tags every line of a script: the person's own words, and what OnBeat added", async () => {
+    const ask = await asked(raj());
+    expect(ask.action.items).toEqual([
+      { text: "My arm is worse at night.", source: "you" },
+      { text: "My arm pain is worse at night.", source: "added", detail: "pain" },
+    ]);
+  });
+
+  it("saves only the person's own lines when the yes says nothing more", async () => {
+    const req = raj();
+    const ask = await asked(req);
+    const ran = await approve(req, ask);
+    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "Physio", lines: ["My arm is worse at night."] } });
+  });
+
+  it("saves exactly the lines the person kept, edits included", async () => {
+    const req = raj();
+    const ask = await asked(req);
+    const ran = await approve(req, ask, ["My arm is worse at night.", "My arm aches at night."]);
+    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "Physio", lines: ["My arm is worse at night.", "My arm aches at night."] } });
+  });
+
+  it("asks even when saving is set to happen without asking, if a line was added", async () => {
+    const ask = await asked({ ...raj(), policy: { read: "auto", draft: "auto", local: "auto" } });
+    expect(ask.action.items?.[1].source).toBe("added");
+  });
+
+  it("refuses a message that adds a symptom the person did not say", async () => {
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "message_draft", { text: "My arm pain is worse at night." }), finish("tool-calls")], [...text("Okay."), finish()]]) });
+    const events = await collect(raj());
+    expect(events.find((e) => e.t === "tool_result")).toMatchObject({ ok: false, error: expect.stringMatching(/pain/) });
   });
 });

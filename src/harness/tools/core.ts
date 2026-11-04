@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
+import { addedFact, groundLine, type GroundSources, type ReviewLine } from "@/harness/policy/grounding";
 import { checkSpoken, HEALTH_PACKS, HEALTH_REJECTED, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
 import { PHONE } from "@/lib/phone";
@@ -19,15 +20,42 @@ export class ToolError extends Error {}
 
 export const short = (text: string, max = 80) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
-const sources = (ctx: ToolContext): SpokenSources => ({ notes: ctx.notes, userTexts: ctx.userTexts, partnerSaid: ctx.partnerSaid });
+const sources = (ctx: ToolContext): SpokenSources & GroundSources => ({ notes: ctx.notes, userTexts: ctx.userTexts, partnerSaid: ctx.partnerSaid });
 
-/** The reply guard, and in a health pack the agent.check pass, for text the person will say or send. */
+/**
+ * The reply guard, the no-invention check (no symptom, no, name, number, day or health word the person
+ * and their notes don't give) and, in a health pack, the agent.check pass, for text the person will say or send.
+ */
 export async function checkDraft(text: string, ctx: ToolContext, maxWords?: number, label = "The draft"): Promise<void> {
   const checked = checkSpoken(text, sources(ctx), maxWords);
   if (!checked.ok) throw new ToolError(`${label}: ${checked.reason}`);
+  const added = addedFact(text, sources(ctx));
+  if (added) throw new ToolError(`${label}: It says "${added}", which the person did not say. Use only their words, or ask them.`);
   if (ctx.pack && HEALTH_PACKS.has(ctx.pack) && ctx.checkHealth && (await ctx.checkHealth(text)) === "invented") {
     throw new ToolError(`${label}: ${HEALTH_REJECTED}`);
   }
+}
+
+/**
+ * Each line tagged by where it came from: the person's words, their notes, or OnBeat. In a health pack
+ * a line that passes is also put to the agent.check pass, and one it calls invented counts as added.
+ */
+export async function reviewLines(lines: string[], ctx: ToolContext): Promise<ReviewLine[]> {
+  const health = !!ctx.pack && HEALTH_PACKS.has(ctx.pack) && !!ctx.checkHealth;
+  return Promise.all(
+    lines.map(async (text): Promise<ReviewLine> => {
+      const line = groundLine(text, sources(ctx));
+      if (line.source === "added" || !health) return line;
+      return (await ctx.checkHealth!(text)) === "invented" ? { text, source: "added", detail: "a health detail" } : line;
+    }),
+  );
+}
+
+/** The lines the person kept. None kept is nothing to save. */
+function keptLines(kept: string[]): string[] {
+  const lines = kept.map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) throw new ToolError("The person kept none of these lines, so nothing was saved.");
+  return lines;
 }
 
 function inBrowser(name: string) {
@@ -47,10 +75,13 @@ const notesSearch: ToolDef<z.infer<typeof NotesSearchArgs>, never> = {
 
 const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
   name: "notes.propose",
-  description: "Suggest a new note for the person to keep, in their own words. It is saved only if they agree.",
+  description:
+    "Suggest a new note for the person to keep, in their own words. It is saved only if they agree. Words they did not give are marked Added by OnBeat and are not saved unless they tick them.",
   tier: "local",
   where: "client",
   args: NotesProposeArgs,
+  review: (a, ctx) => reviewLines([a.text], ctx),
+  choose: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   run: inBrowser("notes.propose"),
   summary: (a) => `Add a note: "${short(a.text)}"`,
   preview: (a) => a.text,
@@ -95,14 +126,19 @@ const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to
 const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   name: "script.prepare",
   description:
-    "Prepare short lines the person can say one by one, in order (at an appointment, on a call). The person reads them first; they are saved to their scripts only if they agree.",
+    "Prepare short lines the person can say one by one, in order (at an appointment, on a call), made from their own words. The person ticks the lines to keep; a line with words they did not give is marked Added by OnBeat and is not saved unless they tick it.",
   tier: "local",
   where: "client",
   args: ScriptPrepareArgs,
-  // The lines are words the person will say, so they get the same checks as a reply, before anything is put to them.
+  // A line too long to say is refused; the rest are tagged, never silently saved.
   async precheck(args, ctx) {
-    for (const [i, line] of args.lines.entries()) await checkDraft(line, ctx, ctx.maxReplyWords, `Line ${i + 1}`);
+    for (const [i, line] of args.lines.entries()) {
+      const words = line.split(/\s+/).filter(Boolean).length;
+      if (words > ctx.maxReplyWords) throw new ToolError(`Line ${i + 1}: It is ${words} words long. Keep each line to ${ctx.maxReplyWords} words or fewer.`);
+    }
   },
+  review: (a, ctx) => reviewLines(a.lines, ctx),
+  choose: (a, kept) => ({ ...a, lines: keptLines(kept) }),
   run: inBrowser("script.prepare"),
   summary: (a) => `Save the script "${short(a.title, 40)}" (${a.lines.length} ${a.lines.length === 1 ? "line" : "lines"}) to your scripts.`,
   preview: (a) => [a.title, "", ...a.lines.map((l, i) => `${i + 1}. ${l}`)].join("\n"),

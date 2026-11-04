@@ -35,7 +35,13 @@ export interface AgentSessionDeps {
    * text), unless it was private. The app uses it to suggest an episode note when Suggest notes is on.
    */
   onEnd?: (lines: EpisodeLine[]) => void;
+  /** How long OnBeat may work on one request before it gives up (45 s). */
+  timeoutMs?: number;
 }
+
+/** What the person sees when OnBeat works too long on one request. */
+export const TOO_LONG_MESSAGE = "This is taking too long. Try again, or type fewer words.";
+export const AGENT_TIMEOUT_MS = 45_000;
 
 export interface SendOptions {
   untrusted?: boolean;
@@ -53,7 +59,8 @@ export interface AgentSessionApi {
    * `instruction`: what the person is asking for, sent as their own message before the untrusted text.
    */
   send(text: string, opts?: SendOptions): void;
-  approve(a: ProposedAction, token: string): void;
+  /** `kept`: for a card with lines, the lines the person kept, in order, as they left them. */
+  approve(a: ProposedAction, token: string, kept?: string[]): void;
   deny(actionId: string): void;
   stop(): void;
   /** Forgets the conversation: what is kept on this device and any pending approvals. */
@@ -104,6 +111,8 @@ export class AgentSession {
   private loaded: Promise<void> | null = null;
   /** Something was said while nothing may be kept: the conversation stays off this device until it is cleared. */
   private unkept = false;
+  /** Gives up on a request that runs too long. */
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly profileId: string,
@@ -146,6 +155,8 @@ export class AgentSession {
     this.generation++;
     this.controller?.abort();
     this.controller = null;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 
   send = (text: string, opts: SendOptions = {}): void => {
@@ -168,9 +179,9 @@ export class AgentSession {
     void this.turn();
   };
 
-  approve = (a: ProposedAction, token: string): void => {
+  approve = (a: ProposedAction, token: string, kept?: string[]): void => {
     if (!this.pending.delete(a.id)) return;
-    this.grants.push({ actionId: a.id, token });
+    this.grants.push({ actionId: a.id, token, ...(kept ? { kept } : {}) });
     if (!this.pending.size) void this.turn();
   };
 
@@ -215,7 +226,26 @@ export class AgentSession {
 
   private setStatus(status: AgentStatus): void {
     this.status = status;
+    if (status !== "running" && this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    } else if (status === "running" && !this.timer) {
+      this.timer = setTimeout(() => this.tooLong(), this.deps.timeoutMs ?? AGENT_TIMEOUT_MS);
+    }
     this.emit();
+  }
+
+  /** Nothing came of the request in time: it is dropped, and the person is told in plain words. */
+  private tooLong(): void {
+    this.timer = null;
+    if (this.status !== "running") return;
+    this.dispose();
+    this.pending.clear();
+    this.grants = [];
+    this.results = [];
+    this.push({ t: "stop", reason: "error", message: TOO_LONG_MESSAGE });
+    this.setStatus("error");
+    void this.persist();
   }
 
   private push(e: AgentEvent): void {
@@ -232,7 +262,10 @@ export class AgentSession {
     if (e.t === "text") {
       if (last?.role === "assistant") last.content += e.delta;
       else this.messages.push({ role: "assistant", content: e.delta });
-    } else if (e.t === "tool_call" || e.t === "client_tool") {
+    } else if (e.t === "client_tool") {
+      // After a card with lines, the browser runs the lines the person kept: the record says so.
+      this.recordCall(e.id, { tool: e.tool, args: e.args }, true);
+    } else if (e.t === "tool_call") {
       this.recordCall(e.id, { tool: e.tool, args: e.args });
     } else if (e.t === "needs_approval") {
       this.recordCall(e.action.id, { tool: e.action.tool, args: e.action.args });
@@ -246,8 +279,10 @@ export class AgentSession {
     }
   }
 
-  private recordCall(id: string, record: ToolRecord): void {
-    if (this.messages.some((m) => m.role === "tool" && m.toolCallId === id)) return;
+  private recordCall(id: string, record: ToolRecord, replace = false): void {
+    const existing = this.messages.find((m) => m.role === "tool" && m.toolCallId === id);
+    if (existing && replace) existing.content = JSON.stringify(record);
+    if (existing) return;
     this.messages.push({ role: "tool", toolCallId: id, content: JSON.stringify(record) });
   }
 

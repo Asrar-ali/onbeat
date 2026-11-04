@@ -1,0 +1,31 @@
+/** The no-invention gate's tags, kept apart from the checks so the browser can show them without loading those. */
+
+/**
+ * Where a line OnBeat proposes comes from. "you": every word that carries meaning is one the person
+ * typed in this conversation. "notes": the rest comes from their notes. "added": OnBeat wrote it, or it
+ * adds a fact (a symptom, a name, a number, a day, a health word, a "no") that neither backs.
+ * Only "you" lines are ticked by default: nothing else is saved, said or handed over unless the person ticks it.
+ */
+export type LineSource = "you" | "notes" | "added";
+
+export interface ReviewLine {
+  text: string;
+  source: LineSource;
+  /** For an added line: the word or detail the person did not give. */
+  detail?: string;
+}
+
+export const SOURCE_LABEL: Record<LineSource, string> = {
+  you: "You said this",
+  notes: "From your notes",
+  added: "Added by OnBeat",
+};
+
+/** Only the person's own lines are ticked to begin with. */
+export const tickedByDefault = (line: ReviewLine) => line.source === "you";
+
+/** The words on the card under an added line. */
+export function addedReason(line: ReviewLine): string {
+  if (line.source !== "added") return "";
+  return line.detail ? `It says "${line.detail}". You didn't say that.` : "OnBeat wrote this. You didn't say it.";
+}

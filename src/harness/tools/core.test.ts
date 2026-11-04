@@ -107,14 +107,22 @@ describe("core tools", () => {
     expect(other).not.toHaveBeenCalled();
   });
 
-  it("checks the lines of a script before the person is asked, and refuses a line that is too long to say", async () => {
+  it("refuses a script line too long to say, and tags a line that adds what the person never said", async () => {
     const t = getTool("script.prepare")!;
     const args = t.args.parse({ title: "Physio", lines: ["Please give me time.", "Can I walk further?"] });
     await expect(t.precheck!(args, ctx())).resolves.toBeUndefined();
     const long = t.args.parse({ title: "Physio", lines: ["one two three four five six seven eight nine ten eleven twelve thirteen"] });
     await expect(t.precheck!(long, ctx())).rejects.toThrow(/Line 1:.*12 words or fewer/);
     const invented = t.args.parse({ title: "Physio", lines: ["I take 20 mg of gabapentin."] });
-    await expect(t.precheck!(invented, ctx())).rejects.toThrow(/Line 1:.*not in the notes/);
+    await expect(t.precheck!(invented, ctx())).resolves.toBeUndefined();
+    expect((await t.review!(invented, ctx()))[0]).toMatchObject({ source: "added" });
+  });
+
+  it("keeps only the lines the person kept, and refuses to save none", () => {
+    const t = getTool("script.prepare")!;
+    const args = t.args.parse({ title: "Physio", lines: ["A.", "B."] });
+    expect(t.choose!(args, ["B.", "C, edited."])).toEqual({ title: "Physio", lines: ["B.", "C, edited."] });
+    expect(() => t.choose!(args, [])).toThrow(/none/);
   });
 
   it("accepts exactly what the script store accepts: 80-character title, 30 lines of 300 characters", () => {

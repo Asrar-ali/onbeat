@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { PrepSheet as Sheet } from "@/harness/tools/appointments";
 import { secondaryButton } from "./ui";
 
@@ -34,7 +35,7 @@ function Part({ heading, items, empty }: { heading: string; items: string[]; emp
  * The sheet for a visit: what the person wants to ask, their medications (only ones their notes name)
  * and what has changed. Print and Share show only when the screen that holds the sheet can do them.
  */
-export function PrepSheet({ sheet, title = "Visit sheet", onPrint, onShare }: { sheet: Sheet; title?: string; onPrint?: () => void; onShare?: () => void }) {
+export function PrepSheet({ sheet, title = "Visit sheet", onPrint, onShare, extra }: { sheet: Sheet; title?: string; onPrint?: () => void; onShare?: () => void; /** Shown under the parts, above Print and Share. */ extra?: ReactNode }) {
   return (
     <article className="flex flex-col gap-4 rounded-control border-2 border-edge bg-raised p-5">
       <h2 className="text-reply font-bold">{title}</h2>
@@ -42,6 +43,7 @@ export function PrepSheet({ sheet, title = "Visit sheet", onPrint, onShare }: { 
       <Part heading="My medications" items={sheet.medications} empty="No medications in your notes." />
       {sheet.notInNotes?.length ? <p className="text-label text-muted">Left off because your notes don&apos;t name them: {sheet.notInNotes.join(", ")}.</p> : null}
       <Part heading="What changed" items={sheet.changes} empty="Nothing new since the last visit." />
+      {extra}
       {(onPrint || onShare) && (
         <div className="flex flex-wrap gap-3">
           {onPrint && (

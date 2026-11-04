@@ -87,3 +87,20 @@ describe("toItems with a visit sheet", () => {
     }
   });
 });
+
+describe("toItems and what OnBeat's chat text may claim (UX-01)", () => {
+  it("replaces a sharing claim when nothing in the request shares anything", () => {
+    const items = toItems([{ t: "user", text: "no, that is enough" }, { t: "text", delta: "Okay. Will share your notes for the physio session." }]);
+    expect(items[1]).toMatchObject({ kind: "assistant", text: "Okay.\n\nNothing is shared or sent." });
+  });
+
+  it("leaves the claim when the person was asked, in the same request", () => {
+    const items = toItems([{ t: "user", text: "share it" }, { t: "text", delta: "Your app opens to share it." }, ask("a1")]);
+    expect(items[1]).toMatchObject({ kind: "assistant", text: "Your app opens to share it." });
+  });
+
+  it("does not let a card from an earlier request back a claim in a later one", () => {
+    const items = toItems([{ t: "user", text: "share it" }, ask("a1"), { t: "user", text: "thanks" }, { t: "text", delta: "I sent it." }]);
+    expect(items.at(-1)).toMatchObject({ kind: "assistant", text: "Nothing is shared or sent." });
+  });
+});

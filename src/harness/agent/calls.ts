@@ -1,4 +1,5 @@
 import { gate } from "@/harness/policy/gate";
+import { tickedByDefault, type ReviewLine } from "@/harness/policy/lines";
 import type { Trust } from "@/harness/policy/hooks";
 import type { UsedTokens } from "@/harness/policy/used-tokens";
 import { ToolError } from "@/harness/tools/core";
@@ -23,6 +24,7 @@ const BAD_ARGS = "Those details didn't fit, so nothing was done.";
 const FAILED = "That didn't work, so nothing was done.";
 const NOT_RUN = "This wasn't done.";
 export const NOT_APPROVED = "The person didn't approve this, so nothing was done.";
+export const NOTHING_KEPT = "The person kept none of these lines, so nothing was saved.";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyTool = ToolDef<any, any>;
@@ -62,29 +64,57 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
     }
   }
 
+  // The no-invention gate: every line is tagged by where it came from. Needed to ask, and for a yes
+  // that doesn't say which lines the person kept (then only their own lines are used).
+  const kept = opts.grant?.kept;
+  let items: ReviewLine[] | undefined;
+  if (def.review && !kept) {
+    try {
+      items = await def.review(args, state.ctx);
+    } catch (err) {
+      return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : FAILED });
+    }
+  }
+  // A line the person didn't give is never saved without their tick, whatever the standing policy says.
+  const added = !!items?.some((i) => !tickedByDefault(i));
+  const policy = added && def.tier !== "external" ? { ...state.req.policy, [def.tier]: "ask" as const } : state.req.policy;
+
   const decision = await gate(
-    { call: { id: call.id, tool: def.name, args }, tier: def.tier, summary: summaryOf(def, args), preview: previewOf(def, args), policy: state.req.policy, sessionId: state.req.sessionId, grant: opts.grant, trust: state.trust },
+    { call: { id: call.id, tool: def.name, args }, tier: def.tier, summary: summaryOf(def, args), preview: previewOf(def, args), policy, sessionId: state.req.sessionId, grant: opts.grant, trust: state.trust },
     { secret: state.secret, store: state.store, now: state.now },
   );
   if (decision.kind === "refuse") return yield* done(call.id, { ok: false, error: decision.reason });
   if (decision.kind === "ask") {
-    yield { t: "needs_approval", action: decision.action, token: decision.token };
+    yield { t: "needs_approval", action: items ? { ...decision.action, items } : decision.action, token: decision.token };
     return { kind: "waiting", reason: "needs_approval" };
   }
+
+  let chosen = args;
+  if (def.choose && (kept || items)) {
+    const lines = kept ?? items!.filter(tickedByDefault).map((i) => i.text);
+    try {
+      const parsed = def.args.safeParse(def.choose(args, lines));
+      if (!parsed.success) throw new ToolError(NOTHING_KEPT);
+      chosen = parsed.data;
+    } catch (err) {
+      return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : NOTHING_KEPT });
+    }
+  }
+
   if (def.where === "client") {
-    yield { t: "client_tool", id: call.id, tool: def.name, args };
+    yield { t: "client_tool", id: call.id, tool: def.name, args: chosen };
     return { kind: "waiting", reason: "client_tool" };
   }
 
-  if (opts.fresh) yield { t: "tool_call", id: call.id, tool: def.name, args };
+  if (opts.fresh) yield { t: "tool_call", id: call.id, tool: def.name, args: chosen };
   let result: unknown;
   try {
-    result = await def.run(args, state.ctx);
+    result = await def.run(chosen, state.ctx);
   } catch (err) {
     return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : FAILED });
   }
   const out = yield* done(call.id, { ok: true, result });
-  const r = receipt(def, call.id, args, result, state.now());
+  const r = receipt(def, call.id, chosen, result, state.now());
   if (r) yield r;
   return out;
 }
