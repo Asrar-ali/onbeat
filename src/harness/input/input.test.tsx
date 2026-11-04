@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "@/components/composer";
+import { EmergencyButton } from "@/components/emergency-card";
 import { FloorBar } from "@/components/floor-bar";
 import { ReplyList } from "@/components/reply-list";
 import { Sheet } from "@/components/sheet";
@@ -222,7 +223,7 @@ describe("scanning the rest of the screen", () => {
     const where = () => screen.getByRole("status").textContent;
     expect(where()).toBe("Replies");
     key(" ");
-    expect(where()).toBe("Quick lines");
+    expect(where()).toBe("Floor lines");
     key(" ");
     expect(where()).toBe("Type a reply");
     key(" ");
@@ -370,7 +371,7 @@ describe("scanning the rest of the screen", () => {
         </dialog>
       </>,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Panel");
+    expect(screen.getByRole("status")).toHaveTextContent("Close settings");
   });
 });
 
@@ -397,8 +398,7 @@ describe("a panel that covers the screen", () => {
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByRole("group", { name: "Switch controls" })).toBeInTheDocument();
     expect(screen.getAllByRole("group", { name: "Switch controls" })).toHaveLength(1);
-    expect(screen.getByRole("status")).toHaveTextContent("Panel");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Select" }));
+    // The highlight starts on the panel's first control: there is no group to choose first.
     expect(screen.getByRole("status")).toHaveTextContent("Close settings");
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     expect(screen.getByRole("status")).toHaveTextContent("Other");
@@ -409,7 +409,6 @@ describe("a panel that covers the screen", () => {
     switchUser(<Panel onOther={onOther} />);
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     const select = () => within(dialog).getByRole("button", { name: "Select" });
-    fireEvent.click(select());
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     fireEvent.click(select());
     expect(onOther).toHaveBeenCalledOnce();
@@ -423,7 +422,6 @@ describe("a panel that covers the screen", () => {
       </>,
     );
     const dialog = screen.getByRole("dialog", { name: "Settings" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Select" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Select" }));
     expect(dialog).not.toHaveAttribute("open");
     await waitFor(() => expect(dialog.contains(screen.getByRole("group", { name: "Switch controls" }))).toBe(false));
@@ -736,5 +734,129 @@ describe("full capacity with touch", () => {
     expect(space.defaultPrevented).toBe(false);
     fireEvent.click(reply, { clientX: 1, clientY: 1, detail: 1 });
     expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.");
+  });
+});
+
+describe("Emergency in the scan", () => {
+  const card = { message: "I need help.", contacts: [] };
+  const spoken: string[] = [];
+  beforeEach(() => {
+    spoken.length = 0;
+    vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: (u: { text: string }) => spoken.push(u.text) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const Fixture = () => (
+    <>
+      {list()}
+      <EmergencyButton card={card} locale="en-CA" />
+    </>
+  );
+  const where = () => screen.getByRole("status").textContent;
+
+  it("auto scan: one press only asks, a second within 3 s calls", () => {
+    setScanMode("auto");
+    vi.useFakeTimers();
+    switchUser(<Fixture />);
+    // Replies first, Emergency last: walk to it.
+    act(() => void vi.advanceTimersByTime(getSettings().scanMs));
+    expect(where()).toBe("Emergency");
+    key("x");
+    expect(spoken).toEqual([]);
+    expect(where()).toBe("Press again to call for help");
+    // The highlight waits on it while it asks.
+    act(() => void vi.advanceTimersByTime(2500));
+    expect(where()).toBe("Press again to call for help");
+    key("x");
+    expect(spoken).toEqual(["I need help."]);
+    expect(screen.getByRole("dialog", { name: "Emergency" })).toBeInTheDocument();
+  });
+
+  it("auto scan: with no second press it lets go after 3 s and nothing is said", () => {
+    setScanMode("auto");
+    vi.useFakeTimers();
+    switchUser(<Fixture />);
+    act(() => void vi.advanceTimersByTime(getSettings().scanMs));
+    key("x");
+    act(() => void vi.advanceTimersByTime(3100));
+    expect(where()).not.toBe("Press again to call for help");
+    expect(spoken).toEqual([]);
+  });
+
+  it("step scan: one press calls", () => {
+    setScanMode("step");
+    switchUser(<Fixture />);
+    key(" ");
+    expect(where()).toBe("Emergency");
+    key("Enter");
+    expect(spoken).toEqual(["I need help."]);
+  });
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+  it("the open card is scanned on its own: Stop speaking, then Close, then the rest", async () => {
+    setScanMode("step");
+    switchUser(<Fixture />);
+    key(" ");
+    key("Enter");
+    await settle();
+    expect(where()).toBe("Stop speaking");
+    key(" ");
+    expect(where()).toBe("Close");
+    key(" ");
+    expect(where()).toBe("Say it again");
+    key(" ");
+    expect(where()).toBe("Call 911");
+    key(" ");
+    expect(where()).toBe("Close emergency card");
+  });
+
+  it("Close from the scan closes the card", async () => {
+    setScanMode("step");
+    switchUser(<Fixture />);
+    key(" ");
+    key("Enter");
+    await settle();
+    key(" ");
+    key("Enter");
+    await settle();
+    expect(screen.queryByRole("dialog", { name: "Emergency" })).toBeNull();
+  });
+});
+
+describe("controls inside a sheet", () => {
+  beforeEach(() => setScanMode("step"));
+
+  it("a Selectable inside a sheet inside the top bar is scanned with the sheet, not the bar", async () => {
+    const onPick = vi.fn();
+    switchUser(
+      <>
+        {list()}
+        <TopBar
+          end={
+            <Sheet open onClose={vi.fn()} title="Menu" closeLabel="Close menu">
+              <button type="button">Plain row</button>
+              <Selectable group="cards" order={5} onSelect={onPick}>
+                Chosen row
+              </Selectable>
+            </Sheet>
+          }
+        />
+      </>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const where = () => screen.getByRole("status").textContent;
+    expect(where()).toBe("Close menu");
+    key(" ");
+    expect(where()).toBe("Plain row");
+    key(" ");
+    expect(where()).toBe("Chosen row");
+    key("Enter");
+    expect(onPick).toHaveBeenCalledOnce();
   });
 });

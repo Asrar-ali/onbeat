@@ -6,7 +6,7 @@ import { getServerSettings, getSettings, subscribeSettings } from "@/lib/setting
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { useDwell } from "./dwell";
 import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
-import { buildLayout, clampPos, describePos, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
+import { buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
 import { ScanContext, type ScanApi, type ScanEntry } from "./scan-context";
 import { Selectable } from "./selectable";
 
@@ -20,6 +20,10 @@ interface Scan {
 }
 
 const NONE: Scan = { pos: null, layout: [], labels: {}, stop: false };
+/** In auto scan, Emergency needs a second press this soon after the first. */
+export const EMERGENCY_ARM_MS = 3000;
+/** Holding the on-screen Select this long closes an open panel. */
+export const LONG_SELECT_MS = 1500;
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"]);
 
 let nextId = 0;
@@ -50,6 +54,16 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   /** The panel that is open, if any: the switch bar goes inside it, as the page behind is inert. */
   const [dialog, setDialog] = useState<HTMLElement | null>(null);
   /** The controls a tap could have meant, when asking. */
+  /** Auto scan: Emergency has been pressed once and waits for the second press. */
+  const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const heldClosed = useRef(false);
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
+  const arm = useCallback((on: boolean) => {
+    armedRef.current = on;
+    setArmed(on);
+  }, []);
+  const modeRef = useRef<"auto" | "step">("auto");
   const [question, setQuestion] = useState<{ el: HTMLElement; label: string }[] | null>(null);
 
   /**
@@ -78,8 +92,11 @@ export function ScanProvider({ children }: { children: ReactNode }) {
 
   const layoutNow = useCallback(() => {
     const list = live();
+    // Every control inside the open panel is the panel's, however it was registered (a Selectable keeps its own group otherwise).
+    const panel = [...document.querySelectorAll("dialog[open]")].at(-1) ?? null;
+    const groupOf = (e: ScanEntry) => (panel && e.group !== "confirm" && panel.contains(e.el) ? "dialog" : e.group);
     return {
-      layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: e.group, order: e.order, priority: e.priority }))),
+      layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: groupOf(e), order: e.order, priority: e.priority }))),
       stop: list.some((e) => e.priority === "stop"),
       byId: new Map(list.map((e) => [idOf(e.el), e])),
       labels: Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])),
@@ -92,7 +109,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     commit((prev) => {
       // When Stop or a card appears or goes, the highlight starts again from the first group.
       const lead = (l: typeof layout) => (isUrgent(l[0]?.group) ? l[0].group : null);
-      const pos = lead(layout) !== lead(prev.layout) ? startPos(layout) : clampPos(prev.pos, layout);
+      // A panel opening or closing starts the highlight again too: what it was on is no longer there.
+      const pos = lead(layout) !== lead(prev.layout) || isModalLayout(layout) !== isModalLayout(prev.layout) ? startPos(layout) : clampPos(prev.pos, layout);
       return { layout, labels, stop, pos };
     });
   }, [commit, layoutNow]);
@@ -127,13 +145,21 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   const step = useCallback(
     (event: ScanEvent): boolean => {
       const { layout, byId, labels, stop } = layoutNow();
-      const result = stepScan(latest.current.pos, event, layout);
+      const before = latest.current.pos;
+      const result = stepScan(before, event, layout);
       commit({ layout, labels, stop, pos: result.pos });
       const chosen = result.activate ? byId.get(result.activate) : undefined;
+      if (chosen?.group === "emergency" && modeRef.current === "auto" && !armedRef.current) {
+        // It speaks the moment it is pressed, so in auto scan the first press only asks: the highlight waits on it.
+        arm(true);
+        commit({ layout, labels, stop, pos: clampPos(before, layout) });
+        return true;
+      }
+      if (event !== "next") arm(false);
       if (chosen) choose(chosen.el);
       return result.consumed;
     },
-    [commit, layoutNow, choose],
+    [commit, layoutNow, choose, arm],
   );
 
   // An open panel (Settings, a menu sheet) is scanned on its own, so a switch can use it too.
@@ -189,6 +215,15 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   // Keys: in auto mode any key chooses; in step mode Space moves on and Enter chooses. Escape backs out.
   const mode = settings.scanMode;
   useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+  // The second press has to come soon, or Emergency is not pressed and the highlight moves on.
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => arm(false), EMERGENCY_ARM_MS);
+    return () => clearTimeout(timer);
+  }, [armed, arm]);
+  useEffect(() => {
     if (!scanning) return;
     const swallowed = new Set<string>();
     const swallow = (e: KeyboardEvent) => {
@@ -200,13 +235,22 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       const typing = e.target === entered.current;
       if (e.key === "Escape") {
         // Out of a text box first, then out of an open question, then out of a group.
+        const panel = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
         if (typing) {
           (e.target as HTMLElement).blur();
           swallow(e);
         } else if (question) {
           setQuestion(null);
           swallow(e);
+        } else if (armedRef.current) {
+          arm(false);
+          swallow(e);
         } else if (step("back")) swallow(e);
+        else if (panel && !(e.target instanceof Node && panel.contains(e.target))) {
+          // Focus is not inside the panel, so it would not hear Escape: close it from here.
+          swallow(e);
+          panel.close();
+        }
         return;
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey || MODIFIER_KEYS.has(e.key)) return;
@@ -236,18 +280,18 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
     };
-  }, [scanning, mode, step, question]);
+  }, [scanning, mode, step, question, arm]);
 
   // Auto scan: the highlight moves on by itself. It waits while a text box is being typed in.
   const [waited, setWaited] = useState(0);
   useEffect(() => {
-    if (!scanning || mode !== "auto" || !scan.layout.length) return;
+    if (!scanning || mode !== "auto" || !scan.layout.length || armed) return;
     const timer = setTimeout(() => {
       if (document.activeElement === entered.current) setWaited((n) => n + 1);
       else step("next");
     }, settings.scanMs);
     return () => clearTimeout(timer);
-  }, [scanning, mode, settings.scanMs, scan, waited, step]);
+  }, [scanning, mode, settings.scanMs, scan, waited, step, armed]);
 
   const controlAt = useCallback((target: Element): HTMLElement | null => {
     for (let n: Element | null = target; n; n = n.parentElement) if (n instanceof HTMLElement && entries.current.has(n) && !isInactive(n)) return n;
@@ -307,7 +351,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         put(
         <div role="group" aria-label="Switch controls" data-scan-skip className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">
           <p role="status" className="flex min-w-0 flex-1 items-center text-body font-bold break-words">
-            {describePos(scan.pos, scan.layout, (id) => scan.labels[id] ?? "")}
+            {armed ? "Press again to call for help" : describePos(scan.pos, scan.layout, (id) => scan.labels[id] ?? "")}
           </p>
           {mode === "step" && (
             <button
@@ -332,7 +376,25 @@ export function ScanProvider({ children }: { children: ReactNode }) {
           )}
           <button
             type="button"
+            // Held down, it closes an open panel: a way out that needs no aim.
+            onPointerDown={() => {
+              heldClosed.current = false;
+              clearTimeout(held.current);
+              held.current = setTimeout(() => {
+                held.current = undefined;
+                const panel = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+                if (!panel) return;
+                heldClosed.current = true;
+                panel.close();
+              }, LONG_SELECT_MS);
+            }}
+            onPointerUp={() => clearTimeout(held.current)}
+            onPointerLeave={() => clearTimeout(held.current)}
             onClick={() => {
+              if (heldClosed.current) {
+                heldClosed.current = false;
+                return;
+              }
               (document.activeElement as HTMLElement | null)?.blur?.();
               step("select");
             }}

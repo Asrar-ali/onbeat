@@ -72,4 +72,17 @@ describe("EmergencyEditor", () => {
     for (let i = 0; i < 5; i++) await userEvent.click(screen.getByRole("button", { name: "Add a contact" }));
     expect(screen.getByRole("button", { name: "Add a contact" })).toBeDisabled();
   });
+
+  it("checks the message by saying it once, with no card and no call", async () => {
+    const said: string[] = [];
+    vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: (u: { text: string }) => said.push(u.text) });
+    render(<EmergencyEditor card={card} onSave={vi.fn()} />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Emergency message" }), " Thanks.");
+    await userEvent.click(screen.getByRole("button", { name: "Check your emergency message" }));
+    expect(said).toEqual(["I had a stroke. Please call my sister. Thanks."]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    vi.unstubAllGlobals();
+  });
 });

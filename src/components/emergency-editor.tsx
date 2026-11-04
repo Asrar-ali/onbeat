@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { canSpeak, speakEmergency, stopEmergency } from "@/harness/emergency/speak";
 import { CONTACTS_MAX, MESSAGE_MAX, isPhone, normalizeEmergency, type EmergencyCard } from "@/harness/emergency/store";
 import { fieldLabel, hint, primaryButton, secondaryButton, textArea, textField } from "./ui";
 
@@ -18,6 +19,14 @@ export function EmergencyEditor({ card, onSave }: { card: EmergencyCard; onSave:
   const [rows, setRows] = useState<Row[]>(card.contacts);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [checking, setChecking] = useState(false);
+  // Leaving the page ends a check, so the message is never left running behind another screen.
+  useEffect(() => () => stopEmergency(), []);
+
+  /** Says the message once, as it will sound, with none of the card: nothing opens and nothing is called. */
+  const check = () => {
+    setChecking(speakEmergency(message, typeof navigator === "undefined" ? "" : (navigator.language ?? ""), () => setChecking(false)));
+  };
 
   const change = (next: () => void) => {
     next();
@@ -63,6 +72,28 @@ export function EmergencyEditor({ card, onSave }: { card: EmergencyCard; onSave:
           The Emergency button always shows on the screen. When you press it, this is spoken in your device&apos;s voice, with or without the internet. It also offers to call your local emergency number and the people below. It stays on this device.
         </p>
       </div>
+      {canSpeak() && (
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={check} className={secondaryButton}>
+              Check your emergency message
+            </button>
+            {checking && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopEmergency();
+                  setChecking(false);
+                }}
+                className={secondaryButton}
+              >
+                Stop speaking
+              </button>
+            )}
+          </div>
+          <p className={hint}>Says it out loud once, so you can hear it. It does not open the card or call anyone.</p>
+        </div>
+      )}
       <div className="flex flex-col gap-3">
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap items-end gap-2">

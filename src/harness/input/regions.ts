@@ -24,9 +24,22 @@ function visibleText(node: Node): string {
 export function labelOf(entry: ScanEntry): string {
   const { el, label } = entry;
   if (label) return label;
+  const said = el.getAttribute("data-scan-label");
+  if (said) return said;
+  // The button that opens the menu is named for the profile ("Lena"); a switch user needs to hear what it does.
+  if (entry.group === "top" && el.hasAttribute("aria-expanded") && el.hasAttribute("aria-controls") && !/^more/i.test(el.getAttribute("aria-label") ?? "")) return "Menu";
   const named = el.getAttribute("aria-label") ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent : null);
   return (named ?? visibleText(el)).replace(/\s+/g, " ").trim() || "Control";
 }
+
+/** Where a control sits among the others of its group: smaller first, else page order. */
+export const scanOrderOf = (el: HTMLElement, base = 0): number => {
+  const n = Number(el.getAttribute("data-scan-order"));
+  return el.hasAttribute("data-scan-order") && Number.isFinite(n) ? n : base;
+};
+
+/** The panel (dialog) a control is inside, if any. */
+const panelOf = (el: Element): Element | null => el.closest("dialog");
 
 /** One step up, and back to the start after the end, so a slider can be set with one switch. */
 function stepRange(el: HTMLInputElement): void {
@@ -59,14 +72,17 @@ export function watchRegion(root: HTMLElement, group: AnyGroup, order: number, a
   const mine = new Map<HTMLElement, () => void>();
   const sync = () => {
     // The Select / Next / Stop bar is how the switch is used, not something to be scanned.
-    const now = new Set([...root.querySelectorAll<HTMLElement>(ACTIONABLE)].filter((el) => !el.closest("[data-scan-skip]")));
+    // A panel inside the region (the menu's sheet is inside the top bar) is scanned on its own, once it is open:
+    // its controls must not also join this group, or they would be taken before the panel can claim them.
+    const home = panelOf(root);
+    const now = new Set([...root.querySelectorAll<HTMLElement>(ACTIONABLE)].filter((el) => !el.closest("[data-scan-skip]") && panelOf(el) === home));
     for (const [el, dispose] of mine) {
       if (!now.has(el)) {
         dispose();
         mine.delete(el);
       }
     }
-    for (const el of now) if (!mine.has(el) && !api.has(el)) mine.set(el, api.register({ el, group, order }));
+    for (const el of now) if (!mine.has(el) && !api.has(el)) mine.set(el, api.register({ el, group, order: scanOrderOf(el, order) }));
   };
   sync();
   const observer = new MutationObserver(sync);
