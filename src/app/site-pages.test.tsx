@@ -1,0 +1,132 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { leavesDeviceItems, yourVoiceHint } from "@/components/privacy-copy";
+import { LAST_UPDATED_ISO } from "@/components/site-page";
+import AboutPage from "./about/page";
+import PrivacyPage from "./privacy/page";
+import SafetyPage from "./safety/page";
+import TermsPage from "./terms/page";
+
+const pages = [
+  ["about", AboutPage],
+  ["privacy", PrivacyPage],
+  ["terms", TermsPage],
+  ["safety", SafetyPage],
+] as const;
+
+describe.each(pages)("/%s", (_name, Page) => {
+  it("has one h1, the draft banner and a last-updated date", () => {
+    render(<Page />);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText(/Draft — needs legal review/)).toBeInTheDocument();
+    const updated = screen.getByText(/Last updated/);
+    expect(updated.textContent).toMatch(/\d{4}/);
+    expect(updated.querySelector("time")).toHaveAttribute("datetime", LAST_UPDATED_ISO);
+  });
+
+  it("is one main landmark with the other pages linked from its footer, and no skipped heading levels", () => {
+    const { container } = render(<Page />);
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const footer = screen.getByRole("contentinfo");
+    for (const [label, href] of [
+      ["About", "/about"],
+      ["Privacy", "/privacy"],
+      ["Terms", "/terms"],
+      ["Safety", "/safety"],
+    ]) {
+      expect(within(footer).getByRole("link", { name: label })).toHaveAttribute("href", href);
+    }
+    const levels = [...container.querySelectorAll("h1,h2,h3,h4")].map((h) => Number(h.tagName[1]));
+    levels.forEach((level, i) => expect(level - (levels[i - 1] ?? 0)).toBeLessThanOrEqual(1));
+  });
+
+  it("claims no compliance with any law, and has no scripts, frames or images", () => {
+    const { container } = render(<Page />);
+    expect(container.textContent).not.toMatch(/compliant|complies with|certified|HIPAA|GDPR|PIPEDA|PHIPA|CCPA|COPPA/i);
+    expect(container.querySelector("script, iframe, img")).toBeNull();
+  });
+});
+
+describe("/privacy", () => {
+  it("lists every row of What leaves this device, from privacy-copy", () => {
+    render(<PrivacyPage />);
+    const items = leavesDeviceItems("server");
+    expect(screen.getAllByRole("term")).toHaveLength(items.length);
+    for (const [feature, sentence] of items) {
+      expect(screen.getByText(feature, { selector: "dt" })).toBeInTheDocument();
+      expect(screen.getByText(sentence, { selector: "dd" })).toBeInTheDocument();
+    }
+    // The other ways to make your voice.
+    expect(screen.getByText(yourVoiceHint("on-device-ai"))).toBeInTheDocument();
+  });
+
+  it("covers the AI services, the voice service, the partner view relay, the cookie, export and delete, children and a contact", () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent ?? "";
+    expect(screen.getByRole("heading", { level: 2, name: /stays on this device/i })).toBeInTheDocument();
+    expect(text).toMatch(/AI services?/);
+    expect(text).toMatch(/the operator/i);
+    expect(text).toMatch(/model running on the operator's own computer/i);
+    expect(text).toMatch(/voice service/i);
+    expect(text).toMatch(/Partner view/);
+    expect(text).toMatch(/deleted when you stop sharing, or after 2 hours at most/i);
+    expect(text).toMatch(/onbeat_s/);
+    expect(text).toMatch(/limits/i);
+    expect(text).toMatch(/never sent to analytics/i);
+    expect(text).toMatch(/Export this profile/);
+    expect(text).toMatch(/Delete this profile/);
+    expect(text).toMatch(/not designed for children under 13/i);
+    expect(text).toMatch(/\[.*contact.*\]/i);
+  });
+});
+
+describe("/safety", () => {
+  it("says it is not a medical device, AI can be wrong, the person approves, and the emergency button's limits", () => {
+    const { container } = render(<SafetyPage />);
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/not a medical device/i);
+    expect(text).toMatch(/no diagnosis/i);
+    expect(text).toMatch(/no medical advice/i);
+    expect(text).toMatch(/AI can be wrong/i);
+    expect(text).toMatch(/cannot catch everything/i);
+    expect(text).toMatch(/You approve every action/i);
+    expect(text).toMatch(/OnBeat sends nothing on your behalf/i);
+    expect(text).toMatch(/does not call for you/i);
+    expect(text).toMatch(/911, 999 or 112/);
+    expect(text).toMatch(/not a replacement/i);
+    expect(screen.getByRole("link", { name: /textwith911\.ca/ })).toHaveAttribute("href", "https://textwith911.ca");
+  });
+});
+
+describe("/terms", () => {
+  it("is a plain-language draft: free pilot, no warranty, acceptable use, operator contact", () => {
+    const { container } = render(<TermsPage />);
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/free pilot/i);
+    expect(text).toMatch(/no warranty/i);
+    expect(screen.getByRole("heading", { level: 2, name: /acceptable use/i })).toBeInTheDocument();
+    expect(text).toMatch(/\[.*contact.*\]/i);
+  });
+});
+
+describe("/about", () => {
+  it("says what OnBeat is and who it is for, lists the abilities, has a Start link to / and links the legal pages", () => {
+    render(<AboutPage />);
+    expect(screen.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/");
+    for (const ability of ["Talk", "Words", "Partner view", "Ask OnBeat", "Read and fill", "Scripts", "Situation packs", "Emergency card"]) {
+      expect(screen.getByRole("heading", { level: 3, name: ability })).toBeInTheDocument();
+    }
+    expect(screen.getByText(/stroke/i, { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText(/spinal cord injury/i, { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /How privacy works/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /read the full privacy page/i })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: /not a medical device/i })).toHaveAttribute("href", "/safety");
+    expect(screen.getByLabelText("Your message")).toBeInTheDocument();
+  });
+
+  it("makes no testimonial, statistic or stock-photo claims", () => {
+    const { container } = render(<AboutPage />);
+    expect(container.querySelector("img, blockquote")).toBeNull();
+    expect(container.textContent).not.toMatch(/\d+\s?%|trusted by|award|testimonial/i);
+  });
+});

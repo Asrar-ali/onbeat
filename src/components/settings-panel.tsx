@@ -10,6 +10,7 @@ import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
 import type { EngineChoice } from "@/lib/voice/choices";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
+import { SiteLinks } from "./site-footer";
 import { secondaryButton } from "./ui";
 import { ResearchSection } from "./research/research-section";
 import type { KeyValue } from "@/lib/profiles/kv";
@@ -313,6 +314,12 @@ export function SettingsPanel({
       <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
       {ability && research && <ResearchSection profileId={research.profileId} kv={research.kv} ability={ability} />}
       <WhatLeavesDevice voice={voiceEngine} />
+      <section aria-labelledby="about-onbeat-heading" className="flex flex-col gap-2">
+        <h2 id="about-onbeat-heading" className="text-label font-bold">
+          About OnBeat
+        </h2>
+        <SiteLinks newTab feedback />
+      </section>
       <div className="flex flex-col gap-2">
         <h2 className="text-label font-bold">Keyboard shortcuts</h2>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-label">

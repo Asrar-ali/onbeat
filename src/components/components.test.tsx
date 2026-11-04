@@ -8,6 +8,7 @@ import { ReplyList } from "./reply-list";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { ListenControl } from "./listen-control";
 import { ResponseGap } from "./response-gap";
+import { leavesDeviceItems } from "./privacy-copy";
 import { SettingsPanel } from "./settings-panel";
 import { SettingsButton, SettingsDrawer } from "./settings-drawer";
 import type { Reply } from "@/lib/types";
@@ -326,6 +327,17 @@ describe("SettingsPanel", () => {
     expect(onCaptionSize).toHaveBeenCalledWith("xl");
   });
 
+  it("links to the pages about OnBeat and the feedback form, each in a new tab so a conversation stays open", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    const section = screen.getByRole("region", { name: "About OnBeat" });
+    for (const [label, href] of [["About", "/about"], ["Privacy", "/privacy"], ["Terms", "/terms"], ["Safety", "/safety"], ["Send feedback", "/about#feedback"]]) {
+      const link = within(section).getByRole("link", { name: `${label} (opens in a new tab)` });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    }
+  });
+
   it("has no Abilities section without a profile's abilities (a demo)", () => {
     render(<SettingsPanel {...panelProps()} />);
     expect(screen.queryByRole("region", { name: "Abilities" })).not.toBeInTheDocument();
@@ -381,7 +393,8 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel {...panelProps()} />);
     const section = within(screen.getByRole("region", { name: "What leaves this device" }));
     const features = section.getAllByRole("term").map((t) => t.textContent);
-    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Letters and forms", "Timing stats", "Everything else", "Analytics"]);
+    expect(features).toEqual(leavesDeviceItems("server").map(([feature]) => feature));
+    for (const feature of ["Words", "Ask OnBeat", "Partner view", "Scripts", "Research study", "Feedback"]) expect(features).toContain(feature);
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
     expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
     expect(said("Replies")).toMatch(/what the other person just said, the last 4 turns of the conversation \(both of you\), what you have typed, a line about the situation \(the day and time of day, the place, and the name of the person you are talking with, when you have set them\), the few notes that match, and a few of your saved phrases as style examples/);

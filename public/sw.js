@@ -4,6 +4,8 @@
  *  - Pages: the network first, but not for more than 3 seconds; then the page stored last time.
  *  - /_next/static files (named by content): from the cache, the network only for a file not seen yet.
  *  - Other files of this site (worklet, icons, manifest): from the cache and refreshed behind it.
+ *  - The pages about OnBeat (/about, /privacy, /terms, /safety): stored when the worker installs, with
+ *    the files they load, so they open offline after the first visit to anything.
  *  - /api, other sites (the model downloads, which transformers.js caches itself), and anything
  *    that isn't a plain GET: never touched, never stored.
  *
@@ -20,13 +22,18 @@ const NAVIGATION_TIMEOUT_MS = 3000;
 /** Files of older builds stay in the static cache; past this many, the oldest go. */
 const MAX_STATIC_FILES = 400;
 const MAX_WARM_FILES = 200;
+/** Public pages with no session and nothing personal in them: kept ready from the first visit. */
+const PRECACHE_PAGES = ["/about", "/privacy", "/terms", "/safety"];
+/** The files a stored page asks for, as they appear in its HTML. */
+const PAGE_ASSET = /(?:href|src)="(\/_next\/static\/[^"]+)"/g;
 const STATIC_FILE = /\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|jpe?g|gif|webp|avif|ico|webmanifest|wasm)$/i;
 /** Vary headers on a stored response must not stop it matching. */
 const MATCH = { ignoreVary: true };
 
-self.addEventListener("install", () => {
+self.addEventListener("install", (event) => {
   // The new worker serves from its first moment; stored files are named by content, so old pages still work.
   self.skipWaiting();
+  event.waitUntil(precachePages());
 });
 
 self.addEventListener("activate", (event) => {
@@ -152,6 +159,27 @@ async function warm(pageUrl, assets) {
       if (await cache.match(href, MATCH)) return;
       const response = await fetch(href);
       await keep(cacheName, href, response);
+    }),
+  );
+}
+
+/** Stores the pages about OnBeat and the files they load. A page that can't be fetched now is stored when it is next visited; installing never fails over it. */
+async function precachePages() {
+  await Promise.allSettled(
+    PRECACHE_PAGES.map(async (path) => {
+      const href = new URL(path, self.location.origin).href;
+      const response = await fetch(href);
+      if (!storable(response)) return;
+      const html = await response.clone().text();
+      await put(SHELL_CACHE, href, response);
+      const files = [...html.matchAll(PAGE_ASSET)].map((m) => new URL(m[1], self.location.origin).href).slice(0, MAX_WARM_FILES);
+      await Promise.allSettled(
+        files.map(async (file) => {
+          const cache = await caches.open(STATIC_CACHE);
+          if (await cache.match(file, MATCH)) return;
+          await keep(STATIC_CACHE, file, await fetch(file));
+        }),
+      );
     }),
   );
 }
