@@ -9,7 +9,7 @@ import { forgetSettings, getSettings, setOffTheRecord } from "@/lib/settings";
 import { clearCapacityChanges, readCapacityChanges, recordCapacityMode } from "./capacity-log";
 import { buildStudyExport, collectStudyExport } from "./export";
 import { joinStudy, leaveStudy } from "./membership";
-import { CONSENT_VERSION, forgetStudy, getStudy, isStudyCode, normalizeStudyCode } from "./study";
+import { consentVersion, forgetStudy, getStudy, isStudyCode, normalizeStudyCode } from "./study";
 
 const T0 = Date.UTC(2026, 10, 2, 12, 0, 0);
 
@@ -35,8 +35,8 @@ describe("joining and leaving", () => {
   it("is not in a study until joined; joining keeps the code, the time and the consent version, and turns timing stats on", () => {
     expect(getStudy()).toBeNull();
     const s = joinStudy("klarner-01", T0);
-    expect(s).toEqual({ code: "KLARNER-01", joinedAt: T0, consentVersion: CONSENT_VERSION });
-    expect(CONSENT_VERSION).toBe("2026-11-draft");
+    expect(s).toEqual({ code: "KLARNER-01", joinedAt: T0, consentVersion: consentVersion() });
+    expect(consentVersion()).toMatch(/^2026-11-b-/);
     expect(getStudy()).toEqual(s);
     expect(getSettings().metricsLog).toBe(true);
     forgetStudy();
@@ -141,7 +141,7 @@ describe("the export", () => {
     expect(out).toEqual({
       v: 1,
       kind: "onbeat-study",
-      study: { code: "KLARNER-01", joinedAt: T0, consentVersion: "2026-11-draft" },
+      study: { code: "KLARNER-01", joinedAt: T0, consentVersion: "2026-11-b-none" },
       exportedAt: T0 + 9000,
       events: [
         { type: "partner_turn_end", at: T0 + 100 },
@@ -176,7 +176,7 @@ describe("the export", () => {
 
   it("drops anything that is not an allowed field or value, whatever is passed in", () => {
     const out = buildStudyExport({
-      study: { code: "KLARNER-01", joinedAt: T0, consentVersion: CONSENT_VERSION },
+      study: { code: "KLARNER-01", joinedAt: T0, consentVersion: consentVersion() },
       events: [
         { type: "audio_start", at: T0 + 1, study: "KLARNER-01", text: "secret" } as never,
         { type: "audio_start", at: T0 + 2, study: "OTHER-CODE" },

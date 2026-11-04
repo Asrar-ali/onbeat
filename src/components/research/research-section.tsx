@@ -5,6 +5,7 @@ import type { AbilityProfile } from "@/harness/ability/types";
 import { Selectable } from "@/harness/input/selectable";
 import { joinStudy, leaveStudy } from "@/harness/research/membership";
 import { getStudy, subscribeStudy } from "@/harness/research/study";
+import { getStudyConfig, type StudyConfig } from "@/harness/research/study-config";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { hint, primaryButton, secondaryButton } from "../ui";
 import { JoinStudy } from "./join-study";
@@ -16,6 +17,8 @@ interface Props {
   ability: AbilityProfile;
   /** Hands the study file to the person. Default: a download. */
   saveFile?: (name: string, json: string) => void;
+  /** The study's contact and REB number. Default: from the build's environment. Without them a study cannot be joined. */
+  config?: StudyConfig | null;
 }
 
 const when = (at: number) => new Date(at).toLocaleDateString([], { dateStyle: "medium" });
@@ -24,7 +27,7 @@ const when = (at: number) => new Date(at).toLocaleDateString([], { dateStyle: "m
  * Settings, Research study: join with a code, save the study file, leave. It sits inside the Settings
  * panel and not in a second panel on top of it, so a switch can reach all of it.
  */
-export function ResearchSection({ profileId, kv, ability, saveFile }: Props) {
+export function ResearchSection({ profileId, kv, ability, saveFile, config = getStudyConfig() }: Props) {
   const study = useSyncExternalStore(subscribeStudy, getStudy, () => null);
   const [step, setStep] = useState<"idle" | "joining" | "leaving">("idle");
   const [busy, setBusy] = useState(false);
@@ -39,6 +42,9 @@ export function ResearchSection({ profileId, kv, ability, saveFile }: Props) {
     }
   }
 
+  // No study to join until the lab has given a contact and an ethics number. Someone already in a study can still save and leave.
+  if (!study && !config) return null;
+
   return (
     <section aria-labelledby="research-heading" className="flex flex-col gap-3">
       <h2 id="research-heading" className="text-label font-bold">
@@ -52,8 +58,9 @@ export function ResearchSection({ profileId, kv, ability, saveFile }: Props) {
           </Selectable>
         </>
       )}
-      {!study && step === "joining" && (
+      {!study && step === "joining" && config && (
         <JoinStudy
+          config={config}
           onJoin={(code) => {
             joinStudy(code);
             setStep("idle");
@@ -74,13 +81,13 @@ export function ResearchSection({ profileId, kv, ability, saveFile }: Props) {
           ) : (
             <div role="group" aria-label="Leave the study?" className="flex flex-col gap-3 border-l-4 border-edge pl-3">
               <p className="text-body font-bold">Leave the study?</p>
-              <p className="text-body">Your study code is removed. Nothing more is tagged. Do you want to delete the stats kept during the study?</p>
+              <p className="text-body">Your study code is removed. Nothing new is added to the study file. Do you want to delete what was kept during the study?</p>
               <div className="flex flex-wrap gap-3">
                 <Selectable group="top" order={31} disabled={busy} onSelect={() => void leave(true)} className={primaryButton}>
-                  Leave and delete my stats
+                  Leave and delete what was kept
                 </Selectable>
                 <Selectable group="top" order={32} disabled={busy} onSelect={() => void leave(false)} className={secondaryButton}>
-                  Leave and keep my stats
+                  Leave and keep it on this device
                 </Selectable>
                 <Selectable group="top" order={33} disabled={busy} onSelect={() => setStep("idle")} className={secondaryButton}>
                   Stay in the study

@@ -5,6 +5,7 @@ import type { AbilityProfile } from "@/harness/ability/types";
 import { Selectable } from "@/harness/input/selectable";
 import { collectStudyExport, type StudyExport as StudyFile } from "@/harness/research/export";
 import type { KeyValue } from "@/lib/profiles/kv";
+import { STUDY_FILE_STAYS } from "../privacy-copy";
 import { hint, secondaryButton } from "../ui";
 
 interface Props {
@@ -65,13 +66,13 @@ export function StudyExport({ profileId, kv, ability, save = downloadFile }: Pro
       <h3 className="text-label font-bold">Your study file</h3>
       {file && (
         <ul className="list-disc pl-6 text-label">
-          <li>{count(file.events.length, "timing event", "timing events")}</li>
+          <li>{count(file.events.length, "time record", "time records")}</li>
           <li>{count(file.capacityChanges.length, "screen change", "screen changes")}</li>
-          <li>{count(file.ledger.length, "line in your record", "lines in your record")}, no words</li>
-          <li>Your ability choices</li>
+          <li>{count(file.ledger.length, "line", "lines")}, no words</li>
+          <li>The choices you made about how you use OnBeat</li>
         </ul>
       )}
-      <p className={hint}>It never has what you said or typed. OnBeat sends nothing. You choose if you share the file.</p>
+      <p className={hint}>It never has what you said or typed. {STUDY_FILE_STAYS} You choose if you share the file.</p>
       <Selectable group="top" order={20} onSelect={() => void onSave()} disabled={!file} className={`${secondaryButton} self-start`}>
         Save study file
       </Selectable>
