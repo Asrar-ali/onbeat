@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { keyFromHash, PARTNER_KEY_HEADER, PARTNER_TIPS, TYPED_TEXT_MAX } from "@/harness/partner/protocol";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { keyFromHash, nameFromHash, PARTNER_KEY_HEADER, PARTNER_TIPS, TYPED_TEXT_MAX } from "@/harness/partner/protocol";
 import { followStream } from "@/harness/partner/sse-client";
 import { hint, primaryButton } from "./ui";
 
@@ -15,6 +15,8 @@ const LINES_SHOWN = 50;
 interface Line {
   id: number;
   text: string;
+  /** Typed on this page, so it sits on the right, where the reader's own words go. */
+  mine?: boolean;
 }
 
 const CONNECTION_TEXT: Record<Connection, string> = {
@@ -22,12 +24,39 @@ const CONNECTION_TEXT: Record<Connection, string> = {
   live: "",
   reconnecting: "Reconnecting…",
   unavailable: "Sharing isn't available right now. Trying again…",
-  ended: "This conversation has ended",
+  ended: "This conversation has ended. Thank you.",
   gone: "This conversation has ended, or this link isn't right.",
   invalid: "This link isn't right. Ask them to show the code again.",
 };
 
-const PAUSED_TEXT = "Sharing is paused";
+/** What the page calls the person sharing when the link carries no name. */
+export const UNNAMED_SHARER = "The person sharing";
+
+/**
+ * The page's words, from the point of view of the person who opened it. `name` is the sharer's name
+ * from the link; without one the words say "they" and "the person sharing".
+ */
+export function partnerCopy(name: string) {
+  const who = name || UNNAMED_SHARER;
+  const them = name || "them";
+  return {
+    who,
+    heading: (ended: boolean) => (name ? `${name} ${ended ? "shared" : "is sharing"} this conversation with you.` : `This conversation ${ended ? "was" : "is being"} shared with you.`),
+    intro: name ? `You can read what ${name} says here, and type back below.` : "You can read what they say here, and type back below.",
+    pausedText: `${who} paused sharing. It starts again by itself.`,
+    capturesHeading: "Your words",
+    capturesHint: name ? `What ${name}'s phone heard you say.` : "What their phone heard you say.",
+    capturesEmpty: "Your words appear here when you speak.",
+    repliesHeading: name ? `What ${name} says back` : "What they say back",
+    repliesEmpty: name ? `What ${name} says back appears here.` : "What they say back appears here.",
+    typing: name ? `${name} is typing\u2026` : "They are typing\u2026",
+    typeHeading: `Type to ${them}`,
+    typeHint: name ? `This shows on ${name}'s phone.` : "This shows on their phone.",
+    sent: `Sent to ${them}.`,
+    tipsHeading: `Tips for talking with ${them}`,
+    footer: `Your words, what you type and what ${name || "they"} ${name ? "says" : "say"} pass through OnBeat's server while sharing is on. They are deleted when sharing stops.`,
+  };
+}
 
 const subscribeHash = (onChange: () => void) => {
   window.addEventListener("hashchange", onChange);
@@ -40,10 +69,12 @@ const subscribeHash = (onChange: () => void) => {
  * is all it holds. The key is in the link's fragment (#k=…), which the browser never sends to a
  * server, and the page sends it in a header. `partnerKey` is for tests; the page reads the fragment.
  */
-export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: string }) {
+export function PartnerView({ code, partnerKey, sharerName }: { code: string; partnerKey?: string; sharerName?: string }) {
   // null until the page is in the browser, so the server's page never claims the link is wrong.
   const fromLink = useSyncExternalStore<string | null>(subscribeHash, () => keyFromHash(window.location.hash), () => null);
   const key = partnerKey ?? fromLink;
+  const fromLinkName = useSyncExternalStore<string>(subscribeHash, () => nameFromHash(window.location.hash), () => "");
+  const copy = partnerCopy(sharerName ?? fromLinkName);
   const url = `/api/partner/${code}`;
 
   const [connection, setConnection] = useState<Connection>("connecting");
@@ -116,34 +147,34 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: s
     };
   }, [url, key]);
 
-  const send = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
-      const text = message.trim();
-      if (!text || !key || sendState === "sending") return;
-      setSendState("sending");
-      try {
-        const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", [PARTNER_KEY_HEADER]: key }, body: JSON.stringify({ text }) });
-        if (res.ok) {
-          setMessage("");
-          setSendState("sent");
-        } else if (res.status === 410) {
-          setConnection("ended");
-          setSendState("idle");
-        } else if (res.status === 404) {
-          setConnection("gone");
-          setSendState("idle");
-        } else setSendState(res.status === 429 ? "slow" : res.status === 409 ? "paused" : "failed");
-      } catch {
-        setSendState("failed");
-      }
-    },
-    [message, key, sendState, url],
-  );
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = message.trim();
+    if (!text || !key || sendState === "sending") return;
+    setSendState("sending");
+    try {
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", [PARTNER_KEY_HEADER]: key }, body: JSON.stringify({ text }) });
+      if (res.ok) {
+        setMessage("");
+        setSendState("sent");
+        const id = nextId.current++;
+        setLines((all) => [...all, { id, text, mine: true }].slice(-LINES_SHOWN));
+      } else if (res.status === 410) {
+        setConnection("ended");
+        setSendState("idle");
+      } else if (res.status === 404) {
+        setConnection("gone");
+        setSendState("idle");
+      } else setSendState(res.status === 429 ? "slow" : res.status === 409 ? "paused" : "failed");
+    } catch {
+      setSendState("failed");
+    }
+  };
 
   const effective: Connection = key === "" ? "invalid" : connection;
   const over = effective === "ended" || effective === "gone" || effective === "invalid";
-  const status = effective === "live" && sharingPaused ? PAUSED_TEXT : CONNECTION_TEXT[effective];
+  const status = effective === "live" && sharingPaused ? copy.pausedText : CONNECTION_TEXT[effective];
+  const unclear = effective === "gone" || effective === "invalid";
 
   return (
     <main id="main" className="mx-auto flex w-full max-w-[44rem] flex-col gap-6 px-4 py-6 pb-[calc(env(safe-area-inset-bottom)+2rem)]">
@@ -151,7 +182,8 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: s
         <p className="text-label font-bold text-muted" translate="no">
           OnBeat
         </p>
-        <h1 className="text-reply font-bold">Live conversation</h1>
+        <h1 className="text-reply font-bold">{unclear ? "Live conversation" : copy.heading(effective === "ended")}</h1>
+        {over ? null : <p className="text-body">{copy.intro}</p>}
         <p role="status" aria-label="Connection" className={`text-body ${over || sharingPaused ? "font-bold" : "text-muted"} min-h-[1.875rem]`}>
           {status}
         </p>
@@ -159,25 +191,33 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: s
 
       <section aria-labelledby="captions-heading" className="flex flex-col gap-2 border-l-4 border-partner pl-4">
         <h2 id="captions-heading" className="text-label font-bold text-partner">
-          Captions
+          {copy.capturesHeading}
         </h2>
-        <p className="text-label text-muted">What the app heard you say.</p>
+        <p className="text-label text-muted">{copy.capturesHint}</p>
         <p className={`min-h-[5rem] [overflow-wrap:anywhere] ${caption ? "text-caption font-medium" : "text-body text-muted"}`}>
-          {caption || "Captions appear here when you speak."}
+          {caption || copy.capturesEmpty}
         </p>
       </section>
 
       <section id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3">
         <h2 id="replies-heading" className="text-label font-bold">
-          Their replies
+          {copy.repliesHeading}
         </h2>
         <div role="log" aria-labelledby="replies-heading" className="flex flex-col gap-3">
           {lines.length === 0 ? (
-            <p className="text-body text-muted">Their replies appear here.</p>
+            <p className="text-body text-muted">{copy.repliesEmpty}</p>
           ) : (
             <ol className="flex flex-col gap-3">
               {lines.map((line) => (
-                <li key={line.id} className="max-w-[92%] self-end rounded-[1.25rem] rounded-br-md bg-bubble px-4 py-3 text-caption text-on-bubble shadow-lift [overflow-wrap:anywhere]">
+                <li
+                  key={line.id}
+                  className={`max-w-[92%] px-4 py-3 text-caption [overflow-wrap:anywhere] ${
+                    line.mine
+                      ? "self-end rounded-[1.25rem] rounded-br-md border-2 border-partner bg-surface text-ink"
+                      : "self-start rounded-[1.25rem] rounded-bl-md bg-bubble text-on-bubble shadow-lift"
+                  }`}
+                >
+                  {line.mine ? <span className="sr-only">You wrote: </span> : null}
                   {line.text}
                 </li>
               ))}
@@ -185,14 +225,14 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: s
           )}
         </div>
         <p role="status" aria-label="Typing" className="min-h-[1.875rem] text-body text-muted">
-          {typing ? "They are typing…" : null}
+          {typing ? copy.typing : null}
         </p>
       </section>
 
       {over ? null : (
         <section aria-labelledby="type-heading" className="flex flex-col gap-2">
           <h2 id="type-heading" className="text-label font-bold">
-            Type it to me
+            {copy.typeHeading}
           </h2>
           <form onSubmit={(e) => void send(e)} className="flex flex-col gap-3">
             <label htmlFor="partner-message" className="text-body">
@@ -209,12 +249,13 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: s
               }}
               className="min-h-28 w-full rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted"
             />
+            <p className={hint}>{copy.typeHint}</p>
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" className={primaryButton} disabled={sendState === "sending"}>
                 Send
               </button>
               <p role="status" className={hint}>
-                {sendState === "sent" ? "Sent." : null}
+                {sendState === "sent" ? copy.sent : null}
               </p>
               {sendState === "failed" || sendState === "slow" || sendState === "paused" ? (
                 <p role="alert" className="text-body font-bold">
@@ -226,9 +267,10 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: s
         </section>
       )}
 
+      {over ? null : (
       <section aria-labelledby="tips-heading" className="flex flex-col gap-2 rounded-control border-2 border-edge bg-surface p-4">
         <h2 id="tips-heading" className="text-label font-bold">
-          Tips for talking with them
+          {copy.tipsHeading}
         </h2>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-body">
           {PARTNER_TIPS.map((tip) => (
@@ -236,6 +278,8 @@ export function PartnerView({ code, partnerKey }: { code: string; partnerKey?: s
           ))}
         </ul>
       </section>
+      )}
+      <p className={hint}>{copy.footer}</p>
     </main>
   );
 }

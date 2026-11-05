@@ -54,9 +54,13 @@ export const OFF_THE_RECORD_ON = "Off the record. No notes are suggested and cap
 export const ASK_ONBEAT_HINT =
   "Only when you use Ask OnBeat. With each turn, OnBeat's server passes to its AI service the conversation so far (what you typed, and any letter, form or lines from the other person that it read for you), what its tools found, the few notes that fit, a short summary of how you use OnBeat, and the situation pack you picked. In a health pack, a second AI check may read a draft before it is shown. Anything that saves something or leaves OnBeat waits for your approval, and OnBeat sends nothing on your behalf: a text, email, call or calendar entry opens in your own app and you press send.";
 
+import { STUDY_FILE_STAYS, STUDY_STILL_SENT } from "@/harness/research/study-copy";
+
+export { STUDY_FILE_STAYS, STUDY_STILL_SENT };
+
 /** What the partner view relays and keeps (src/harness/partner). */
 export const PARTNER_VIEW_HINT =
-  "Only when you start sharing, each time. Captions of what they say, the lines you speak and whether you are typing are passed through OnBeat's server to their phone, which opens a link with a private key. A line they type comes back the same way. It is kept in the server's memory, or in the operator's Upstash Redis store when one is set up. It is deleted when you stop sharing, or after 2 hours at most. A short \"ended\" marker with no words is kept for up to 10 minutes. Sharing pauses while a conversation is off the record.";
+  "Only when you start sharing, each time. Captions of what they say, the lines you speak and whether you are typing are passed through OnBeat's server to their phone, which opens a link with a private key. The link also holds your profile name, so their page can say who is sharing; the name stays in the link and is not sent to the server. A line they type comes back the same way. It is kept in the server's memory, or in the operator's Upstash Redis store when one is set up. It is deleted when you stop sharing, or after 2 hours at most. A short \"ended\" marker with no words is kept for up to 10 minutes. Sharing pauses while a conversation is off the record.";
 
 /**
  * Every way words or sound leave the device, in plain sentences: the rows of "What leaves this device" in
@@ -97,7 +101,7 @@ export const leavesDeviceItems = (voice: EngineChoice = "server"): [feature: str
   ],
   [
     "Research study",
-    "Only if you join one. OnBeat sends nothing. Everything stays on this device. You can save a file with the study code, when you joined, your ability settings (typing, hands, speech, hearing, vision, reading and how you press things), the times and counts of what you did, when the screen changed how much it asks of you, and how each line was made. It never has any words in it. You choose if you share it, and with whom.",
+    `Only if you join one. ${STUDY_FILE_STAYS} OnBeat sends the file nowhere. ${STUDY_STILL_SENT} The file has the study code, when you joined, your ability settings (typing, hands, speech, hearing, vision, reading and how you press things), the times and counts of what you did, when the screen changed how much it asks of you, and a record of each thing you said: when, and whether you typed or picked it. It never has any words in it. You choose if you share it, and with whom.`,
   ],
   [
     "Feedback",

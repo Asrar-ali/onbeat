@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { PartnerShareSheet, type PartnerShareRoom } from "./partner-share";
+import { PartnerShareSheet, SharingBar, type PartnerShareRoom } from "./partner-share";
 
 const off: PartnerShareRoom = { status: "off", message: null, code: null, link: null, start: vi.fn(async () => {}), stop: vi.fn(async () => {}) };
 const live: PartnerShareRoom = { ...off, status: "live", code: "ABC234", link: "http://localhost:3000/p/ABC234?k=partner-key" };
@@ -58,5 +58,45 @@ describe("PartnerShareSheet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
     expect(writeText).toHaveBeenCalledWith("http://localhost:3000/p/ABC234?k=partner-key");
     expect(await screen.findByText("Link copied.")).toBeInTheDocument();
+  });
+});
+
+describe("after Start sharing", () => {
+  it("has Done, back to talking at the top of the sheet, which closes it and leaves the room live", async () => {
+    const onClose = vi.fn();
+    const stop = vi.fn(async () => {});
+    render(<PartnerShareSheet open onClose={onClose} room={{ ...live, stop }} offTheRecord={false} />);
+    const sheet = screen.getByRole("dialog", { name: "Share on their phone" });
+    const buttons = within(sheet).getAllByRole("button");
+    const done = within(sheet).getByRole("button", { name: "Done, back to talking" });
+    expect(buttons.indexOf(done)).toBeLessThanOrEqual(1);
+    await userEvent.click(done);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+    expect(within(sheet).getByText(/it appears in your conversation, marked as typed on their phone/i)).toBeInTheDocument();
+  });
+
+  it("has no Done before sharing starts", () => {
+    render(<PartnerShare room={off} offTheRecord={false} />);
+    expect(screen.queryByRole("button", { name: "Done, back to talking" })).not.toBeInTheDocument();
+  });
+});
+
+describe("SharingBar", () => {
+  it("says sharing is on and who can see, with Pause and Stop", async () => {
+    const onPause = vi.fn();
+    const onStop = vi.fn();
+    render(<SharingBar name="Maria" paused={false} onPause={onPause} onStop={onStop} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Sharing on. Maria can see your words.");
+    await userEvent.click(screen.getByRole("button", { name: "Pause sharing" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("says paused, offers Resume, and falls back to They without a name", () => {
+    render(<SharingBar paused onPause={() => {}} onStop={() => {}} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Sharing paused. They cannot see your words.");
+    expect(screen.getByRole("button", { name: "Resume sharing" })).toHaveAttribute("aria-pressed", "true");
   });
 });

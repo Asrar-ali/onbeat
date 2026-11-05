@@ -62,7 +62,7 @@ function QrCode({ text }: { text: string }) {
   );
 }
 
-function Contents({ room, offTheRecord }: { room: PartnerShareRoom; offTheRecord: boolean }) {
+function Contents({ room, offTheRecord, onDone }: { room: PartnerShareRoom; offTheRecord: boolean; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   const busy = room.status === "starting";
 
@@ -90,9 +90,14 @@ function Contents({ room, offTheRecord }: { room: PartnerShareRoom; offTheRecord
   const link = room.link;
   return (
     <div className="mx-auto flex w-full max-w-[40rem] flex-col gap-4">
+      <button type="button" className={primaryButton} onClick={onDone}>
+        Done, back to talking
+      </button>
       <p className="text-body font-bold">{offTheRecord ? "Paused. Off the record is on, so nothing is shared." : "Sharing is on. They see captions and your lines."}</p>
       <QrCode text={link} />
       <p className="text-body">Ask them to point their phone camera at the code.</p>
+      <p className={hint}>Your name is in the link, so their page can say who is sharing. The name does not go to OnBeat&apos;s server.</p>
+      <p className={hint}>If they type a message, it appears in your conversation, marked as typed on their phone. Sharing stays on until you stop it. The bar at the top of your screen has Pause and Stop.</p>
       <div className="flex flex-col gap-1">
         <label htmlFor="partner-link" className="text-label font-bold">
           Link for their phone
@@ -136,7 +141,29 @@ export const SHARING_LABEL = "Sharing on their phone";
 export function PartnerShareSheet({ open, onClose, room, offTheRecord }: { open: boolean; onClose: () => void; room: PartnerShareRoom; offTheRecord: boolean }) {
   return (
     <Sheet open={open} onClose={onClose} title={SHARE_LABEL} closeLabel="Close sharing">
-      <Contents room={room} offTheRecord={offTheRecord} />
+      <Contents room={room} offTheRecord={offTheRecord} onDone={onClose} />
     </Sheet>
+  );
+}
+
+/**
+ * The bar that stays on the conversation screen while a room is live, so sharing is never out of sight:
+ * "Sharing on. Maria can see your words." with Pause (off the record) and Stop. Mount it above the
+ * conversation, where `sharing` is true: `{sharing && <SharingBar name={pickedPartner} paused={settings.offTheRecord} onPause={...} onStop={() => void partnerRoom.stop()} />}`.
+ * `name` is who the person is talking with, when picked; without one it says "They".
+ */
+export function SharingBar({ name, paused, onPause, onStop }: { name?: string; paused: boolean; onPause: () => void; onStop: () => void }) {
+  return (
+    <section aria-label="Sharing" className="flex flex-wrap items-center gap-3 border-b-2 border-partner bg-surface px-4 py-2">
+      <p role="status" className="min-w-0 flex-1 text-label font-bold">
+        {paused ? `Sharing paused. ${name ?? "They"} cannot see your words.` : `Sharing on. ${name ?? "They"} can see your words.`}
+      </p>
+      <button type="button" className={secondaryButton} aria-pressed={paused} aria-label={paused ? "Resume sharing" : "Pause sharing"} onClick={onPause}>
+        {paused ? "Resume" : "Pause"}
+      </button>
+      <button type="button" className={secondaryButton} aria-label="Stop sharing" onClick={onStop}>
+        Stop
+      </button>
+    </section>
   );
 }
