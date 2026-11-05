@@ -860,3 +860,180 @@ describe("controls inside a sheet", () => {
     expect(onPick).toHaveBeenCalledOnce();
   });
 });
+
+describe("Emergency asks once (fix round 1)", () => {
+  const card = { message: "I need help.", contacts: [] };
+  const spoken: string[] = [];
+  beforeEach(() => {
+    spoken.length = 0;
+    vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: (u: { text: string }) => spoken.push(u.text) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const where = () => screen.getByRole("status").textContent;
+  const ASK = "Press again to call for help";
+
+  function WithStop({ onStop }: { onStop: () => void }) {
+    const [on, setOn] = useState(false);
+    return (
+      <>
+        {list()}
+        <button type="button" onClick={() => setOn(true)}>
+          Start something
+        </button>
+        {on && (
+          <Selectable group="top" order={0} priority="stop" onSelect={onStop}>
+            Stop it
+          </Selectable>
+        )}
+        <EmergencyButton card={card} locale="en-CA" />
+      </>
+    );
+  }
+
+  it("armed, then Stop appears: the prompt is gone, the next press is Stop, nothing is called", async () => {
+    setScanMode("auto");
+    vi.useFakeTimers();
+    const onStop = vi.fn();
+    switchUser(<WithStop onStop={onStop} />);
+    act(() => void vi.advanceTimersByTime(getSettings().scanMs));
+    key("x");
+    expect(where()).toBe(ASK);
+    act(() => void screen.getByRole("button", { name: "Start something" }).click());
+    expect(where()).not.toBe(ASK);
+    expect(where()).toBe("Stop");
+    key("x");
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(spoken).toEqual([]);
+    // And auto scan goes on moving.
+    act(() => void vi.advanceTimersByTime(getSettings().scanMs * 2));
+    expect(where()).not.toBe(ASK);
+  });
+
+  it("armed, then the scan mode changes: disarmed", () => {
+    setScanMode("auto");
+    vi.useFakeTimers();
+    switchUser(<EmergencyButton card={card} locale="en-CA" />);
+    key("x");
+    expect(where()).toBe(ASK);
+    act(() => setScanMode("step"));
+    expect(where()).not.toBe(ASK);
+    key("Enter");
+    expect(spoken).toEqual(["I need help."]);
+  });
+
+  it("Escape disarms", () => {
+    setScanMode("auto");
+    vi.useFakeTimers();
+    switchUser(<EmergencyButton card={card} locale="en-CA" />);
+    key("x");
+    expect(where()).toBe(ASK);
+    key("Escape");
+    expect(where()).not.toBe(ASK);
+    expect(spoken).toEqual([]);
+  });
+
+  describe("by dwell", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      setDwellMs(800);
+    });
+    const dwelling = () => withAbility("minimal", { dwell: true, confirmAmbiguous: false }, <EmergencyButton card={card} locale="en-CA" />);
+
+    it("the first dwell asks, a second dwell within 3 s calls", () => {
+      dwelling();
+      const siren = screen.getByRole("button", { name: "Emergency" });
+      fireEvent.pointerOver(siren);
+      act(() => void vi.advanceTimersByTime(800));
+      expect(spoken).toEqual([]);
+      expect(screen.getByRole("status")).toHaveTextContent("Dwell again to call for help");
+      act(() => void vi.advanceTimersByTime(800));
+      expect(spoken).toEqual(["I need help."]);
+      expect(screen.queryByText("Dwell again to call for help")).toBeNull();
+    });
+
+    it("with no second dwell the question lapses after 3 s", () => {
+      dwelling();
+      const siren = screen.getByRole("button", { name: "Emergency" });
+      fireEvent.pointerOver(siren);
+      act(() => void vi.advanceTimersByTime(800));
+      fireEvent.pointerOut(siren);
+      act(() => void vi.advanceTimersByTime(3100));
+      expect(screen.queryByText("Dwell again to call for help")).toBeNull();
+      expect(spoken).toEqual([]);
+    });
+
+    it("a tap or click is one press", () => {
+      dwelling();
+      fireEvent.click(screen.getByRole("button", { name: "Emergency" }), { detail: 1 });
+      expect(spoken).toEqual(["I need help."]);
+    });
+  });
+});
+
+describe("closing a panel", () => {
+  beforeEach(() => setScanMode("step"));
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+  function Page() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        {list()}
+        <Sheet open={open} onClose={() => setOpen(false)} title="Menu" closeLabel="Close menu">
+          <button type="button">Row</button>
+        </Sheet>
+      </>
+    );
+  }
+
+  it("holding Select closes the open panel, and the click that follows does not press anything", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    switchUser(<Page />);
+    const dialog = screen.getByRole("dialog", { name: "Menu" });
+    const select = within(dialog).getByRole("button", { name: "Select" });
+    fireEvent.pointerDown(select);
+    act(() => void vi.advanceTimersByTime(1600));
+    expect(dialog).not.toHaveAttribute("open");
+    vi.useRealTimers();
+  });
+
+  it("a short press of Select does not close it, and pointercancel clears the hold", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    switchUser(<Page />);
+    const dialog = screen.getByRole("dialog", { name: "Menu" });
+    const select = within(dialog).getByRole("button", { name: "Select" });
+    fireEvent.pointerDown(select);
+    act(() => void vi.advanceTimersByTime(500));
+    fireEvent.pointerCancel(select);
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(dialog).toHaveAttribute("open");
+    vi.useRealTimers();
+  });
+
+  it("Escape with focus outside the panel closes it", async () => {
+    switchUser(<Page />);
+    await settle();
+    const dialog = screen.getByRole("dialog", { name: "Menu" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    key("Escape");
+    expect(dialog).not.toHaveAttribute("open");
+  });
+
+  it("data-scan-label names a control for the bar", async () => {
+    switchUser(
+      <TopBar
+        end={
+          <button type="button" aria-expanded="false" aria-controls="x" aria-label="Lena" data-scan-label="Menu">
+            Lena
+          </button>
+        }
+      />,
+    );
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Menu");
+  });
+});

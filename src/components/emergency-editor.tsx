@@ -75,12 +75,14 @@ export function EmergencyEditor({ card, onSave }: { card: EmergencyCard; onSave:
       {canSpeak() && (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={check} className={secondaryButton}>
+            <button type="button" onClick={check} disabled={!message.trim()} className={secondaryButton}>
               Check your emergency message
             </button>
             {checking && (
               <button
                 type="button"
+                // First in the scan while it speaks, wherever it sits on the page.
+                data-scan-order={-1}
                 onClick={() => {
                   stopEmergency();
                   setChecking(false);

@@ -19,6 +19,13 @@ interface Scan {
   stop: boolean;
 }
 
+/** Emergency has been pressed once and waits for the second press: which control, by which way, in which scan mode. */
+interface Armed {
+  id: string;
+  by: "scan" | "dwell";
+  mode: "auto" | "step";
+}
+
 const NONE: Scan = { pos: null, layout: [], labels: {}, stop: false };
 /** In auto scan, Emergency needs a second press this soon after the first. */
 export const EMERGENCY_ARM_MS = 3000;
@@ -57,12 +64,13 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   /** Auto scan: Emergency has been pressed once and waits for the second press. */
   const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const heldClosed = useRef(false);
-  const [armed, setArmed] = useState(false);
-  const armedRef = useRef(false);
-  const arm = useCallback((on: boolean) => {
-    armedRef.current = on;
-    setArmed(on);
+  const [armed, setArmed] = useState<Armed | null>(null);
+  const armedRef = useRef<Armed | null>(null);
+  const arm = useCallback((next: Armed | null) => {
+    armedRef.current = next;
+    setArmed(next);
   }, []);
+  useEffect(() => () => clearTimeout(held.current), []);
   const modeRef = useRef<"auto" | "step">("auto");
   const [question, setQuestion] = useState<{ el: HTMLElement; label: string }[] | null>(null);
 
@@ -110,10 +118,18 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       // When Stop or a card appears or goes, the highlight starts again from the first group.
       const lead = (l: typeof layout) => (isUrgent(l[0]?.group) ? l[0].group : null);
       // A panel opening or closing starts the highlight again too: what it was on is no longer there.
-      const pos = lead(layout) !== lead(prev.layout) || isModalLayout(layout) !== isModalLayout(prev.layout) ? startPos(layout) : clampPos(prev.pos, layout);
+      const moved = lead(layout) !== lead(prev.layout) || isModalLayout(layout) !== isModalLayout(prev.layout);
+      const pos = moved ? startPos(layout) : clampPos(prev.pos, layout);
+      // The question belongs to one control: once the highlight is elsewhere (or the layout changed) it is gone, and scanning goes on.
+      const a = armedRef.current;
+      if (a) {
+        const g = pos ? layout[pos.g] : undefined;
+        const on = !g || !pos ? undefined : pos.level === "item" ? g.ids[pos.i] : g.ids.length === 1 ? g.ids[0] : undefined;
+        if (moved || (a.by === "scan" && on !== a.id)) arm(null);
+      }
       return { layout, labels, stop, pos };
     });
-  }, [commit, layoutNow]);
+  }, [commit, layoutNow, arm]);
 
   const api = useMemo<ScanApi>(
     () => ({
@@ -149,13 +165,14 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       const result = stepScan(before, event, layout);
       commit({ layout, labels, stop, pos: result.pos });
       const chosen = result.activate ? byId.get(result.activate) : undefined;
-      if (chosen?.group === "emergency" && modeRef.current === "auto" && !armedRef.current) {
+      const again = armedRef.current;
+      if (chosen?.group === "emergency" && modeRef.current === "auto" && !(again?.by === "scan" && again.mode === "auto" && again.id === idOf(chosen.el))) {
         // It speaks the moment it is pressed, so in auto scan the first press only asks: the highlight waits on it.
-        arm(true);
+        arm({ id: idOf(chosen.el), by: "scan", mode: "auto" });
         commit({ layout, labels, stop, pos: clampPos(before, layout) });
         return true;
       }
-      if (event !== "next") arm(false);
+      if (event !== "next") arm(null);
       if (chosen) choose(chosen.el);
       return result.consumed;
     },
@@ -218,11 +235,13 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     modeRef.current = mode;
   }, [mode]);
   // The second press has to come soon, or Emergency is not pressed and the highlight moves on.
+  // Changing the scan mode while it waits ends the question too.
+  const asking = armed && (armed.by === "dwell" || armed.mode === mode) ? armed : null;
   useEffect(() => {
-    if (!armed) return;
-    const timer = setTimeout(() => arm(false), EMERGENCY_ARM_MS);
+    if (!asking) return;
+    const timer = setTimeout(() => arm(null), EMERGENCY_ARM_MS);
     return () => clearTimeout(timer);
-  }, [armed, arm]);
+  }, [asking, arm]);
   useEffect(() => {
     if (!scanning) return;
     const swallowed = new Set<string>();
@@ -243,7 +262,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
           setQuestion(null);
           swallow(e);
         } else if (armedRef.current) {
-          arm(false);
+          arm(null);
           swallow(e);
         } else if (step("back")) swallow(e);
         else if (panel && !(e.target instanceof Node && panel.contains(e.target))) {
@@ -285,20 +304,33 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   // Auto scan: the highlight moves on by itself. It waits while a text box is being typed in.
   const [waited, setWaited] = useState(0);
   useEffect(() => {
-    if (!scanning || mode !== "auto" || !scan.layout.length || armed) return;
+    if (!scanning || mode !== "auto" || !scan.layout.length || asking?.by === "scan") return;
     const timer = setTimeout(() => {
       if (document.activeElement === entered.current) setWaited((n) => n + 1);
       else step("next");
     }, settings.scanMs);
     return () => clearTimeout(timer);
-  }, [scanning, mode, settings.scanMs, scan, waited, step, armed]);
+  }, [scanning, mode, settings.scanMs, scan, waited, step, asking]);
 
   const controlAt = useCallback((target: Element): HTMLElement | null => {
     for (let n: Element | null = target; n; n = n.parentElement) if (n instanceof HTMLElement && entries.current.has(n) && !isInactive(n)) return n;
     return null;
   }, []);
 
-  useDwell({ enabled: dwell, dwellMs: settings.dwellMs, controlAt, press: choose });
+  // Dwell on Emergency asks too: the first dwell arms it, a second within 3 s calls. A tap or click is one press.
+  const dwellPress = useCallback(
+    (el: HTMLElement): "again" | void => {
+      const a = armedRef.current;
+      if (entries.current.get(el)?.group === "emergency" && !(a?.by === "dwell" && a.id === idOf(el))) {
+        arm({ id: idOf(el), by: "dwell", mode: modeRef.current });
+        return "again";
+      }
+      arm(null);
+      choose(el);
+    },
+    [arm, choose],
+  );
+  useDwell({ enabled: dwell, dwellMs: settings.dwellMs, controlAt, press: dwellPress });
 
   // A tap within 8 px of a second control: ask which, instead of guessing.
   useEffect(() => {
@@ -351,7 +383,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         put(
         <div role="group" aria-label="Switch controls" data-scan-skip className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">
           <p role="status" className="flex min-w-0 flex-1 items-center text-body font-bold break-words">
-            {armed ? "Press again to call for help" : describePos(scan.pos, scan.layout, (id) => scan.labels[id] ?? "")}
+            {asking?.by === "scan" ? "Press again to call for help" : describePos(scan.pos, scan.layout, (id) => scan.labels[id] ?? "")}
           </p>
           {mode === "step" && (
             <button
@@ -390,6 +422,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
             }}
             onPointerUp={() => clearTimeout(held.current)}
             onPointerLeave={() => clearTimeout(held.current)}
+            onPointerCancel={() => clearTimeout(held.current)}
             onClick={() => {
               if (heldClosed.current) {
                 heldClosed.current = false;
@@ -404,6 +437,11 @@ export function ScanProvider({ children }: { children: ReactNode }) {
           </button>
         </div>,
         )}
+      {asking?.by === "dwell" && (
+        <p role="status" data-scan-skip className="fixed inset-x-3 top-3 z-50 mx-auto max-w-md rounded-control border-2 border-ink bg-surface p-3 text-center text-body font-bold shadow-tray">
+          Dwell again to call for help
+        </p>
+      )}
       {question &&
         put(
         <div role="alertdialog" aria-label="Did you mean?" className="fixed inset-x-3 top-1/4 z-50 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl border-2 border-ink bg-surface p-4 shadow-tray">

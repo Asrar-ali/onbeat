@@ -1,8 +1,18 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { prepare } from "./helpers";
 
 // One head switch, auto scan, tablet. Presses are counted; waiting for the highlight is not a press.
 test.use({ viewport: { width: 820, height: 1180 } });
+
+const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Real key presses the page received (the test's own counting would only count what it meant to press). */
+const keys = (page: Page) => page.evaluate(() => (window as unknown as { __keys: number }).__keys);
+async function axe(page: Page) {
+  const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(results.violations.map((v) => v.id)).toEqual([]);
+}
 
 const where = (page: Page) => page.getByRole("group", { name: "Switch controls" }).getByRole("status");
 
@@ -11,6 +21,8 @@ async function setUp(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem("onbeat:scan-mode", "auto");
     localStorage.setItem("onbeat:scan-ms", "700");
+    (window as unknown as { __keys: number }).__keys = 0;
+    window.addEventListener("keydown", () => ((window as unknown as { __keys: number }).__keys += 1), true);
   });
   await page.goto("/");
   await page.getByLabel("What's your name?").fill("Lena");
@@ -28,7 +40,7 @@ async function setUp(page: Page) {
 
 /** Waits for the highlight to be on `label`, then presses a key (in auto mode any key selects). Returns 1. */
 async function press(page: Page, label: RegExp | string) {
-  const re = typeof label === "string" ? new RegExp("^" + label.replace(/W/g, "\$&") + "$") : label;
+  const re = typeof label === "string" ? new RegExp("^" + escapeRe(label) + "$") : label;
   await expect(async () => {
     const now = (await where(page).textContent()) ?? "";
     expect(now).toMatch(re);
@@ -45,9 +57,14 @@ test("a switch opens the menu and selects Settings in 3 presses or fewer", async
   presses += await press(page, /^(Menu|Lena|Profile and menu)$/);
   const panel = page.getByRole("dialog").last();
   await expect(panel).toBeVisible();
+  await axe(page);
   presses += await press(page, "Settings");
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   expect(presses).toBeLessThanOrEqual(3);
+  expect(await keys(page)).toBe(presses);
+  // The emergency editor in Settings passes axe too.
+  await expect(page.getByRole("button", { name: "Check your emergency message" })).toBeAttached();
+  await axe(page);
 });
 
 test("a switch opens Emergency and reaches Stop speaking and Close in 3 presses or fewer each", async ({ page }) => {
@@ -64,6 +81,8 @@ test("a switch opens Emergency and reaches Stop speaking and Close in 3 presses 
   const stop = card.getByRole("button", { name: "Stop speaking" });
   await expect(stop).toBeVisible();
   expect(presses).toBeLessThanOrEqual(3);
+  expect(await keys(page)).toBe(presses);
+  await axe(page);
 
   // The card is scanned on its own and the highlight starts on Stop speaking, then Close is one step on.
   await expect(where(page)).toHaveText("Stop speaking");
@@ -71,5 +90,6 @@ test("a switch opens Emergency and reaches Stop speaking and Close in 3 presses 
   await expect(card).toBeVisible();
   const toClose = await press(page, "Close");
   expect(afterStop + toClose).toBeLessThanOrEqual(3);
+  expect(await keys(page)).toBe(presses + afterStop + toClose);
   await expect(card).toBeHidden();
 });

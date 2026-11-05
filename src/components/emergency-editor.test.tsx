@@ -85,4 +85,15 @@ describe("EmergencyEditor", () => {
     expect(screen.queryByRole("link")).toBeNull();
     vi.unstubAllGlobals();
   });
+
+  it("will not check an empty message, and Stop speaking scans first while it speaks", async () => {
+    vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: vi.fn() });
+    render(<EmergencyEditor card={card} onSave={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Check your emergency message" }));
+    expect(screen.getByRole("button", { name: "Stop speaking" })).toHaveAttribute("data-scan-order", "-1");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Emergency message" }));
+    expect(screen.getByRole("button", { name: "Check your emergency message" })).toBeDisabled();
+    vi.unstubAllGlobals();
+  });
 });
