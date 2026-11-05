@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { prepare, startWithMaya, theySaid } from "./helpers";
+import { fromMore, prepare, startWithMaya, theySaid } from "./helpers";
 
 const spoken = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken.slice());
 
@@ -67,8 +67,14 @@ for (const [width, height] of [
     await expect(page.getByRole("button", { name: "Speak", exact: true })).toBeInViewport({ ratio: 1 });
     for (const name of ["Ha!", "Mm-hmm.", "Wait, I have more.", "Please wait, I'm typing.", "Going back to what you said."]) {
       const chip = page.getByRole("group", { name: "Say right away" }).getByRole("button", { name });
+      // The tray scrolls inside itself on a short phone, with the type row kept at its bottom edge.
+      await chip.scrollIntoViewIfNeeded();
       await expect(chip).toBeInViewport({ ratio: 1 });
+      const box = await chip.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     }
+    await expect(page.getByRole("button", { name: "Speak", exact: true })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
@@ -108,4 +114,35 @@ test("UX-17: offline, a banner says what still works", async ({ page, context })
   await expect(banner).toBeVisible();
   await context.setOffline(false);
   await expect(banner).toHaveCount(0);
+});
+
+test("WP4 wiring: the sharing bar shows while sharing, and the link carries the sharer's name", async ({ page }) => {
+  const part = () => 1 + Math.floor(Math.random() * 253);
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `10.${part()}.${part()}.${part()}` });
+  await prepare(page);
+  await page.goto("/");
+  await page.getByLabel("What's your name?").fill("Priya");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("About you", { exact: true }).fill("I type to talk.");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.locator("#person-name").fill("Sam");
+  await page.getByLabel("Who they are to you").fill("my barista");
+  await page.getByRole("button", { name: "Add person" }).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("heading", { name: "Replies" })).toBeAttached();
+  await expect(page.getByRole("region", { name: "Sharing" })).toHaveCount(0);
+  await fromMore(page, "Share on their phone");
+  const sheet = page.getByRole("dialog", { name: "Share on their phone" });
+  await sheet.getByRole("button", { name: "Start sharing" }).click();
+  const link = await sheet.getByLabel("Link for their phone").inputValue();
+  expect(link).toContain("&n=Priya");
+  await sheet.getByRole("button", { name: "Done, back to talking" }).click();
+  const bar = page.getByRole("region", { name: "Sharing" });
+  await expect(bar).toContainText("can see your words.");
+  await bar.getByRole("button", { name: "Pause sharing" }).click();
+  await expect(bar).toContainText("Sharing paused.");
+  await bar.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(bar).toHaveCount(0);
 });

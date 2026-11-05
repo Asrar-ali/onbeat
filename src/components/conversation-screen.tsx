@@ -86,7 +86,7 @@ import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
 import { MoreMenu, type MenuAction } from "./more-menu";
-import { PartnerShareSheet, SHARE_LABEL, SHARING_LABEL } from "./partner-share";
+import { PartnerShareSheet, SharingBar, SHARE_LABEL, SHARING_LABEL } from "./partner-share";
 import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
 import { ProfilePicker } from "./profile-picker";
@@ -559,6 +559,8 @@ function Screen() {
     typed: state.typed,
     offTheRecord: settings.offTheRecord,
     partnerName: pickedPartner,
+    // Who is sharing: the open profile's name, so the other person's page can say it.
+    ownerName: (!demo && registry?.active()?.name) || undefined,
     ownerKey: memoryOwner,
     onTyped: (text, label) => {
       dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now(), via: label });
@@ -1026,6 +1028,15 @@ function Screen() {
           <SituationChip packId={packId} onPack={contextProps.onPack} compact />
         </div>
       )}
+      {/* While a room is live, sharing is always in sight, with Pause (the off-the-record switch) and Stop. */}
+      {inConversation && sharing && (
+        <SharingBar
+          name={pickedPartner}
+          paused={settings.offTheRecord}
+          onPause={() => contextProps.onOffTheRecord(!settings.offTheRecord)}
+          onStop={() => void partnerRoom.stop()}
+        />
+      )}
       <main
         id="main"
         className={
@@ -1273,8 +1284,8 @@ function Screen() {
                 </>
               }
             />
-            <TrayComposer>
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
+            <TrayComposer>
             {theySaidOpen && (
               <TheySaidForm
                 onSubmit={(text) => {

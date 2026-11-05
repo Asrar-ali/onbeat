@@ -30,7 +30,7 @@ export function FloorBar({ tone, onSay }: { tone: FloorTone; onSay: (text: strin
           group="floor"
           order={i}
           onSelect={() => onSay(line)}
-          className="min-h-12 rounded-full border-2 border-edge bg-raised px-4 max-sm:min-h-11 max-sm:px-3 lg:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
+          className="min-h-12 rounded-full border-2 border-edge bg-raised px-4 max-sm:min-h-11 max-sm:px-2.5 max-sm:text-[0.875rem] lg:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
         >
           {line}
         </Selectable>

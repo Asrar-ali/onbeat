@@ -103,7 +103,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                     {isSpeaking ? <Stop weight="fill" size={16} /> : i + 1}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[1.375rem] leading-8 font-semibold break-words">{reply.text}</span>
+                    <span className="text-[1.375rem] leading-8 font-semibold break-words max-sm:text-body">{reply.text}</span>
                     {reply.source === "phrase" && <span className="text-label text-muted">From your phrases</span>}
                   </span>
                   {/* Read out, not shown: the card is exactly the same height while it speaks, so the replies below never move (UX-20). The stop icon and colour show it. */}

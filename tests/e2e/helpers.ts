@@ -77,6 +77,9 @@ export async function theySaid(page: Page, text: string) {
   await page.getByRole("button", { name: "They said", exact: true }).click();
   await page.getByLabel("What they said").fill(text);
   await page.getByRole("button", { name: "Add", exact: true }).click();
+  // From 1024 px the tray is beside the thread, so the pointer rests where the replies appear, and new replies
+  // wait for it (they never change under a pointer). A person's hand moves away; so does the test's.
+  await page.mouse.move(0, 0);
 }
 
 /** Fails unless a tap at the middle of `target` would reach it: nothing (such as the thread) is painted over it. */
@@ -94,7 +97,9 @@ export async function expectTappable(target: Locator) {
 export async function expectThreadAboveTray(page: Page) {
   const list = await page.getByRole("list", { name: "Conversation lines" }).boundingBox();
   const tray = await page.locator(".tray").boundingBox();
-  expect(list && tray && list.y + list.height <= tray.y + 1, `thread ${JSON.stringify(list)} overlaps tray ${JSON.stringify(tray)}`).toBe(true);
+  // From 1024 px the tray is the right-hand column, so it is enough that they sit side by side.
+  const beside = list && tray && list.x + list.width <= tray.x + 1;
+  expect(list && tray && (beside || list.y + list.height <= tray.y + 1), `thread ${JSON.stringify(list)} overlaps tray ${JSON.stringify(tray)}`).toBe(true);
 }
 
 /**
