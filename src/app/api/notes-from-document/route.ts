@@ -1,9 +1,10 @@
-import { buildDocumentMessages, parseDocumentNotes } from "@/lib/profiles/document-notes";
+import { buildDocumentMessages, parseDocumentNotes, parseSkipped } from "@/lib/profiles/document-notes";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MAX_CHARS, documentKind, extractDocumentText } from "@/lib/server/document-text";
 import { AllProvidersFailedError, createCooldown, providerConfigs } from "@/lib/server/providers";
 import { completeText, rankedFor } from "@/harness/router";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
+import { checkDocumentNotes } from "./validate";
 
 const limiter = createRateLimiter({ limit: 5, windowMs: 60_000 });
 const cooldown = createCooldown();
@@ -38,7 +39,8 @@ export async function POST(request: Request): Promise<Response> {
   const configs = providerConfigs();
   try {
     // The whole answer is read before anything is shown, so any ranked model can be used, not only the streaming ones.
-    const { text: output } = await completeText("notes.extract", buildDocumentMessages(text.slice(0, DOCUMENT_MAX_CHARS)), {
+    const used = text.slice(0, DOCUMENT_MAX_CHARS);
+    const { text: output } = await completeText("notes.extract", buildDocumentMessages(used), {
       entries: rankedFor("notes.extract", process.env, cooldown),
       configs,
       cooldown,
@@ -49,8 +51,11 @@ export async function POST(request: Request): Promise<Response> {
       firstTokenTimeoutMs: 15_000,
       idleTimeoutMs: 15_000,
     });
+    // Medicine notes keep their dose and how often; times relative to the document become dates.
+    const { notes, dropped } = checkDocumentNotes(parseDocumentNotes(output), used);
+    const notSuggested = dropped + parseSkipped(output);
     // Document content is never logged.
-    return json({ notes: parseDocumentNotes(output), truncated }, 200);
+    return json({ notes, truncated, ...(notSuggested ? { notSuggested } : {}) }, 200);
   } catch (err) {
     if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);
     throw err;

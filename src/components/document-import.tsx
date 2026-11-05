@@ -3,21 +3,43 @@
 import { useId, useState } from "react";
 import { DOCUMENT_ACCEPT, notesFromDocument, type DocumentResult } from "@/lib/profiles/document-client";
 import type { DraftNote } from "@/lib/profiles/notes";
-import { fieldLabel, hint, primaryButton, secondaryButton } from "./ui";
+import { fieldLabel, hint, primaryButton, quietButton, secondaryButton, textArea } from "./ui";
 
 interface Props {
   onSave: (drafts: DraftNote[]) => void;
   onCancel: () => void;
   readDocument?: (file: File) => Promise<DocumentResult>;
+  /** The date the document was read, for the source line (tests). */
+  now?: Date;
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "4 Nov 2026", the same in every browser. */
+const dayText = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 
 export const draftLabel = (d: DraftNote) => (d.name && !d.text.toLowerCase().includes(d.name.toLowerCase()) ? `${d.name}: ${d.text}` : d.text);
 
-export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocument }: Props) {
+interface Review {
+  drafts: DraftNote[];
+  kept: boolean[];
+  edited: boolean[];
+  truncated: boolean;
+  notSuggested: number;
+  /** "From discharge.txt, 4 Nov 2026." */
+  source: string;
+}
+
+/**
+ * Notes suggested from a document. OnBeat wrote them, so none is kept until the person ticks it
+ * (a supporter can read them aloud; the person chooses). Each says where it came from and can be
+ * edited first; an edited note is the person's own words and is ticked.
+ */
+export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocument, now }: Props) {
   const id = useId();
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [review, setReview] = useState<{ drafts: DraftNote[]; kept: boolean[]; truncated: boolean } | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
@@ -25,35 +47,95 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
     setError(null);
     const result = await readDocument(file);
     setReading(false);
-    if (result.ok) setReview({ drafts: result.notes, kept: result.notes.map(() => true), truncated: result.truncated });
-    else setError(result.message);
+    if (result.ok) {
+      setReview({
+        drafts: result.notes,
+        kept: result.notes.map(() => false),
+        edited: result.notes.map(() => false),
+        truncated: result.truncated,
+        notSuggested: result.notSuggested ?? 0,
+        source: `From ${file.name}, ${dayText(now ?? new Date())}.`,
+      });
+    } else setError(result.message);
   };
 
   if (review) {
     const count = review.kept.filter(Boolean).length;
+    const set = (i: number, change: Partial<{ kept: boolean; edited: boolean; draft: DraftNote }>) =>
+      setReview({
+        ...review,
+        kept: review.kept.map((k, j) => (j === i && change.kept !== undefined ? change.kept : k)),
+        edited: review.edited.map((e, j) => (j === i && change.edited !== undefined ? change.edited : e)),
+        drafts: review.drafts.map((d, j) => (j === i && change.draft ? change.draft : d)),
+      });
     return (
       <div className="flex flex-col gap-3">
         <h3 className="text-reply font-bold">Check these notes</h3>
-        <p className={hint}>Untick any you don&apos;t want. You can edit them after saving.</p>
+        <p className="text-body">OnBeat wrote these from your document. Tick the ones to keep.</p>
+        <p className="text-body font-bold">Nothing is kept until you tick it.</p>
         {review.truncated && <p className="text-body">The document was long, so only the first part was used.</p>}
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-2">
           {review.drafts.map((d, i) => (
-            <li key={i}>
-              <label className="flex min-h-12 cursor-pointer items-start gap-3 py-2 text-body">
-                <input
-                  type="checkbox"
-                  checked={review.kept[i]}
-                  onChange={(e) => setReview({ ...review, kept: review.kept.map((k, j) => (j === i ? e.target.checked : k)) })}
-                  className="mt-1 size-6 shrink-0 accent-ink"
-                />
-                {draftLabel(d)}
-              </label>
+            <li key={i} className="flex flex-col gap-2 border-b border-edge py-2">
+              {editing?.index === i ? (
+                <div className="flex flex-col gap-2">
+                  <label htmlFor={`${id}-edit`} className={fieldLabel}>
+                    Change this note
+                  </label>
+                  <textarea id={`${id}-edit`} className={textArea} rows={2} maxLength={500} value={editing.text} autoFocus onChange={(e) => setEditing({ index: i, text: e.target.value })} />
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      className={primaryButton}
+                      disabled={!editing.text.trim()}
+                      onClick={() => {
+                        set(i, { draft: { ...d, text: editing.text.trim() }, kept: true, edited: true });
+                        setEditing(null);
+                      }}
+                    >
+                      Done changing
+                    </button>
+                    <button type="button" className={secondaryButton} onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-start gap-3">
+                    <input
+                      id={`${id}-n${i}`}
+                      type="checkbox"
+                      checked={review.kept[i]}
+                      aria-describedby={`${id}-n${i}-from`}
+                      onChange={(e) => set(i, { kept: e.target.checked })}
+                      className="mt-1 size-6 shrink-0 accent-ink"
+                    />
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <label htmlFor={`${id}-n${i}`} className="flex min-h-12 cursor-pointer items-center text-body break-words">
+                        {draftLabel(d)}
+                      </label>
+                      <p id={`${id}-n${i}-from`} className={hint}>
+                        {review.source} {review.edited[i] ? "You changed this." : "OnBeat wrote this."}
+                      </p>
+                    </div>
+                  </div>
+                  <button type="button" className={`${quietButton} self-start`} aria-label={`Edit: ${draftLabel(d)}`} onClick={() => setEditing({ index: i, text: d.text })}>
+                    Edit
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>
+        {review.notSuggested > 0 && (
+          <p className="text-body">
+            {review.notSuggested === 1 ? "1 more item in the document was not suggested." : `${review.notSuggested} more items in the document were not suggested.`}
+          </p>
+        )}
         <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={count === 0} onClick={() => onSave(review.drafts.filter((_, i) => review.kept[i]))} className={primaryButton}>
-            Save {count} {count === 1 ? "note" : "notes"}
+          <button type="button" disabled={count === 0 || !!editing} onClick={() => onSave(review.drafts.filter((_, i) => review.kept[i]))} className={primaryButton}>
+            Keep {count} {count === 1 ? "note" : "notes"}
           </button>
           <button type="button" onClick={onCancel} className={secondaryButton}>
             Cancel

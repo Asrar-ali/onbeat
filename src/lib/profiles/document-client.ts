@@ -4,7 +4,8 @@ import type { DraftNote } from "./notes";
 export const DOCUMENT_ACCEPT = ".txt,.md,.docx,.pdf";
 const MAX_BYTES = 4 * 1024 * 1024;
 
-export type DocumentResult = { ok: true; notes: DraftNote[]; truncated: boolean } | { ok: false; message: string };
+/** `notSuggested`: facts in the document that were not made into notes (left out, or failing a check). */
+export type DocumentResult = { ok: true; notes: DraftNote[]; truncated: boolean; notSuggested?: number } | { ok: false; message: string };
 
 const MESSAGES: Record<string, string> = {
   too_large: "That file is over 4 MB. Try a shorter document.",
@@ -26,8 +27,9 @@ export async function notesFromDocument(file: File, fetchImpl?: typeof fetch): P
   } catch {
     return { ok: false, message: "OnBeat couldn't reach the AI service. Check your connection and try again." };
   }
-  const body = (await res.json().catch(() => ({}))) as { notes?: DraftNote[]; truncated?: boolean; error?: string };
+  const body = (await res.json().catch(() => ({}))) as { notes?: DraftNote[]; truncated?: boolean; notSuggested?: number; error?: string };
   if (!res.ok || !Array.isArray(body.notes)) return { ok: false, message: MESSAGES[body.error ?? ""] ?? MESSAGES.unavailable };
   if (body.notes.length === 0) return { ok: false, message: "No notes came out of that document. You can type notes yourself instead." };
-  return { ok: true, notes: body.notes, truncated: !!body.truncated };
+  const notSuggested = typeof body.notSuggested === "number" && body.notSuggested > 0 ? Math.floor(body.notSuggested) : 0;
+  return { ok: true, notes: body.notes, truncated: !!body.truncated, ...(notSuggested ? { notSuggested } : {}) };
 }

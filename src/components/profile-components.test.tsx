@@ -139,13 +139,14 @@ describe("NotesEditor", () => {
     render(<NotesEditor notes={notes} onSave={onSave} onRemove={vi.fn()} onDone={vi.fn()} readDocument={readDocument} />);
     await userEvent.click(screen.getByRole("button", { name: "Add notes from a document" }));
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "me.txt"));
-    await userEvent.click(await screen.findByRole("button", { name: "Save 1 note" }));
+    await userEvent.click(await screen.findByLabelText("I love chess."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(onSave.mock.calls[0][0]).toMatchObject({ kind: "preference", text: "I love chess." });
   });
 });
 
 describe("DocumentImport", () => {
-  it("shows the privacy line, then saves only the ticked notes", async () => {
+  it("shows the privacy line, starts with nothing ticked, then keeps only the ticked notes", async () => {
     const onSave = vi.fn();
     const readDocument = vi.fn().mockResolvedValue({
       ok: true,
@@ -159,9 +160,48 @@ describe("DocumentImport", () => {
     expect(screen.getByText(/sent to the AI service/)).toBeInTheDocument();
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "me.txt"));
     expect(await screen.findByText("The document was long, so only the first part was used.")).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText("I have ALS."));
-    await userEvent.click(screen.getByRole("button", { name: "Save 1 note" }));
+    // UX-02: nothing is kept until the person ticks it.
+    expect(screen.getAllByRole("checkbox").filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Keep 0 notes" })).toBeDisabled();
+    expect(screen.getByText("Nothing is kept until you tick it.")).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Leila is my daughter."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(onSave).toHaveBeenCalledWith([{ kind: "person", name: "Leila", text: "Leila is my daughter." }]);
+  });
+
+  it("ticking two keeps exactly those two", async () => {
+    const onSave = vi.fn();
+    const notes = [
+      { kind: "about-me", text: "I had a stroke." },
+      { kind: "about-me", text: "My speech is slow." },
+      { kind: "about-me", text: "I understand everything." },
+    ];
+    render(<DocumentImport onSave={onSave} onCancel={vi.fn()} readDocument={vi.fn().mockResolvedValue({ ok: true, truncated: false, notes })} />);
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "discharge.txt"));
+    await userEvent.click(await screen.findByLabelText("I had a stroke."));
+    await userEvent.click(screen.getByLabelText("I understand everything."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 2 notes" }));
+    expect(onSave).toHaveBeenCalledWith([notes[0], notes[2]]);
+  });
+
+  it("says where each note came from and that OnBeat wrote it, and lets the person edit it first", async () => {
+    const onSave = vi.fn();
+    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, notSuggested: 3, notes: [{ kind: "routine", text: "Physio twice a week." }] });
+    render(<DocumentImport onSave={onSave} onCancel={vi.fn()} readDocument={readDocument} now={new Date(2026, 10, 4)} />);
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "discharge.txt"));
+    const box = await screen.findByLabelText("Physio twice a week.");
+    expect(box).toHaveAccessibleDescription("From discharge.txt, 4 Nov 2026. OnBeat wrote this.");
+    expect(screen.getByText("3 more items in the document were not suggested.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit: Physio twice a week." }));
+    const field = screen.getByLabelText("Change this note");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Physio on Tuesdays and Fridays.");
+    await userEvent.click(screen.getByRole("button", { name: "Done changing" }));
+    // An edited note is the person's own words, so it is ticked.
+    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toBeChecked();
+    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toHaveAccessibleDescription("From discharge.txt, 4 Nov 2026. You changed this.");
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
+    expect(onSave).toHaveBeenCalledWith([{ kind: "routine", text: "Physio on Tuesdays and Fridays." }]);
   });
 
   it("shows the error and lets the user try another file", async () => {
@@ -222,7 +262,8 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Start from a document" }));
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "me.txt"));
-    await userEvent.click(await screen.findByRole("button", { name: "Save 1 note" }));
+    await userEvent.click(await screen.findByLabelText("Physio on Tuesdays."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(screen.getByText("1 note from your document will be added.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
