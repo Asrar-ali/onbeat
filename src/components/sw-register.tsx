@@ -5,6 +5,13 @@ import { useEffect } from "react";
 const WORKER = "/sw.js";
 /** How long after the page is up the worker is asked to keep the pages about OnBeat. */
 export const PRECACHE_DELAY_MS = 4000;
+/** How long after the page is up the worker is asked to keep the files of the screens that load on demand (Ask OnBeat). After the pages above. */
+export const LAZY_SCREENS_DELAY_MS = 9000;
+
+/** Skipped for someone who asked the browser to save data. */
+function savingData(): boolean {
+  return Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+}
 
 /**
  * Registers the offline worker (public/sw.js) in a production build, where the browser has
@@ -36,6 +43,8 @@ export async function setUpOfflineShell(): Promise<void> {
     active?.postMessage({ type: "warm", page: location.pathname + location.search, assets });
     // The pages about OnBeat are kept too, once the page has been quiet for a while: that is not part of getting started.
     setTimeout(() => active?.postMessage({ type: "precache" }), PRECACHE_DELAY_MS);
+    // Then the files of the screens that load only when opened (Ask OnBeat), so they open offline too.
+    if (!savingData()) setTimeout(() => active?.postMessage({ type: "lazy" }), LAZY_SCREENS_DELAY_MS);
   } catch {
     // Offline support is a bonus.
   }

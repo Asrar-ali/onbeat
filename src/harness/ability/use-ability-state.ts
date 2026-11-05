@@ -7,7 +7,7 @@ import { readEvents } from "@/lib/metrics/store";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { abilitySummary, adaptation as adaptationFor, capacityMode } from "./capacity";
 import { DEFAULT_ABILITY } from "./profile";
-import { dayKey, loadAbility, loadEnergy, saveAbility, saveEnergy } from "./store";
+import { dayKey, firstDay, loadAbility, loadEnergy, saveAbility, saveEnergy } from "./store";
 import type { AbilityProfile, Adaptation, CapacityInputs, CapacityMode, Energy } from "./types";
 
 /** Fewer timings than this say too little about how it is going. */
@@ -18,6 +18,8 @@ interface Loaded {
   profile: AbilityProfile;
   energy?: Energy;
   measured?: CapacityInputs["measured"];
+  /** The day this profile was first opened here. */
+  firstDay?: string;
   /** The day the question was waved away, from this browser tab's memory. */
   skippedDay?: string;
 }
@@ -78,8 +80,13 @@ export function useAbilityState({ profileId, kv, now = () => new Date() }: Optio
     let live = true;
     const day = dayKey(now());
     void (async () => {
-      const [profile, energy, measured] = await Promise.all([loadAbility(profileId, kv), loadEnergy(profileId, day, kv), measure().catch(() => undefined)]);
-      if (live) setLoaded({ profileId, profile, energy, measured, skippedDay: readSkipped(profileId) });
+      const [profile, energy, measured, first] = await Promise.all([
+        loadAbility(profileId, kv),
+        loadEnergy(profileId, day, kv),
+        measure().catch(() => undefined),
+        firstDay(profileId, day, kv),
+      ]);
+      if (live) setLoaded({ profileId, profile, energy, measured, firstDay: first, skippedDay: readSkipped(profileId) });
     })();
     return () => {
       live = false;
@@ -131,7 +138,8 @@ export function useAbilityState({ profileId, kv, now = () => new Date() }: Optio
     mode,
     adaptation,
     summary,
-    needsCheckIn: current !== null && current.energy === undefined && current.skippedDay !== today,
+    // Not on the first day: the first spoken line comes before any question.
+    needsCheckIn: current !== null && current.energy === undefined && current.skippedDay !== today && current.firstDay !== today,
     chooseEnergy,
     skipCheckIn,
     changeProfile,

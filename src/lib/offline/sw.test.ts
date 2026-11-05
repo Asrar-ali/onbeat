@@ -312,6 +312,42 @@ describe("service worker: versions", () => {
   });
 });
 
+describe("service worker: screens that load on demand", () => {
+  beforeEach(() => vi.useRealTimers());
+  const js = (body: string) => reply(body, { headers: { "content-type": "text/javascript" } });
+  const files: Record<string, string> = {
+    // The main file names the file of each lazy import; the Ask file names a file of its own in turn.
+    "/_next/static/chunks/main-aa.js": 's.l("static/chunks/ask-bb.js");s.l("static/chunks/ledger-cc.js")',
+    "/_next/static/chunks/ask-bb.js": 'load("static/chunks/deep-dd.js")',
+    "/_next/static/chunks/ledger-cc.js": "ledger",
+    "/_next/static/chunks/deep-dd.js": "deep",
+  };
+
+  it("finds the files a lazy import needs inside the stored files, stores them, and so they open offline", async () => {
+    let up = true;
+    const sw = startWorker((req) => (up ? js(files[new URL(req.url).pathname] ?? "") : offline()));
+    await sw.lifecycle("install");
+    await load(sw, get("/_next/static/chunks/main-aa.js"));
+    expect(sw.calls).toHaveLength(1);
+
+    await sw.message({ type: "lazy" });
+    for (const name of ["ask-bb", "ledger-cc", "deep-dd"]) expect(await sw.cached("onbeat-static-v1", `/_next/static/chunks/${name}.js`), name).toBeDefined();
+    up = false;
+    expect(await (await sw.request(get("/_next/static/chunks/deep-dd.js")).response).text()).toBe("deep");
+  });
+
+  it("fetches nothing unless asked, nothing already stored, and is not stopped by a file that fails", async () => {
+    const sw = startWorker((req) => (req.url.endsWith("ledger-cc.js") ? reply("gone", { status: 404 }) : js(files[new URL(req.url).pathname] ?? "")));
+    await load(sw, get("/_next/static/chunks/main-aa.js"));
+    expect(sw.calls).toEqual([ORIGIN + "/_next/static/chunks/main-aa.js"]);
+    await sw.message({ type: "lazy" });
+    await sw.message({ type: "lazy" });
+    expect(sw.calls.filter((c) => c.endsWith("ask-bb.js"))).toHaveLength(1);
+    expect(await sw.cached("onbeat-static-v1", "/_next/static/chunks/ask-bb.js")).toBeDefined();
+    expect(await sw.cached("onbeat-static-v1", "/_next/static/chunks/ledger-cc.js")).toBeUndefined();
+  });
+});
+
 describe("service worker: the pages about OnBeat", () => {
   const LEGAL = ["/about", "/privacy", "/terms", "/safety"];
   const page = (name: string) =>

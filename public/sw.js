@@ -6,6 +6,8 @@
  *  - Other files of this site (worklet, icons, manifest): from the cache and refreshed behind it.
  *  - The pages about OnBeat (/about, /privacy, /terms, /safety): stored when the page asks, a few seconds after
  *    it is up, with the files they load, so they open offline after the first visit to anything.
+ *  - The screens that load only when opened (Ask OnBeat): stored when the page asks, later still. Their files are named
+ *    inside the files already stored ("static/chunks/<name>.js"), so the worker finds them there and fetches what is missing.
  *  - /api, other sites (the model downloads, which transformers.js caches itself), and anything
  *    that isn't a plain GET: never touched, never stored.
  *
@@ -22,6 +24,10 @@ const NAVIGATION_TIMEOUT_MS = 3000;
 /** Files of older builds stay in the static cache; past this many, the oldest go. */
 const MAX_STATIC_FILES = 400;
 const MAX_WARM_FILES = 200;
+/** A file of the app named inside another one, as the bundler writes the files a lazy import needs. */
+const CHUNK_REFERENCE = /static\/chunks\/[A-Za-z0-9_~.-]+\.js/g;
+/** Files found inside files found: a lazy screen may load more than one level of them. */
+const MAX_CHUNK_ROUNDS = 3;
 /** Public pages with no session and nothing personal in them: kept ready from the first visit. */
 const PRECACHE_PAGES = ["/about", "/privacy", "/terms", "/safety"];
 /** The files a stored page asks for, as they appear in its HTML. */
@@ -63,6 +69,7 @@ self.addEventListener("message", (event) => {
   if (data && data.type === "warm") event.waitUntil(warm(data.page, data.assets));
   // Asked for by the page a few seconds after it is up, so the first visit’s own downloads are not slowed or counted against.
   if (data && data.type === "precache") event.waitUntil(precachePages());
+  if (data && data.type === "lazy") event.waitUntil(warmLazyChunks());
 });
 
 /** Only whole, plain answers are worth keeping: not errors, partial content, redirects or other sites' files. */
@@ -183,4 +190,29 @@ async function precachePages() {
       );
     }),
   );
+}
+
+/**
+ * Stores the files that screens loaded on demand will need. The files already stored name them (a lazy import is a
+ * list of file names in the file that makes it), so each round reads the stored scripts and fetches the names not stored yet.
+ * Anything that can't be fetched now is stored when it is first used online.
+ */
+async function warmLazyChunks() {
+  const cache = await caches.open(STATIC_CACHE);
+  const read = new Set();
+  for (let round = 0; round < MAX_CHUNK_ROUNDS; round++) {
+    const missing = new Set();
+    for (const request of await cache.keys()) {
+      if (read.has(request.url) || !new URL(request.url).pathname.endsWith(".js")) continue;
+      read.add(request.url);
+      const stored = await cache.match(request, MATCH);
+      if (!stored) continue;
+      for (const name of (await stored.text()).match(CHUNK_REFERENCE) || []) {
+        const href = new URL("/_next/" + name, self.location.origin).href;
+        if (!(await cache.match(href, MATCH))) missing.add(href);
+      }
+    }
+    if (missing.size === 0) return;
+    await Promise.allSettled([...missing].slice(0, MAX_WARM_FILES).map(async (href) => keep(STATIC_CACHE, href, await fetch(href))));
+  }
 }

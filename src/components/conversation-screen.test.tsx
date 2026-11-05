@@ -97,9 +97,15 @@ const h = vi.hoisted(() => {
   };
   /** What the screen asked the measurement log to keep. */
   const logged: { type: string; at: number; index?: number | null; mode?: string }[] = [];
-  return { logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
+  /** True: a profile is first opened today, so the daily energy question waits. Otherwise it was opened long ago. */
+  const firstDay = { today: false };
+  return { firstDay, logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
+vi.mock("@/harness/ability/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/harness/ability/store")>()),
+  firstDay: async (_profileId: string, today: string) => (h.firstDay.today ? today : "2000-01-01"),
+}));
 vi.mock("@/lib/voice/browser", () => ({
   getBrowserVoice: () => h.voice,
   setCurrentVoice: h.setCurrentVoice,
@@ -238,6 +244,7 @@ const liveRegion = () => document.querySelector<HTMLElement>('[aria-live="polite
 beforeEach(() => {
   saved();
   sessionStorage.clear();
+  h.firstDay.today = false;
   h.requests.length = 0;
   h.clientDeps.length = 0;
   h.hearing.status = "off";
@@ -415,6 +422,7 @@ describe("ConversationScreen", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
     await userEvent.type(screen.getByLabelText("Who they are to you"), "my barista");
     await userEvent.click(screen.getByRole("button", { name: "Add person" }));
@@ -450,6 +458,7 @@ describe("ConversationScreen", () => {
     await userEvent.click(screen.getByRole("button", { name: "Demo: Maya" }));
     await userEvent.click(screen.getByRole("button", { name: "Set up your own profile" }));
     await userEvent.type(screen.getByLabelText("What's your name?"), "Priya{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -1401,6 +1410,8 @@ describe("ConversationScreen capacity", () => {
     await userEvent.type(await screen.findByLabelText("What's your name?"), "Priya{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("heading", { name: "How do you use your phone or computer?" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "How do you talk, hear and see?" })).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "Short sentences" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -1411,6 +1422,16 @@ describe("ConversationScreen capacity", () => {
 
   it("asks about energy once, and a demo is never asked", async () => {
     await startWithMaya();
+    expect(checkIn()).toBeNull();
+  });
+
+  it("does not ask on the first day: the first spoken line comes first; a profile first opened earlier is asked", async () => {
+    h.firstDay.today = true;
+    await setUpPriya();
+    expect(await screen.findByLabelText("Type a reply")).toBeInTheDocument();
+    expect(checkIn()).toBeNull();
+    await partnerSays("What size?");
+    answer("Large.", "Medium.", "Small.");
     expect(checkIn()).toBeNull();
   });
 
@@ -1461,6 +1482,7 @@ describe("ConversationScreen capacity", () => {
     await userEvent.click(screen.getByRole("radio", { name: "A switch" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     await screen.findByRole("heading", { name: "Replies" });
     // The energy question is the first thing a switch reaches, since it waits for an answer.
@@ -1492,6 +1514,7 @@ describe("ConversationScreen capacity", () => {
     await userEvent.type(await screen.findByLabelText("What's your name?"), "Priya{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("radio", { name: "A switch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));

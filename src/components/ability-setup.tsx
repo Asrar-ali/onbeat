@@ -1,8 +1,8 @@
 "use client";
 
-import { ABILITY_FIELDS, ABILITY_OPTIONS, DEFAULT_ABILITY, type AbilityField } from "@/harness/ability/profile";
+import { ABILITY_FIELDS, ABILITY_OPTIONS, type AbilityField } from "@/harness/ability/profile";
 import type { AbilityProfile } from "@/harness/ability/types";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { hint, primaryButton, secondaryButton } from "./ui";
 
 interface Question {
@@ -19,7 +19,7 @@ export const ABILITY_QUESTIONS: Record<AbilityField, Question> = {
   },
   speech: {
     legend: "How is your speech?",
-    labels: { clear: "Clear", slurred: "Slurred", quiet: "Quiet", none: "I don't use speech" },
+    labels: { clear: "Clear", slurred: "Slurred", quiet: "Quiet", none: "I can't use my voice (I type or pick)" },
   },
   hearing: { legend: "Can you hear other people?", labels: { full: "Yes, I hear fine", partial: "I hear some", none: "I can't hear" } },
   vision: { legend: "Can you see the screen?", labels: { full: "Yes, I see fine", low: "I see with difficulty", none: "I can't see it" } },
@@ -40,13 +40,15 @@ interface FieldsProps {
   idPrefix: string;
   /** Left out of the list, e.g. when another control already sets it. */
   skip?: AbilityField[];
+  /** Only these, in the usual order: one screen of the setup. */
+  only?: readonly AbilityField[];
 }
 
 /** One group of radio buttons for each thing OnBeat adapts to. */
-export function AbilityFields({ value, onChange, idPrefix, skip = [] }: FieldsProps) {
+export function AbilityFields({ value, onChange, idPrefix, skip = [], only }: FieldsProps) {
   return (
     <div className="flex flex-col gap-6">
-      {ABILITY_FIELDS.filter((f) => !skip.includes(f)).map((field) => (
+      {ABILITY_FIELDS.filter((f) => !skip.includes(f) && (!only || only.includes(f))).map((field) => (
         <fieldset key={field} className="flex flex-col gap-1">
           <legend className="mb-1 text-label font-bold">{ABILITY_QUESTIONS[field].legend}</legend>
           {ABILITY_OPTIONS[field].map((option) => (
@@ -68,10 +70,19 @@ export function AbilityFields({ value, onChange, idPrefix, skip = [] }: FieldsPr
   );
 }
 
+/** Setup asks in two short screens: how you press and type, then how you talk, hear and see. */
+export const ABILITY_PARTS = {
+  use: ["input", "hands", "typing"],
+  senses: ["speech", "hearing", "vision", "reading"],
+} as const satisfies Record<string, readonly AbilityField[]>;
+export type AbilityPart = keyof typeof ABILITY_PARTS;
+
 interface SetupProps {
-  /** Earlier choices, when coming back to this step. */
-  initial?: AbilityProfile;
-  onSave: (profile: AbilityProfile) => void;
+  part: AbilityPart;
+  /** All the choices so far; the parent keeps them so Back loses nothing. */
+  value: AbilityProfile;
+  onChange: (next: AbilityProfile) => void;
+  onNext: () => void;
   /** Nothing is saved; the defaults apply. */
   onSkip: () => void;
   onBack?: () => void;
@@ -79,15 +90,16 @@ interface SetupProps {
   cancel?: ReactNode;
 }
 
-/** The setup step "How do you use your phone or computer?". */
-export function AbilitySetup({ initial = DEFAULT_ABILITY, onSave, onSkip, onBack, cancel }: SetupProps) {
-  const [value, setValue] = useState<AbilityProfile>(initial);
+/** One of the two setup screens about how the person uses their phone or computer. */
+export function AbilitySetup({ part, value, onChange, onNext, onSkip, onBack, cancel }: SetupProps) {
   return (
     <div className="flex flex-col gap-6">
-      <p className="max-w-[60ch] text-body text-muted">
-        Tell OnBeat what is easy and what is hard. It shows fewer, bigger choices when you need them. You can skip this and change it any time in Settings.
-      </p>
-      <AbilityFields value={value} onChange={setValue} idPrefix="setup-ability" />
+      {part === "use" && (
+        <p className="max-w-[60ch] text-body text-muted">
+          Tell OnBeat what is easy and what is hard. It shows fewer, bigger choices when you need them. You can skip this and change it any time in Settings.
+        </p>
+      )}
+      <AbilityFields value={value} onChange={onChange} idPrefix="setup-ability" only={ABILITY_PARTS[part]} />
       <p className={hint}>This stays in this browser.</p>
       <div className="flex flex-wrap gap-3">
         {onBack && (
@@ -98,7 +110,7 @@ export function AbilitySetup({ initial = DEFAULT_ABILITY, onSave, onSkip, onBack
         <button type="button" onClick={onSkip} className={secondaryButton}>
           Skip
         </button>
-        <button type="button" onClick={() => onSave(value)} className={primaryButton}>
+        <button type="button" onClick={onNext} className={primaryButton}>
           Next
         </button>
         {cancel}

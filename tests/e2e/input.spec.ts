@@ -11,7 +11,16 @@ async function setUpWith(page: Page, abilities: string[], storage: Record<string
   await page.getByLabel("What's your name?").fill("Priya");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  for (const name of abilities) await page.getByRole("radio", { name, exact: true }).check();
+  // The abilities come over two screens: press and type, then talk, hear and see. Choose each where it is asked.
+  const choose = async () => {
+    for (const name of abilities) {
+      const radio = page.getByRole("radio", { name, exact: true });
+      if (await radio.isVisible()) await radio.check();
+    }
+  };
+  await choose();
+  await page.getByRole("button", { name: "Next" }).click();
+  await choose();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Finish" }).click();

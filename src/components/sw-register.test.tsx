@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PRECACHE_DELAY_MS, SwRegister, setUpOfflineShell } from "./sw-register";
+import { LAZY_SCREENS_DELAY_MS, PRECACHE_DELAY_MS, SwRegister, setUpOfflineShell } from "./sw-register";
 
 function fakeWorkers(over: Record<string, unknown> = {}) {
   const active = { postMessage: vi.fn() };
@@ -67,6 +67,35 @@ describe("setUpOfflineShell", () => {
       vi.advanceTimersByTime(PRECACHE_DELAY_MS + 10);
       expect(active.postMessage).toHaveBeenCalledWith({ type: "precache" });
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks the worker to keep the files of the on-demand screens only after the pages, long after the page is up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { active } = fakeWorkers();
+      await setUpOfflineShell();
+      expect(LAZY_SCREENS_DELAY_MS).toBeGreaterThan(PRECACHE_DELAY_MS);
+      vi.advanceTimersByTime(PRECACHE_DELAY_MS + 10);
+      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "lazy" });
+      vi.advanceTimersByTime(LAZY_SCREENS_DELAY_MS);
+      expect(active.postMessage).toHaveBeenCalledWith({ type: "lazy" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask for them from someone who asked the browser to save data", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    Object.defineProperty(navigator, "connection", { value: { saveData: true }, configurable: true });
+    try {
+      const { active } = fakeWorkers();
+      await setUpOfflineShell();
+      vi.advanceTimersByTime(LAZY_SCREENS_DELAY_MS + 10);
+      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "lazy" });
+    } finally {
+      Reflect.deleteProperty(navigator, "connection");
       vi.useRealTimers();
     }
   });

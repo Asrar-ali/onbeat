@@ -191,6 +191,7 @@ describe("ProfileSetup", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("OnBeat can suggest notes from your conversations, but only if you turn that on. You choose what to keep.")).toBeInTheDocument();
   });
 
@@ -201,6 +202,7 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "  Maya {Enter}");
     expect(screen.getByRole("heading", { name: "Tell OnBeat about you" })).toHaveFocus();
     await userEvent.type(screen.getByLabelText("About you"), "I type to talk.");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -227,6 +229,7 @@ describe("ProfileSetup", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(onDone.mock.calls[0][1].map((n: Note) => n.text)).toEqual(["I'm Tom.", "Physio on Tuesdays."]);
   });
@@ -236,6 +239,7 @@ describe("ProfileSetup", () => {
     const onDone = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
     render(<ProfileSetup onDone={onDone} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -257,7 +261,7 @@ describe("ProfileSetup", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
-  it("asks for a voice as step 4 of 5 and saves it with the profile", async () => {
+  it("asks for a voice as step 5 of 6 and saves it with the profile", async () => {
     const onDone = vi.fn();
     render(<ProfileSetup onDone={onDone} voiceMode="natural" voiceProgress={100} voice={null} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom");
@@ -265,7 +269,7 @@ describe("ProfileSetup", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toHaveFocus();
-    expect(screen.getByText("Step 4 of 5")).toBeVisible();
+    expect(screen.getByText("Step 5 of 6")).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "Male" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
