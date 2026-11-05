@@ -2,14 +2,25 @@
  * Research mode: whether this device has joined a study. Only a code, when, and which consent text
  * was agreed to. It is read without waiting, because the timing log tags each event as it is made.
  */
+import { getStudyConfig, studyConfigHash, type StudyConfig } from "./study-config";
+
 export interface Study {
   code: string;
   joinedAt: number;
   consentVersion: string;
 }
 
-/** The consent text that is in force. Change it whenever the words in consent.ts change. */
-export const CONSENT_VERSION = "2026-11-draft";
+/** The wording of the consent text. Change it whenever the words in consent.ts change. */
+export const CONSENT_WORDING = "2026-11-b";
+
+/**
+ * The consent text that is in force: its wording, and a hash of the contact and REB number it shows, so
+ * a change to either is a new version. Without a study config the text cannot be shown; the version then
+ * carries "none".
+ */
+export function consentVersion(config: StudyConfig | null = getStudyConfig()): string {
+  return `${CONSENT_WORDING}-${config ? studyConfigHash(config) : "none"}`;
+}
 
 const STUDY_KEY = "onbeat:study";
 const CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
@@ -55,10 +66,10 @@ function set(study: Study | null) {
 }
 
 /** Records that the person agreed. Throws for a code that is not one. */
-export function saveStudy(rawCode: string, now: number = Date.now()): Study {
+export function saveStudy(rawCode: string, now: number = Date.now(), config: StudyConfig | null = getStudyConfig()): Study {
   const code = normalizeStudyCode(rawCode);
   if (!isStudyCode(code)) throw new Error("Not a study code");
-  const study = { code, joinedAt: now, consentVersion: CONSENT_VERSION };
+  const study = { code, joinedAt: now, consentVersion: consentVersion(config) };
   set(study);
   return study;
 }

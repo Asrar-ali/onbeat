@@ -17,6 +17,8 @@ interface Options {
   offTheRecord: boolean;
   /** Who the person is talking with, when they have picked someone; labels what the other person types. */
   partnerName?: string;
+  /** The name of the person sharing (the open profile's name). It goes in the link's fragment, so the other person's page can say who is sharing. */
+  ownerName?: string;
   /** Whose conversation this is (the open profile); sharing ends when it changes. */
   ownerKey?: string | null;
   /** A line the other person typed on their phone, with its label. */
@@ -28,7 +30,7 @@ interface Options {
  * the lines the person says and a typing signal, and hands back what the other person types.
  * Words said before sharing began, and words said off the record, are never shared.
  */
-export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerName, ownerKey = null, onTyped }: Options) {
+export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerName, ownerName, ownerKey = null, onTyped }: Options) {
   const [status, setStatus] = useState<PartnerRoomStatus>("off");
   // The room, with whose conversation it was made for: another profile's conversation is never shown in it.
   const [held, setHeld] = useState<{ room: CreatedRoom; owner: string | null } | null>(null);
@@ -174,7 +176,7 @@ export function usePartnerRoom({ turns, partial, typed, offTheRecord, partnerNam
     status: status === "live" && !room ? ("off" as const) : status,
     message: room || status !== "live" ? message : null,
     code: room?.code ?? null,
-    link: room ? partnerLink(window.location.origin, room) : null,
+    link: room ? partnerLink(window.location.origin, room, ownerName) : null,
     expiresAt: room?.expiresAt ?? null,
     start,
     stop,

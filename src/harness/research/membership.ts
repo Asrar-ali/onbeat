@@ -1,14 +1,15 @@
 import { releaseStudyEvents } from "@/lib/metrics/store";
 import { setMetricsLog } from "@/lib/settings";
 import { clearCapacityChanges } from "./capacity-log";
+import type { StudyConfig } from "./study-config";
 import { clearStudy, getStudy, saveStudy, type Study } from "./study";
 
 /**
- * Joins after the person has read and agreed to the consent text. The study counts timings, so
+ * Joins after the person has read and agreed to the consent text. `config` is the one that text showed: the saved consent version is made from it. The study counts timings, so
  * timing stats go on (the consent text says so); they stay on this device.
  */
-export function joinStudy(code: string, now: number = Date.now()): Study {
-  const study = saveStudy(code, now);
+export function joinStudy(code: string, now: number = Date.now(), config?: StudyConfig | null): Study {
+  const study = saveStudy(code, now, config);
   setMetricsLog(true);
   return study;
 }

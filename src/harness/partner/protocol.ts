@@ -39,8 +39,17 @@ export const HOST_TOKEN_HEADER = "x-host-token";
  * The link in the QR code. The key is in the fragment: the browser never sends a fragment to the
  * server, so the key stays out of server logs; the page reads it and sends it in a header.
  */
-export function partnerLink(origin: string, room: { code: string; partnerKey: string }): string {
-  return `${origin.replace(/\/+$/, "")}/p/${room.code}#k=${encodeURIComponent(room.partnerKey)}`;
+export function partnerLink(origin: string, room: { code: string; partnerKey: string }, name?: string): string {
+  const who = cleanText(name, NAME_MAX);
+  return `${origin.replace(/\/+$/, "")}/p/${room.code}#k=${encodeURIComponent(room.partnerKey)}${who ? `&n=${encodeURIComponent(who)}` : ""}`;
+}
+
+/** The sharer's name as it is shown on the other person's page. It travels in the link's fragment only: no server sees it. */
+export const NAME_MAX = 40;
+
+/** The sharer's name in a link's fragment ("#k=…&n=Raj"), or "" when there is none. */
+export function nameFromHash(hash: string): string {
+  return cleanText(new URLSearchParams(hash.replace(/^#/, "")).get("n"), NAME_MAX) ?? "";
 }
 
 /** The key in a link's fragment ("#k=…"), or "" when there is none. */
