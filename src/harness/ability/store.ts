@@ -1,10 +1,10 @@
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import { legacySimpleLanguage } from "@/lib/settings";
-import { abilityKey, energyKey } from "./keys";
+import { abilityKey, energyKey, firstDayKey } from "./keys";
 import { DEFAULT_ABILITY, normalizeAbility } from "./profile";
 import type { AbilityProfile, Energy } from "./types";
 
-export { abilityKey, energyKey };
+export { abilityKey, energyKey, firstDayKey };
 
 const ENERGIES: readonly Energy[] = ["good", "okay", "low"];
 
@@ -45,4 +45,19 @@ export async function loadEnergy(profileId: string, day: string, kv: KeyValue = 
 
 export async function saveEnergy(profileId: string, day: string, e: Energy, kv: KeyValue = defaultKv()): Promise<void> {
   await kv.set(energyKey(profileId, day), e);
+}
+
+/**
+ * The day this profile was first opened here. The first call on a profile records `today` and returns it, so the
+ * once-a-day question can wait until the next day. Undefined if storage fails (then the question is not held back).
+ */
+export async function firstDay(profileId: string, today: string, kv: KeyValue = defaultKv()): Promise<string | undefined> {
+  try {
+    const stored = await kv.get<unknown>(firstDayKey(profileId));
+    if (typeof stored === "string") return stored;
+    await kv.set(firstDayKey(profileId), today);
+    return today;
+  } catch {
+    return undefined;
+  }
 }

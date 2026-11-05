@@ -87,6 +87,37 @@ test("reloads offline after one online visit and speaks a typed line with the de
   expect((await storedUrls(page)).filter((u) => u.startsWith("/api/"))).toEqual([]);
 });
 
+test("Ask OnBeat opens offline: its lazily loaded files are stored a while after the first visit", async ({ page, context }) => {
+  await stubDevice(page);
+  await page.goto("/");
+  await setUpProfile(page, "Priya");
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+
+  // Not at install: some seconds after the page is up, a file of the Ask screen is stored (it holds its field's label).
+  const askStored = () =>
+    page.evaluate(async () => {
+      for (const name of await caches.keys()) {
+        if (!name.startsWith("onbeat-static")) continue;
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) {
+          if (!request.url.endsWith(".js")) continue;
+          if ((await (await cache.match(request))!.text()).includes("What do you need?")) return true;
+        }
+      }
+      return false;
+    });
+  await expect.poll(askStored, { timeout: 40_000, message: "the Ask screen's files are stored" }).toBe(true);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await page.getByRole("button", { name: "Ask OnBeat" }).click();
+  await expect(page.getByRole("heading", { name: "Ask OnBeat" })).toBeVisible();
+  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  await expect(page.getByText("Opening Ask OnBeat")).toHaveCount(0);
+});
+
 test("the page gets a session cookie that opens the API to the app and to nobody else", async ({ page, request, baseURL }) => {
   await stubDevice(page);
   await page.goto("/");
