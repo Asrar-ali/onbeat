@@ -655,7 +655,8 @@ function Screen() {
     hearing?.stop();
     gapTimer.reset();
     shown.reset();
-    setAskLoaded(true);
+    // Offline, Ask's code isn't fetched: the opening card says so instead of failing (UX-17).
+    if (navigator.onLine !== false) setAskLoaded(true);
     leaveConversation("ask");
   };
 
@@ -1073,7 +1074,7 @@ function Screen() {
         )}
         {view === "ask" && memory && activeProfileId && !agent && (
           <ErrorBoundary leave={backToConversation}>
-            <OpeningAsk />
+            <OpeningAsk onBack={backToConversation.onLeave} />
           </ErrorBoundary>
         )}
         {view === "ask" && memory && activeProfileId && agent && (

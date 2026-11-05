@@ -87,6 +87,8 @@ describe("server code never logs what people say", () => {
     // The agent: its runtime, the policy layer and the tools.
     for (const dir of ["agent", "policy", "tools"]) expect(files.some((f) => f.startsWith(`src/harness/${dir}/`)), dir).toBe(true);
     expect(files).toEqual(expect.arrayContaining(["src/harness/agent/runtime.ts", "src/harness/policy/gate.ts", "src/harness/tools/core.ts", "src/harness/tools/documents.ts", "src/harness/tools/appointments.ts", "src/harness/packs/packs.ts", "src/harness/emergency/store.ts"]));
+    // The no-invention gate and the document-note checks see the person's words and a document's text.
+    expect(files).toEqual(expect.arrayContaining(["src/harness/policy/grounding.ts", "src/harness/agent/claims.ts", "src/app/api/notes-from-document/validate.ts"]));
   });
 
   it("finds no console.log, console.info or console.debug, and no logged value that came from a request", () => {

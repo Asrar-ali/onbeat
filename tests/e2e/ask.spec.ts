@@ -107,12 +107,15 @@ test("asks first, shares only after Do it, gives a receipt and adds to your reco
   expect((await download).suggestedFilename()).toMatch(/^onbeat-record-\d{4}-\d{2}-\d{2}\.json$/);
 });
 
-test("help me write what to tell my physio: asks first, shows every line, saves a script you can run", async ({ page }) => {
+test("help me write what to tell my physio: asks first, shows every line, saves the lines you tick", async ({ page }) => {
   await setUp(page);
   await say(page, "help me write what to tell my physio about my arm");
   const card = page.getByRole("region", { name: "Needs your OK" });
   await expect(card).toBeVisible();
-  for (const line of ["1. I use this device to talk.", "2. Please give me time to answer.", "3. Can you write that down for me?"]) await expect(card).toContainText(line);
+  const lines = ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"];
+  // OnBeat wrote every one of these, so none is ticked until the person ticks it.
+  for (const line of lines) await expect(card.getByRole("checkbox", { name: line })).not.toBeChecked();
+  await expect(card.getByRole("button", { name: "Save on this phone" })).toBeDisabled();
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
 
@@ -123,7 +126,9 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   await expect(page.getByText("You have no scripts yet.")).toBeVisible();
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: "Ask OnBeat" }).click();
-  await page.getByRole("region", { name: "Needs your OK" }).getByRole("button", { name: "Do it" }).click();
+  const again = page.getByRole("region", { name: "Needs your OK" });
+  for (const line of lines) await again.getByRole("checkbox", { name: line }).check();
+  await again.getByRole("button", { name: "Save on this phone" }).click();
   await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
 
   await page.getByRole("button", { name: "Back" }).click();
@@ -170,5 +175,64 @@ test("says you're offline, and the rest of OnBeat still works", async ({ page, c
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
+  await context.setOffline(false);
+});
+
+test("arm worse night: a line that adds pain arrives tagged and unticked, and the saved script lacks it (UX-01)", async ({ page }) => {
+  await setUp(page);
+  await say(page, "physio tomorrow arm worse night");
+  const card = page.getByRole("region", { name: "Needs your OK" });
+  const own = card.getByRole("checkbox", { name: "My arm is worse at night." });
+  const added = card.getByRole("checkbox", { name: "My arm pain is worse at night." });
+  await expect(own).toBeChecked();
+  await expect(own).toHaveAccessibleDescription(/You said this/);
+  await expect(added).not.toBeChecked();
+  await expect(added).toHaveAccessibleDescription(/Added by OnBeat.*"pain"/);
+  await settle(page);
+  expect((await axe(page)).violations).toEqual([]);
+
+  await card.getByRole("button", { name: "Save on this phone" }).click();
+  await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: /^Tom/ }).click();
+  await page.getByRole("button", { name: "Scripts" }).click();
+  await expect(page.getByText("Physio visit", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 step", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Run Physio visit" }).click();
+  await expect(page.getByText("My arm is worse at night.")).toBeVisible();
+  await expect(page.getByText(/arm pain/)).toHaveCount(0);
+});
+
+test("a request that never answers: plain message after 45 s, and the typed words come back (UX-08)", async ({ page }) => {
+  test.setTimeout(240_000);
+  await setUp(page);
+  await say(page, "/wait please");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("OnBeat is working on it\u2026")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Conversation with OnBeat" }).getByText("This is taking too long. Try again, or type fewer words.")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByLabel("What do you need?")).toHaveValue("/wait please");
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+test("Cancel stops a request at once and gives the typed words back", async ({ page }) => {
+  await setUp(page);
+  await say(page, "/wait please");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByLabel("What do you need?")).toHaveValue("/wait please");
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+});
+
+test("offline, Ask OnBeat says so at once: no spinner, no Something went wrong (UX-17)", async ({ page, context }) => {
+  await setUp(page);
+  await page.getByRole("button", { name: "Back" }).click();
+  // A fresh page, so Ask's code has not been fetched yet.
+  await page.reload({ timeout: 180_000 });
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Ask OnBeat" }).click();
+  await expect(page.getByRole("main").getByText("You're offline. Ask OnBeat needs the internet. Your scripts, words and Emergency still work.")).toBeVisible();
+  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  await expect(page.getByText("Opening Ask OnBeat")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByLabel("What do you need?")).toHaveCount(0);
   await context.setOffline(false);
 });

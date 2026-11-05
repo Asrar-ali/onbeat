@@ -124,4 +124,11 @@ describe("/api/agent behind the guard", () => {
       expect(await r.response.json()).toEqual({ error: "paused" });
     }
   });
+
+  it("is given 60 seconds by the platform, more than the browser waits", async () => {
+    const { maxDuration, TURN_DEADLINE_MS } = await import("./route");
+    expect(maxDuration).toBe(60);
+    expect(TURN_DEADLINE_MS).toBeGreaterThan(45_000);
+    expect(TURN_DEADLINE_MS).toBeLessThan(maxDuration * 1000);
+  });
 });
