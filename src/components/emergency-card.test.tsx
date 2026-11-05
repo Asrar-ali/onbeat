@@ -76,7 +76,7 @@ describe("EmergencyButton", () => {
     await userEvent.click(screen.getByRole("button", { name: "Say it again" }));
     expect(spoken()).toEqual([card.message, card.message]);
     cancel.mockClear();
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop speaking" }));
     expect(cancel).toHaveBeenCalled();
   });
 
