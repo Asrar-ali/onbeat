@@ -19,6 +19,12 @@ async function setUp(page: Page, name: string, withSam = true) {
   await page.getByRole("button", { name: "Finish" }).click();
 }
 
+/** The same browser on the next day: the once-a-day question applies again (it waits on a profile's first day). */
+async function nextDay(page: Page) {
+  await page.clock.setFixedTime(new Date(Date.now() + 36 * 60 * 60 * 1000));
+  await page.reload();
+}
+
 const menu = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 test("first visit sets up a profile that is still there after a reload", async ({ page }) => {
@@ -158,10 +164,18 @@ test("abilities are asked in setup and kept after a reload; the energy question 
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   await page.getByRole("radio", { name: "Left hand only" }).check();
   await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "How do you talk, hear and see?" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "I can't use my voice (I type or pick)" })).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Finish" }).click();
 
+  // Not on the first day: the first spoken line comes before any question.
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
   const question = page.getByRole("group", { name: "How is your energy today?" });
+  await expect(question).toBeHidden();
+  await nextDay(page);
   await expect(question).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   await question.getByRole("button", { name: "Low" }).click();
@@ -183,6 +197,9 @@ test("skipping the energy question keeps it away for the rest of the day", async
   await page.goto("/");
   await setUp(page, "Priya");
   const question = page.getByRole("group", { name: "How is your energy today?" });
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await expect(question).toBeHidden();
+  await nextDay(page);
   await question.getByRole("button", { name: "Skip" }).click();
   await expect(question).toBeHidden();
   await page.reload();
@@ -201,9 +218,16 @@ test("the abilities step and the energy question have no sideways scroll at 320 
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "How do you use your phone or computer?" })).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
+  await page.getByRole("radio", { name: "Left hand only" }).check();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "How do you talk, hear and see?" })).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await nextDay(page);
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
   await expect(page.getByRole("group", { name: "How is your energy today?" })).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
 });

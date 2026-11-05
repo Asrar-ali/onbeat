@@ -65,6 +65,18 @@ describe("ProfileRegistry", () => {
     expect(await kv.get(`ability:${b.id}`)).toEqual({ v: 1 });
   });
 
+  it("removes a profile's first-day record with it", async () => {
+    const kv = memoryKeyValue();
+    const reg = await ProfileRegistry.open(kv);
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    await kv.set(`first-day:${a.id}`, "2026-11-01");
+    await kv.set(`first-day:${b.id}`, "2026-11-02");
+    await reg.remove(a.id);
+    expect(await kv.get(`first-day:${a.id}`)).toBeUndefined();
+    expect(await kv.get(`first-day:${b.id}`)).toBe("2026-11-02");
+  });
+
   it("removes a profile's scripts with it", async () => {
     const kv = memoryKeyValue();
     const reg = await ProfileRegistry.open(kv);
