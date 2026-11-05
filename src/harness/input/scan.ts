@@ -4,10 +4,11 @@
  */
 
 /**
- * The groups a control can belong to, in the order they are scanned. "emergency" is right after the
- * replies: one step from the start of every pass, but never in the way of the replies themselves.
+ * The groups a control can belong to, in the order they are scanned. What a person says comes first
+ * (replies, floor lines, the type row), then the menu. "emergency" is last: it speaks the moment it is
+ * pressed, so it is never one step from the start. (While something speaks, Stop goes first: see buildLayout.)
  */
-export const SCAN_GROUPS = ["replies", "emergency", "floor", "composer", "top", "cards"] as const;
+export const SCAN_GROUPS = ["replies", "floor", "composer", "top", "emergency", "cards"] as const;
 export type ScanGroup = (typeof SCAN_GROUPS)[number];
 
 /** Groups that take over scanning while they exist: the "Did you mean?" question and an open panel. */
@@ -18,7 +19,7 @@ export type AnyGroup = ScanGroup | ModalGroup | "stop";
 export const GROUP_NAMES: Record<AnyGroup, string> = {
   replies: "Replies",
   emergency: "Emergency",
-  floor: "Quick lines",
+  floor: "Floor lines",
   composer: "Type a reply",
   top: "Menu",
   cards: "Questions",
@@ -77,12 +78,22 @@ export interface ScanStep {
   consumed: boolean;
 }
 
-export const startPos = (layout: ScanLayout): ScanPos | null => (layout.length ? { level: "group", g: 0 } : null);
+/**
+ * A panel or a question is the only thing scanned, so there is no group to choose first: the highlight
+ * starts on its first control.
+ */
+export const isModalLayout = (layout: ScanLayout): boolean => layout.length === 1 && (layout[0].group === "dialog" || layout[0].group === "confirm");
+
+export const startPos = (layout: ScanLayout): ScanPos | null => {
+  if (!layout.length) return null;
+  return isModalLayout(layout) ? { level: "item", g: 0, i: 0 } : { level: "group", g: 0 };
+};
 
 /** Keeps a position valid after choices came or went. */
 export function clampPos(pos: ScanPos | null, layout: ScanLayout): ScanPos | null {
   if (!layout.length) return null;
   if (!pos) return startPos(layout);
+  if (isModalLayout(layout)) return { level: "item", g: 0, i: pos.level === "item" && pos.g === 0 ? Math.min(pos.i, layout[0].ids.length - 1) : 0 };
   const g = Math.min(pos.g, layout.length - 1);
   if (pos.level === "group" || g !== pos.g) return { level: "group", g };
   return { level: "item", g, i: Math.min(pos.i, layout[g].ids.length - 1) };
@@ -92,7 +103,8 @@ export function stepScan(from: ScanPos | null, event: ScanEvent, layout: ScanLay
   const pos = clampPos(from, layout);
   if (!pos) return { pos: null, consumed: false };
   if (event === "back") {
-    if (pos.level === "item") return { pos: { level: "group", g: pos.g }, consumed: true };
+    // Nothing to back out of in a panel: Escape closes it instead.
+    if (pos.level === "item" && !isModalLayout(layout)) return { pos: { level: "group", g: pos.g }, consumed: true };
     return { pos, consumed: false };
   }
   if (event === "next") {
@@ -101,9 +113,9 @@ export function stepScan(from: ScanPos | null, event: ScanEvent, layout: ScanLay
   }
   // "select". After a choice is pressed the highlight starts again from the first group.
   const ids = layout[pos.g].ids;
-  if (pos.level === "item") return { pos: { level: "group", g: 0 }, activate: ids[pos.i], consumed: true };
+  if (pos.level === "item") return { pos: startPos(layout), activate: ids[pos.i], consumed: true };
   // A group with one choice has nothing to step through.
-  if (ids.length === 1) return { pos: { level: "group", g: 0 }, activate: ids[0], consumed: true };
+  if (ids.length === 1) return { pos: startPos(layout), activate: ids[0], consumed: true };
   return { pos: { level: "item", g: pos.g, i: 0 }, consumed: true };
 }
 

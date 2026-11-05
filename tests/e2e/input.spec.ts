@@ -46,9 +46,9 @@ test.describe("switch scanning", () => {
   test("step scan reaches the quick lines, the type row and the menu", async ({ page }) => {
     await prepare(page);
     await setUpWith(page, ["A switch"], { "onbeat:scan-mode": "step" });
-    // No replies yet, so scanning starts at the emergency button, which is always one step away, then the quick lines.
-    await expect(where(page)).toHaveText("Emergency");
-    for (const group of ["Quick lines", "Type a reply", "Menu"]) {
+    // No replies yet, so scanning starts at the floor lines, and the emergency button comes last.
+    await expect(where(page)).toHaveText("Floor lines");
+    for (const group of ["Type a reply", "Menu"]) {
       await page.keyboard.press("Space");
       await expect(where(page)).toHaveText(group);
     }
@@ -62,13 +62,13 @@ test.describe("switch scanning", () => {
     // The panel is scanned on its own, so a switch can use it, and the bar is inside it, where it can be pressed.
     const panel = page.getByRole("dialog", { name: "Settings" });
     await expect(panel.getByRole("group", { name: "Switch controls" })).toBeVisible();
-    await expect(where(page)).toHaveText("Panel");
-    await panel.getByRole("button", { name: "Select", exact: true }).click();
+    // There is no group to choose first in a panel: the highlight starts on its first control.
+    await expect(where(page)).toHaveText("Close settings");
     for (let i = 0; i < 40 && (await where(page).textContent()) !== "Close settings"; i++) await panel.getByRole("button", { name: "Next" }).click();
     await expect(where(page)).toHaveText("Close settings");
     await panel.getByRole("button", { name: "Select", exact: true }).click();
     await expect(panel).toBeHidden();
-    await expect(where(page)).toHaveText("Emergency");
+    await expect(where(page)).toHaveText("Floor lines");
   });
 
   test("auto scan moves by itself and any key selects", async ({ page }) => {
@@ -76,7 +76,7 @@ test.describe("switch scanning", () => {
     await setUpWith(page, ["A switch"], { "onbeat:scan-ms": "3000" });
     await theySaid(page, "What size?");
     await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
-    await expect(where(page)).toHaveText("Quick lines", { timeout: 8000 });
+    await expect(where(page)).toHaveText("Floor lines", { timeout: 8000 });
     await page.keyboard.press("x");
     await expect(where(page)).toHaveText("Please wait, I'm typing.");
     await page.keyboard.press("x");

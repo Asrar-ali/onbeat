@@ -23,9 +23,9 @@ function deviceLocale(): string {
  * contact. It uses nothing from the network, so it works offline. The links only open the phone's dialler;
  * the person presses call.
  *
- * Switch scanning: the button is its own scan group, "Emergency", right after the replies (see scan.ts),
- * so a switch user is never more than one step from it. It is not a "stop" control, which would make the
- * Stop button in the Select bar press it.
+ * Switch scanning: the button is its own scan group, "Emergency", last in the cycle (see scan.ts). In auto
+ * scan it needs a second press (see use-scanning.tsx); in step scan one press is enough. It is not a "stop"
+ * control, which would make the Stop button in the Select bar press it.
  */
 export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, className = "" }: { card: EmergencyCard; locale?: string; ready?: boolean; onBeforeSpeak?: () => void; className?: string }) {
   const [open, setOpen] = useState(false);
@@ -67,19 +67,24 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
         }}
         title="Emergency"
         closeLabel="Close emergency card"
+        closeScansLast
       >
         <p className="text-caption font-bold break-words">{card.message}</p>
         {!deviceCanSpeak && <p className="text-body font-bold">This device can&apos;t speak. Show this screen.</p>}
+        {/* Stop speaking first, then Close: a switch starts on the first control and reaches the second in one step. */}
         <div className="flex flex-wrap gap-3">
           {deviceCanSpeak && (
-            <>
-              <button type="button" onClick={say} className={`${primaryButton} min-h-14`}>
-                Say it again
-              </button>
-              <button type="button" onClick={stop} className={`${secondaryButton} min-h-14`}>
-                Stop
-              </button>
-            </>
+            <button type="button" onClick={stop} className={`${primaryButton} min-h-14`}>
+              Stop speaking
+            </button>
+          )}
+          <button type="button" onClick={() => setOpen(false)} className={`${secondaryButton} min-h-14`}>
+            Close
+          </button>
+          {deviceCanSpeak && (
+            <button type="button" onClick={say} className={`${secondaryButton} min-h-14`}>
+              Say it again
+            </button>
           )}
         </div>
         <nav aria-label="Call for help" className="flex flex-col gap-3">

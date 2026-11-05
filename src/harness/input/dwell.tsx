@@ -8,7 +8,8 @@ interface Args {
   dwellMs: number;
   /** The control this element (or something inside it) belongs to, if it can be pressed. */
   controlAt: (target: Element) => HTMLElement | null;
-  press: (el: HTMLElement) => void;
+  /** Returns "again" to ask for a second dwell on the same control, without leaving it. */
+  press: (el: HTMLElement) => void | "again";
 }
 
 /**
@@ -31,9 +32,7 @@ export function useDwell({ enabled, dwellMs, controlAt, press }: Args) {
       waiting = null;
     };
 
-    const over = (e: Event) => {
-      const el = e.target instanceof Element ? controlAt(e.target) : null;
-      if (!el || el === waiting?.el || el === done) return;
+    const begin = (el: HTMLElement) => {
       stopWaiting();
       el.setAttribute("data-dwell", "waiting");
       el.style.setProperty("--dwell-ms", `${dwellMs}ms`);
@@ -42,9 +41,19 @@ export function useDwell({ enabled, dwellMs, controlAt, press }: Args) {
         timer: setTimeout(() => {
           stopWaiting();
           done = el;
-          press(el);
+          if (press(el) === "again") {
+            // Asked to confirm: the pointer is still on it, so the wait starts again.
+            done = null;
+            begin(el);
+          }
         }, dwellMs),
       };
+    };
+
+    const over = (e: Event) => {
+      const el = e.target instanceof Element ? controlAt(e.target) : null;
+      if (!el || el === waiting?.el || el === done) return;
+      begin(el);
     };
 
     const out = (e: Event) => {

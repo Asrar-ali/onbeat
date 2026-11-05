@@ -38,12 +38,31 @@ describe("the emergency button", () => {
     { id: "emergency", group: "emergency", order: 0 },
   ];
 
-  it("is its own group, scanned right after the replies, so one step reaches it", () => {
-    const layout = buildLayout(base);
-    expect(layout.map((g) => g.group)).toEqual(["replies", "emergency", "floor", "top"]);
-    expect(layout[1].ids).toEqual(["emergency"]);
-    // A group of one is chosen with a single press.
-    expect(stepScan(stepScan(startPos(layout), "next", layout).pos, "select", layout).activate).toBe("emergency");
+  it("is its own group, scanned last: replies, floor lines, type row, menu, then Emergency", () => {
+    const layout = buildLayout([...base, { id: "type", group: "composer", order: 0 }]);
+    expect(layout.map((g) => g.group)).toEqual(["replies", "floor", "composer", "top", "emergency"]);
+    expect(layout.at(-1)?.ids).toEqual(["emergency"]);
+    // A group of one is chosen with a single press (auto scan asks for a second: see use-scanning).
+    let pos = startPos(layout);
+    for (let i = 0; i < 4; i++) pos = stepScan(pos, "next", layout).pos;
+    expect(stepScan(pos, "select", layout).activate).toBe("emergency");
+  });
+
+  it("Stop still goes first while something speaks, ahead of the replies", () => {
+    const layout = buildLayout([...base, { id: "stop", group: "top", order: 0, priority: "stop" }]);
+    expect(layout[0]).toEqual({ group: "stop", ids: ["stop"] });
+    expect(layout.at(-1)?.group).toBe("emergency");
+  });
+
+  it("a panel is the only thing scanned and the highlight starts on its first control", () => {
+    const layout = buildLayout([...base, { id: "a", group: "dialog", order: 0 }, { id: "b", group: "dialog", order: 0 }]);
+    expect(layout).toEqual([{ group: "dialog", ids: ["a", "b"] }]);
+    expect(startPos(layout)).toEqual({ level: "item", g: 0, i: 0 });
+    const step = stepScan(startPos(layout), "select", layout);
+    expect(step.activate).toBe("a");
+    expect(step.pos).toEqual({ level: "item", g: 0, i: 0 });
+    // Nothing to back out of: Escape is left to close the panel.
+    expect(stepScan(startPos(layout), "back", layout).consumed).toBe(false);
   });
 
   it("does not count as a stop control, so the Stop key never presses it", () => {
