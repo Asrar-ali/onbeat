@@ -97,9 +97,17 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
       Cancel
     </button>
   );
+  // Skip on the first screen drops every choice. Skip on the second keeps how the person presses things
+  // (a switch must stay a switch) and leaves only the talk, hear and see questions at their defaults.
   const skipAbilities = () => {
     setDraft(DEFAULT_ABILITY);
     setAbility(undefined);
+    setStep(4);
+  };
+  const skipSenses = () => {
+    const kept = { ...draft, speech: DEFAULT_ABILITY.speech, hearing: DEFAULT_ABILITY.hearing, vision: DEFAULT_ABILITY.vision, reading: DEFAULT_ABILITY.reading };
+    setDraft(kept);
+    setAbility(kept);
     setStep(4);
   };
   const leaveVoiceStep = (next: number) => {
@@ -268,7 +276,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
             setAbility(draft);
             setStep(4);
           }}
-          onSkip={skipAbilities}
+          onSkip={skipSenses}
           cancel={cancel}
         />
       )}

@@ -72,7 +72,7 @@ export function AbilityFields({ value, onChange, idPrefix, skip = [], only }: Fi
 
 /** Setup asks in two short screens: how you press and type, then how you talk, hear and see. */
 export const ABILITY_PARTS = {
-  use: ["input", "hands", "typing"],
+  use: ["typing", "hands", "input"],
   senses: ["speech", "hearing", "vision", "reading"],
 } as const satisfies Record<string, readonly AbilityField[]>;
 export type AbilityPart = keyof typeof ABILITY_PARTS;

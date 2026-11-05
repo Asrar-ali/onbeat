@@ -20,6 +20,10 @@ const VERSION = "v1";
 const PREFIX = "onbeat-";
 const SHELL_CACHE = PREFIX + "shell-" + VERSION;
 const STATIC_CACHE = PREFIX + "static-" + VERSION;
+/** Small notes to itself that outlive the worker (which files are known not to exist). */
+const META_CACHE = PREFIX + "meta-" + VERSION;
+const MISSING_KEY = "/__onbeat-missing-chunks";
+const MAX_MISSING = 100;
 const NAVIGATION_TIMEOUT_MS = 3000;
 /** Files of older builds stay in the static cache; past this many, the oldest go. */
 const MAX_STATIC_FILES = 400;
@@ -44,7 +48,7 @@ self.addEventListener("install", () => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const current = new Set([SHELL_CACHE, STATIC_CACHE]);
+      const current = new Set([SHELL_CACHE, STATIC_CACHE, META_CACHE]);
       // Only OnBeat's own caches: transformers.js keeps the downloaded models in caches of its own.
       for (const name of await caches.keys()) if (name.startsWith(PREFIX) && !current.has(name)) await caches.delete(name);
       await self.clients.claim();
@@ -69,7 +73,7 @@ self.addEventListener("message", (event) => {
   if (data && data.type === "warm") event.waitUntil(warm(data.page, data.assets));
   // Asked for by the page a few seconds after it is up, so the first visit’s own downloads are not slowed or counted against.
   if (data && data.type === "precache") event.waitUntil(precachePages());
-  if (data && data.type === "lazy") event.waitUntil(warmLazyChunks());
+  if (data && data.type === "lazy") event.waitUntil(warmLazyChunks(data.assets));
 });
 
 /** Only whole, plain answers are worth keeping: not errors, partial content, redirects or other sites' files. */
@@ -192,27 +196,66 @@ async function precachePages() {
   );
 }
 
+/** Files that answered "not there" (a name left in a script from another build): not asked for again. */
+async function missingChunks() {
+  try {
+    const hit = await (await caches.open(META_CACHE)).match(MISSING_KEY);
+    return new Set(hit ? await hit.json() : []);
+  } catch {
+    return new Set();
+  }
+}
+
+async function rememberMissing(set) {
+  const cache = await caches.open(META_CACHE);
+  await cache.put(MISSING_KEY, new Response(JSON.stringify([...set].slice(-MAX_MISSING)), { headers: { "content-type": "application/json" } }));
+}
+
 /**
- * Stores the files that screens loaded on demand will need. The files already stored name them (a lazy import is a
- * list of file names in the file that makes it), so each round reads the stored scripts and fetches the names not stored yet.
- * Anything that can't be fetched now is stored when it is first used online.
+ * Stores the files that screens loaded on demand will need. The scripts this page loaded (`assets`, from the page) name
+ * them (a lazy import is a list of file names in the file that makes it), so the worker reads those scripts and fetches
+ * the names not stored yet, then reads what it fetched, a few rounds deep. Scripts left over from older builds are not
+ * read, and a name that answered "not there" is remembered. Anything that can't be fetched now is stored when first used online.
  */
-async function warmLazyChunks() {
+async function warmLazyChunks(assets) {
+  if (!Array.isArray(assets)) return;
+  const origin = self.location.origin;
   const cache = await caches.open(STATIC_CACHE);
+  const missing = await missingChunks();
+  let toRead = assets
+    .slice(0, MAX_WARM_FILES)
+    .filter((raw) => typeof raw === "string")
+    .map((raw) => new URL(raw, origin))
+    .filter((url) => url.origin === origin && url.pathname.startsWith("/_next/static/") && url.pathname.endsWith(".js"))
+    .map((url) => url.href);
   const read = new Set();
-  for (let round = 0; round < MAX_CHUNK_ROUNDS; round++) {
-    const missing = new Set();
-    for (const request of await cache.keys()) {
-      if (read.has(request.url) || !new URL(request.url).pathname.endsWith(".js")) continue;
-      read.add(request.url);
-      const stored = await cache.match(request, MATCH);
+  let learned = false;
+  for (let round = 0; round < MAX_CHUNK_ROUNDS && toRead.length > 0; round++) {
+    const wanted = new Set();
+    for (const href of toRead) {
+      if (read.has(href)) continue;
+      read.add(href);
+      const stored = await cache.match(href, MATCH);
       if (!stored) continue;
       for (const name of (await stored.text()).match(CHUNK_REFERENCE) || []) {
-        const href = new URL("/_next/" + name, self.location.origin).href;
-        if (!(await cache.match(href, MATCH))) missing.add(href);
+        const file = new URL("/_next/" + name, origin).href;
+        if (!missing.has(file) && !(await cache.match(file, MATCH))) wanted.add(file);
       }
     }
-    if (missing.size === 0) return;
-    await Promise.allSettled([...missing].slice(0, MAX_WARM_FILES).map(async (href) => keep(STATIC_CACHE, href, await fetch(href))));
+    const fetched = [];
+    await Promise.allSettled(
+      [...wanted].slice(0, MAX_WARM_FILES).map(async (href) => {
+        const response = await fetch(href);
+        if (response.status === 404) {
+          missing.add(href);
+          learned = true;
+        } else if (storable(response)) {
+          await keep(STATIC_CACHE, href, response);
+          fetched.push(href);
+        }
+      }),
+    );
+    toRead = fetched;
   }
+  if (learned) await rememberMissing(missing).catch(() => {});
 }

@@ -127,15 +127,27 @@ describe("ProfileSetup abilities steps", () => {
     expect(onDone.mock.calls[0][3]).toEqual({ ...DEFAULT_ABILITY, hands: "left", speech: "slurred" });
   });
 
-  it("can be skipped from either screen: onDone gets no abilities, and choices made before Skip are dropped", async () => {
+  it("Skip on the first screen drops every choice: onDone gets no abilities", async () => {
     const onDone = await toAbilities();
     await userEvent.click(group("Which hand do you use?").getByRole("radio", { name: "Left hand only" }));
-    await next();
     await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
     await next();
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(onDone.mock.calls[0][3]).toBeUndefined();
+  });
+
+  it("Skip on the second screen keeps how you press things (a switch stays a switch) and defaults only that screen's answers", async () => {
+    const onDone = await toAbilities();
+    await userEvent.click(group("How do you press things?").getByRole("radio", { name: "A switch" }));
+    await userEvent.click(group("Which hand do you use?").getByRole("radio", { name: "Left hand only" }));
+    await next();
+    await userEvent.click(group("How is your speech?").getByRole("radio", { name: "Slurred" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
+    await next();
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(onDone.mock.calls[0][3]).toEqual({ ...DEFAULT_ABILITY, input: "switch", hands: "left" });
   });
 
   it("keeps the choices when you go back from the second screen or the voice", async () => {

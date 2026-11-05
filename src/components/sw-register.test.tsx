@@ -78,9 +78,24 @@ describe("setUpOfflineShell", () => {
       await setUpOfflineShell();
       expect(LAZY_SCREENS_DELAY_MS).toBeGreaterThan(PRECACHE_DELAY_MS);
       vi.advanceTimersByTime(PRECACHE_DELAY_MS + 10);
-      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "lazy" });
+      expect(active.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "lazy" }));
       vi.advanceTimersByTime(LAZY_SCREENS_DELAY_MS);
-      expect(active.postMessage).toHaveBeenCalledWith({ type: "lazy" });
+      expect(active.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "lazy" }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends nothing later once the component is gone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { active } = fakeWorkers();
+      const { unmount } = render(<SwRegister />);
+      await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "warm" })));
+      unmount();
+      vi.advanceTimersByTime(LAZY_SCREENS_DELAY_MS + PRECACHE_DELAY_MS);
+      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "precache" });
+      expect(active.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "lazy" }));
     } finally {
       vi.useRealTimers();
     }
@@ -93,7 +108,7 @@ describe("setUpOfflineShell", () => {
       const { active } = fakeWorkers();
       await setUpOfflineShell();
       vi.advanceTimersByTime(LAZY_SCREENS_DELAY_MS + 10);
-      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "lazy" });
+      expect(active.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "lazy" }));
     } finally {
       Reflect.deleteProperty(navigator, "connection");
       vi.useRealTimers();
