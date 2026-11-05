@@ -109,7 +109,7 @@ test("notes from a document are reviewed before saving", async ({ page }) => {
   await page.getByLabel(/Choose a document/).setInputFiles({ name: "me.txt", mimeType: "text/plain", buffer: Buffer.from("I love chess.") });
   // Nothing is ticked to begin with (UX-02): Keep waits for a tick.
   await expect(page.getByRole("button", { name: "Keep 0 notes" })).toBeDisabled();
-  await page.getByLabel("I love chess.").check();
+  await page.getByLabel("I love chess.", { exact: true }).check();
   await page.getByRole("button", { name: "Keep 1 note" }).click();
   await expect(page.getByRole("region", { name: "Likes and dislikes" })).toContainText("I love chess.");
   await expect(page.getByRole("region", { name: "About you" })).not.toContainText("I play online");
