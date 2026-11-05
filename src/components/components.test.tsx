@@ -59,7 +59,7 @@ describe("CueLight", () => {
     const { rerender } = render(<CueLight status="ready" />);
     expect(screen.getByText("Replies ready")).toBeInTheDocument();
     rerender(<CueLight status="thinking" />);
-    expect(screen.getByText("Finding replies…")).toBeInTheDocument();
+    expect(screen.getByText("Thinking about replies…")).toBeInTheDocument();
     rerender(<CueLight status="paused" />);
     expect(screen.getByText("Suggestions paused")).toBeInTheDocument();
   });

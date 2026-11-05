@@ -45,12 +45,12 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before }: P
       order={2}
       type="submit"
       className={`flex min-h-14 items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground transition-[transform] duration-150 active:translate-y-px ${
-        hand ? "min-w-0 flex-1" : "shrink-0 max-[24rem]:w-14 max-[24rem]:px-0"
+        hand ? "min-w-0 flex-1" : "shrink-0 max-[24rem]:px-4"
       }`}
     >
-      <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
-      {/* Narrow phones show the speaker only, so the type box keeps room; the name stays "Speak". */}
-      <span className={hand ? undefined : "max-[24rem]:sr-only"}>Speak</span>
+      {/* Narrow phones drop the speaker icon, not the word, so the type box keeps room and the button still says "Speak" (UX-18). */}
+      <SpeakerHigh aria-hidden="true" size={22} weight="bold" className={hand ? undefined : "max-[24rem]:hidden"} />
+      <span>Speak</span>
     </Selectable>
   );
   return (

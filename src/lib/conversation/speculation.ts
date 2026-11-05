@@ -11,7 +11,7 @@ export const MERGE_MISSING_WORDS = 3;
 const same = (a: string, b: string) => tokenize(a).join(" ") === tokenize(b).join(" ");
 
 /** `partial` is how `text` starts, with at most MERGE_MISSING_WORDS words missing from its end. */
-function coversStart(partial: string, text: string): boolean {
+export function coversStart(partial: string, text: string): boolean {
   const p = tokenize(partial);
   const t = tokenize(text);
   return p.length <= t.length && t.length - p.length <= MERGE_MISSING_WORDS && p.every((w, i) => w === t[i]);
@@ -61,6 +61,11 @@ export class Speculation {
     if (this.pending !== null && coversStart(this.pending, text)) return false;
     if (this.answered !== null && same(text, this.answered)) return false;
     return true;
+  }
+
+  /** Replies to exactly these words already reached the screen. */
+  answeredFor(text: string): boolean {
+    return this.answered !== null && same(text, this.answered);
   }
 
   /** The turn is over; forget its words so the same line said again later is asked again. */

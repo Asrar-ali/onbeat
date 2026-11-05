@@ -659,3 +659,41 @@ describe("everyday openers and titles", () => {
     expect(claimSupported("this week", "Free this week.")).toBe(true);
   });
 });
+
+describe("history and durations need a source (UX-06)", () => {
+  const tom = sources({
+    notes: new Map([
+      ["me", "I take aspirin 81 mg once a day. I had a bypass in 2019."],
+      ["other", "I have been on lisinopril for years."],
+    ]),
+    partnerSaid: "How long have you been taking it?",
+  });
+  const bad = (text: string, noteIds: string[] = []) => validateReply({ text, noteIds }, tom).ok;
+
+  it("drops replies that claim a first time, still being on it, or a while", () => {
+    expect(bad("It's my first time.")).toBe(false);
+    expect(bad("I'm still on it.")).toBe(false);
+    expect(bad("I've been on it for a while.")).toBe(false);
+    expect(bad("A few weeks now.")).toBe(false);
+    expect(bad("For years.")).toBe(false);
+    expect(bad("Since last March.")).toBe(false);
+  });
+
+  it("keeps them when a cited note says it", () => {
+    expect(bad("I've been on it for years.", ["other"])).toBe(true);
+  });
+
+  it("keeps them when the person said it in their own words, but not when only the other person did", () => {
+    const own = { ...tom, ownLines: "It's been a few weeks.", history: "It's been a few weeks." };
+    expect(validateReply({ text: "A few weeks now.", noteIds: [] }, own).ok).toBe(true);
+    const theirs = { ...tom, partnerSaid: "Is it your first time?", ownLines: "", history: "Is it your first time?" };
+    expect(validateReply({ text: "Yes, it's my first time.", noteIds: [] }, theirs).ok).toBe(false);
+    expect(validateReply({ text: "Yes, it's my first time.", noteIds: [] }, { ...theirs, typed: "yes my first time" }).ok).toBe(true);
+  });
+
+  it("leaves everyday replies alone", () => {
+    expect(bad("Not sure.")).toBe(true);
+    expect(bad("One moment please.")).toBe(true);
+    expect(bad("Yes, thanks.")).toBe(true);
+  });
+});

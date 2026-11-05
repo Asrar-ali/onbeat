@@ -110,6 +110,30 @@ export function claimSupported(claim: string, sourceText: string): boolean {
   return singular !== target && DAYS_AND_MONTHS.has(singular) && words.includes(singular);
 }
 
+/**
+ * Phrases that state a history or a length of time. A model fills these in to sound natural ("It's my
+ * first time", "I've been on it for a while", "I'm still on it"), and nobody checks them. A reply that says
+ * one needs the same words in a cited note or in what you said (UX-06).
+ */
+const UNGROUNDED_PHRASES = new RegExp(
+  "\\b(?:" +
+    [
+      "first time",
+      "still (?:on|taking|using|doing) (?:it|them|that|this)",
+      "for (?:a (?:while|long time|bit|few \\w+|couple of \\w+)|ages|years|months|weeks|days|some time|quite (?:a )?\\w+)",
+      "(?:a )?(?:few|couple of|several) (?:days|weeks|months|years|hours)",
+      "(?:for )?(?:a )?long time",
+      "(?:ever )?since (?:last|the|then|yesterday|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday)",
+    ].join("|") +
+    ")\\b",
+  "gi",
+);
+
+/** The history and duration phrases a reply states, for a check against its sources. */
+export function historyClaims(text: string): string[] {
+  return [...text.matchAll(UNGROUNDED_PHRASES)].map((m) => m[0].toLowerCase());
+}
+
 export interface ValidationSources {
   notes: Map<string, string>;
   partnerSaid: string;
@@ -118,6 +142,8 @@ export interface ValidationSources {
   context?: string;
   /** The other lines sent to the model, both speakers': they back names, days, times and numbers, not health details. */
   history?: string;
+  /** Only the person's own lines: they, with cited notes, back history and durations. Falls back to `history`. */
+  ownLines?: string;
 }
 
 export type ValidationResult = { ok: true } | { ok: false; reason: "unsupported-detail"; detail: string };
@@ -138,6 +164,12 @@ export function validateReply(reply: { text: string; noteIds: string[] }, source
   const withHistory = `${sourceText}\n${sources.history ?? ""}`;
   for (const claim of extractClaims(reply.text)) {
     if (!claimSupported(claim, isHealthClaim(claim) ? sourceText : withHistory)) return { ok: false, reason: "unsupported-detail", detail: claim };
+  }
+  // History and durations come only from a cited note or the person's own words (not the other person's).
+  // What the other person said backs none of it: agreeing to their words is not the person's own history.
+  const own = [...cited.map((id) => sources.notes.get(id) ?? ""), sources.typed, sources.ownLines ?? sources.history ?? ""].join("\n");
+  for (const claim of historyClaims(reply.text)) {
+    if (!claimSupported(claim, own)) return { ok: false, reason: "unsupported-detail", detail: claim };
   }
   return { ok: true };
 }

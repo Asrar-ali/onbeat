@@ -761,3 +761,77 @@ describe("useSuggestions", () => {
     expect(result.current.state.status).not.toBe("paused");
   });
 });
+
+describe("stale replies while new ones are made (UX-05)", () => {
+  /** A client whose answers are released by hand, in order. */
+  function slowClient() {
+    const waiting: { input: SuggestInput; answer: (u: SuggestUpdate) => void }[] = [];
+    const client = {
+      cancel: vi.fn(),
+      request: vi.fn(
+        (input: SuggestInput, onUpdate: (u: SuggestUpdate) => void) =>
+          new Promise<SuggestUpdate>((resolve) => {
+            waiting.push({
+              input,
+              answer: (u) => {
+                onUpdate(u);
+                resolve(u);
+              },
+            });
+          }),
+      ),
+    };
+    return { client: client as unknown as SuggestClient, waiting };
+  }
+  const update = (text: string): SuggestUpdate => ({ replies: [{ text, noteIds: [], source: "model" }], reactions: [], done: true });
+
+  it("dims the old replies the moment a new line arrives and undims them when the new ones land", async () => {
+    const { client, waiting } = slowClient();
+    const { result } = await setup(client);
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "How are you today?", at: 1 }));
+    await act(async () => waiting[0].answer(update("Fine, thanks.")));
+    expect(result.current.state).toMatchObject({ stale: false, status: "ready" });
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "2", text: "Do you take any tablets?", at: 2 }));
+    expect(result.current.state).toMatchObject({ stale: true, status: "thinking" });
+    expect(result.current.state.replies[0].text).toBe("Fine, thanks.");
+    await act(async () => waiting[1].answer(update("No tablets.")));
+    expect(result.current.state).toMatchObject({ stale: false, status: "ready" });
+    expect(result.current.state.replies[0].text).toBe("No tablets.");
+  });
+
+  it("an answer to an earlier line landing late does not bring the old replies back to life", async () => {
+    const { client, waiting } = slowClient();
+    const { result } = await setup(client);
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "How are you today?", at: 1 }));
+    await act(async () => waiting[0].answer(update("Fine, thanks.")));
+    await act(async () => result.current.dispatch({ type: "typed", text: "wa" }));
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(waiting).toHaveLength(2);
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "2", text: "Do you take any tablets?", at: 2 }));
+    expect(waiting).toHaveLength(3);
+    await act(async () => waiting[1].answer(update("Old late answer.")));
+    expect(result.current.state.stale).toBe(true);
+    expect(result.current.state.replies[0].text).not.toBe("Old late answer.");
+  });
+});
+
+describe("questions answered from the notes (UX-06)", () => {
+  it("answers a date of birth question at once with the model stubbed to hang", async () => {
+    const hanging = { cancel: vi.fn(), request: vi.fn(() => new Promise<SuggestUpdate>(() => {})) } as unknown as SuggestClient;
+    const memory = await MemoryStore.create();
+    await memory.replaceAll([{ id: "me", kind: "about-me", text: "My birthday is March 2nd, 1960.", entities: [], updatedAt: 1 }], []);
+    const { result } = renderHook(() => {
+      const [state, dispatch] = useReducer(conversationReducer, initialConversation);
+      useSuggestions({ client: hanging, memory, state, dispatch, isHolding: () => false });
+      return { state, dispatch };
+    });
+    const t0 = performance.now();
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "What is your date of birth?", at: 1 }));
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(result.current.state.replies.map((r) => r.text)).toEqual(["My date of birth is March 2nd, 1960.", "Let me type that."]);
+    expect(result.current.state).toMatchObject({ stale: false, status: "ready" });
+    expect(hanging.request).not.toHaveBeenCalled();
+  });
+});

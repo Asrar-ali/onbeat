@@ -331,3 +331,19 @@ describe("making and speaking sentences", () => {
     }
   });
 });
+
+describe("Words panel stays open (UX-24)", () => {
+  it("the Words button says whether it is on, and picking a chip leaves the panel open", async () => {
+    const { user } = setup();
+    expect(screen.getByRole("button", { name: "Words" })).toHaveAttribute("aria-pressed", "false");
+    await openWords(user);
+    expect(screen.getByRole("button", { name: "Words" })).toHaveAttribute("aria-pressed", "true");
+    const first = within(screen.getByRole("group", { name: "Your words" })).getAllByRole("button")[0];
+    await user.click(first);
+    expect(screen.getByRole("group", { name: "Your words" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Words" })).toHaveAttribute("aria-pressed", "true");
+    // Only the button itself closes it.
+    await openWords(user);
+    expect(screen.queryByRole("group", { name: "Your words" })).toBeNull();
+  });
+});

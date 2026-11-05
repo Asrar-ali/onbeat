@@ -75,6 +75,7 @@ export async function buildSuggestRequest(args: {
     typed,
     context: line,
     history: history.map((t) => t.text).join("\n"),
+    ownLines: history.filter((t) => t.speaker === "user").map((t) => t.text).join("\n"),
   };
   return { body, sources };
 }
