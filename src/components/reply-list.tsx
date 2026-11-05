@@ -70,7 +70,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
           data-one-hand={hand ?? undefined}
           aria-busy={stale || undefined}
           data-stale={stale || undefined}
-          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-5/6 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
+          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-1/2 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
         >
           {replies.map((reply, i) => {
             const isSpeaking = speaking === reply.text;

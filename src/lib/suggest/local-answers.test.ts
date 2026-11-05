@@ -33,6 +33,8 @@ describe("answerFromNotes", () => {
   it("leaves other questions to the model", () => {
     expect(answerFromNotes("How was your weekend?", tom)).toBeNull();
     expect(answerFromNotes("", tom)).toBeNull();
+    // About an item or a prescription, not about the person.
+    expect(answerFromNotes("Which medication is it for?", tom)).toBeNull();
   });
   it("its replies pass the health guard unchanged", () => {
     for (const q of ["What is your date of birth?", "Do you have any allergies?", "What medications are you on?"]) {

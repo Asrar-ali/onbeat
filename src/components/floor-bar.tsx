@@ -23,14 +23,14 @@ export const holdLine = (tone: FloorTone): string => FLOOR_LINES[tone][0];
 export function FloorBar({ tone, onSay }: { tone: FloorTone; onSay: (text: string) => void }) {
   return (
     // The chips wrap to a second row on a narrow phone, so every one is on screen without scrolling sideways (UX-18).
-    <div role="group" aria-label="Say right away" className="flex flex-wrap gap-2 lg:gap-1.5">
+    <div role="group" aria-label="Say right away" className="flex flex-wrap gap-2 max-sm:gap-1.5 lg:gap-1.5">
       {FLOOR_LINES[tone].map((line, i) => (
         <Selectable
           key={line}
           group="floor"
           order={i}
           onSelect={() => onSay(line)}
-          className="min-h-12 rounded-full border-2 border-edge bg-raised px-4 max-sm:min-h-11 max-sm:px-2.5 max-sm:text-[0.875rem] lg:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
+          className="min-h-12 rounded-full border-2 border-edge bg-raised px-4 max-sm:min-h-11 max-sm:px-2 max-sm:text-[0.875rem] lg:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
         >
           {line}
         </Selectable>

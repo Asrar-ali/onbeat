@@ -10,8 +10,10 @@ export const notSureReplies = (): Reply[] => [
 ];
 
 const BIRTH = /\b(?:date of birth|birth ?date|dob|born|birthday)\b/i;
-const ALLERGY = /\b(?:allerg\w*|epipen)\b/i;
-const MEDICATION = /\b(?:medications?|medicines?|meds|pills|tablets|prescri\w*|taking any)\b/i;
+/** Only a question to the person about themselves ("Any allergies?", "What medications are you on?"), not one about a prescription or an item ("Which medication is it for?"). */
+const ALLERGY = /\b(?:any|your|are you|do you have)\b[^?.!]*\ballerg\w*|\ballergic\b|\bepipen\b/i;
+const MEDICATION =
+  /\b(?:any|your|current)\s+(?:regular\s+)?(?:medications?|medicines?|meds|pills|tablets)\b|\b(?:what|which)\s+(?:medications?|medicines?|meds|pills|tablets)\s+(?:are|do)\s+you\b|\bdo you take\b|\bare you (?:taking|on)\b|\btaking any\b/i;
 
 /** The clauses of a note, one fact each. */
 const clauses = (text: string) =>
