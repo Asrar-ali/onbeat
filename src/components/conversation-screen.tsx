@@ -79,7 +79,7 @@ import { DemoChip } from "./demo-chip";
 import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
-import { Notice } from "./notice-banner";
+import { importedNotice, Notice } from "./notice-banner";
 import { PackPhrases } from "./pack-picker";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
@@ -135,6 +135,8 @@ export function ConversationScreen() {
 type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "read-fill" | "scripts" | "conversation";
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
+/** The "won't be saved" notice is one line that hides itself after this long (UX-25). */
+const UNSAVED_NOTICE_MS = 8000;
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
 const VOICE_BACKUP = "Said in the backup voice: yours wasn't ready in time.";
 const VOICE_FALLBACK = "Said in your device's voice: yours wasn't ready in time.";
@@ -864,7 +866,7 @@ function Screen() {
     setDemo(null);
     bumpProfiles();
     showMemory(store, profileId);
-    dispatch({ type: "notice", text: `Imported ${name}.` });
+    dispatch({ type: "notice", text: importedNotice(name) });
   };
 
   const deleteActive = async () => {
@@ -1074,7 +1076,7 @@ function Screen() {
               onSkip={capacity.skipCheckIn}
             />
           )}
-          {unsavedNotice && <Notice text={unsavedNotice} onDismiss={() => setUnsavedDismissed(true)} />}
+          {unsavedNotice && <Notice text={unsavedNotice} autoHideMs={UNSAVED_NOTICE_MS} onDismiss={() => setUnsavedDismissed(true)} />}
           {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
           {/* Offline, one banner names what still works; the replies-offline notice is for a service that is down while you are online. */}
