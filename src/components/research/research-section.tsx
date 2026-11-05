@@ -62,7 +62,7 @@ export function ResearchSection({ profileId, kv, ability, saveFile, config = get
         <JoinStudy
           config={config}
           onJoin={(code) => {
-            joinStudy(code);
+            joinStudy(code, Date.now(), config);
             setStep("idle");
           }}
           onCancel={() => setStep("idle")}

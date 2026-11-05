@@ -96,6 +96,7 @@ function Contents({ room, offTheRecord, onDone }: { room: PartnerShareRoom; offT
       <p className="text-body font-bold">{offTheRecord ? "Paused. Off the record is on, so nothing is shared." : "Sharing is on. They see captions and your lines."}</p>
       <QrCode text={link} />
       <p className="text-body">Ask them to point their phone camera at the code.</p>
+      <p className={hint}>Your name is in the link, so their page can say who is sharing. The name does not go to OnBeat&apos;s server.</p>
       <p className={hint}>If they type a message, it appears in your conversation, marked as typed on their phone. Sharing stays on until you stop it. The bar at the top of your screen has Pause and Stop.</p>
       <div className="flex flex-col gap-1">
         <label htmlFor="partner-link" className="text-label font-bold">

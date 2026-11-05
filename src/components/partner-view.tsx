@@ -54,7 +54,7 @@ export function partnerCopy(name: string) {
     typeHint: name ? `This shows on ${name}'s phone.` : "This shows on their phone.",
     sent: `Sent to ${them}.`,
     tipsHeading: `Tips for talking with ${them}`,
-    footer: `What you type and what ${name || "they"} ${name ? "says" : "say"} is passed through OnBeat's server while sharing is on. It is deleted when sharing stops.`,
+    footer: `Your words, what you type and what ${name || "they"} ${name ? "says" : "say"} pass through OnBeat's server while sharing is on. They are deleted when sharing stops.`,
   };
 }
 

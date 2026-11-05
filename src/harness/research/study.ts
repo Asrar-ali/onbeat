@@ -66,10 +66,10 @@ function set(study: Study | null) {
 }
 
 /** Records that the person agreed. Throws for a code that is not one. */
-export function saveStudy(rawCode: string, now: number = Date.now()): Study {
+export function saveStudy(rawCode: string, now: number = Date.now(), config: StudyConfig | null = getStudyConfig()): Study {
   const code = normalizeStudyCode(rawCode);
   if (!isStudyCode(code)) throw new Error("Not a study code");
-  const study = { code, joinedAt: now, consentVersion: consentVersion() };
+  const study = { code, joinedAt: now, consentVersion: consentVersion(config) };
   set(study);
   return study;
 }

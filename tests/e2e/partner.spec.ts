@@ -207,3 +207,79 @@ test("the other person's page is clean on a phone", async ({ page, browser, base
   expect((await new AxeBuilder({ page: phone }).withTags(WCAG).analyze()).violations).toEqual([]);
   await context.close();
 });
+
+/** A link as the app will make it once the profile name is passed in: the name rides in the fragment. */
+const named = (link: string, name = "Raj") => `${link}&n=${encodeURIComponent(name)}`;
+
+async function noSideScroll(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+}
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 320, height: 640 },
+]) {
+  test(`the named partner page fits, says who is sharing and passes axe at ${size.width} wide`, async ({ page, browser, baseURL }, testInfo) => {
+    await setup(page);
+    const link = await startSharing(page);
+    const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport: size, extraHTTPHeaders: ownAddress() });
+    const phone = await context.newPage();
+    await phone.goto(named(link));
+    await expect(phone.getByRole("heading", { level: 1 })).toHaveText("Raj is sharing this conversation with you.");
+    await page.getByLabel("Type a reply").fill("A reasonably long line so that the text has to wrap on a narrow screen.");
+    await page.getByLabel("Type a reply").press("Enter");
+    await expect(phone.getByRole("log", { name: "What Raj says back" }).getByRole("listitem")).toHaveCount(1);
+    await phone.getByLabel("Your message").fill("Show me where it hurts?");
+    await phone.getByRole("button", { name: "Send" }).click();
+    await expect(phone.getByText("Sent to Raj.")).toBeVisible();
+    await expect(phone.getByRole("log", { name: "What Raj says back" }).getByRole("listitem")).toHaveCount(2);
+    await noSideScroll(phone);
+    await settle(phone);
+    expect((await new AxeBuilder({ page: phone }).withTags(WCAG).analyze()).violations).toEqual([]);
+    await testInfo.attach(`partner-${size.width}.png`, { body: await phone.screenshot({ fullPage: true }), contentType: "image/png" });
+    await context.close();
+  });
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the ended partner page at 320 wide (${colorScheme}) says thank you, drops the tips and the box, and passes axe`, async ({ page, browser, baseURL }, testInfo) => {
+    await setup(page);
+    const link = await startSharing(page);
+    const context = await browser.newContext({ baseURL, serviceWorkers: "block", viewport: { width: 320, height: 640 }, colorScheme, extraHTTPHeaders: ownAddress() });
+    const phone = await context.newPage();
+    await phone.goto(named(link));
+    await expect(phone.getByRole("heading", { level: 1 })).toHaveText("Raj is sharing this conversation with you.");
+    await fromMore(page, "Sharing on their phone");
+    await page.getByRole("dialog", { name: "Share on their phone" }).getByRole("button", { name: "Stop sharing" }).click();
+    await expect(phone.getByRole("status", { name: "Connection" })).toHaveText("This conversation has ended. Thank you.");
+    await expect(phone.getByRole("heading", { level: 1 })).toHaveText("Raj shared this conversation with you.");
+    await expect(phone.getByRole("region", { name: /Tips for talking/ })).toHaveCount(0);
+    await expect(phone.getByLabel("Your message")).toHaveCount(0);
+    await noSideScroll(phone);
+    await settle(phone);
+    expect((await new AxeBuilder({ page: phone }).withTags(WCAG).analyze()).violations).toEqual([]);
+    await testInfo.attach(`partner-ended-320-${colorScheme}.png`, { body: await phone.screenshot({ fullPage: true }), contentType: "image/png" });
+    await context.close();
+  });
+}
+
+test.describe("on a 390 x 844 phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("after Start sharing from the phone menu, Done is on screen without scrolling and the room stays live", async ({ page, browser, baseURL }) => {
+    await setup(page);
+    await page.getByRole("button", { name: "Demo: Maya" }).click();
+    await page.getByRole("dialog", { name: "Demo: Maya" }).getByRole("button", { name: "Share on their phone" }).click();
+    const sheet = page.getByRole("dialog", { name: "Share on their phone" });
+    await sheet.getByRole("button", { name: "Start sharing" }).click();
+    await expect(sheet.getByRole("img", { name: /QR code/ })).toBeVisible();
+    const link = await sheet.getByLabel("Link for their phone").inputValue();
+    const done = sheet.getByRole("button", { name: "Done, back to talking" });
+    await expect(done).toBeInViewport({ ratio: 1 });
+    await done.click();
+    await expect(sheet).toBeHidden();
+    const partner = await openPartner(browser, baseURL, link);
+    await expect(partner.getByRole("status", { name: "Connection" })).toBeEmpty();
+    await partner.context().close();
+  });
+});

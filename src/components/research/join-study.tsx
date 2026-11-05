@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
 import { consentSections } from "@/harness/research/consent";
@@ -17,7 +17,7 @@ interface Props {
   onCancel: () => void;
 }
 
-/** Reads a section out loud with the device's own voice. Nothing is sent anywhere. */
+/** Whether the browser can read text out loud. It uses the device's speech; some browsers' voices are online ones, so this page makes no promise about them. */
 function canSpeak(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
 }
@@ -37,6 +37,14 @@ export function JoinStudy({ config, onJoin, onCancel }: Props) {
   const { register, size } = useSelectable<HTMLInputElement>({ group: "top", order: 0 });
   const sections = useMemo(() => consentSections(config), [config]);
   const [speaking, setSpeaking] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // A new screen of text: its heading is brought into view and focused, so a screen reader starts at the top and nobody scrolls back up.
+  useEffect(() => {
+    if (step !== "consent") return;
+    headingRef.current?.focus();
+    headingRef.current?.scrollIntoView?.({ block: "start" });
+  }, [step, page]);
 
   useEffect(() => () => void (canSpeak() && window.speechSynthesis.cancel()), []);
 
@@ -76,7 +84,7 @@ export function JoinStudy({ config, onJoin, onCancel }: Props) {
           {page + 1} of {sections.length}
         </p>
         <section aria-labelledby={`consent-${section.id}`} className="flex flex-col gap-2">
-          <h3 id={`consent-${section.id}`} className="text-body font-bold">
+          <h3 ref={headingRef} tabIndex={-1} id={`consent-${section.id}`} className="text-body font-bold outline-none">
             {section.heading}
           </h3>
           {section.lines.map((line) => (

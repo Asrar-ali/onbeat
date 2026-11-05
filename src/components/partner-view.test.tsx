@@ -238,14 +238,18 @@ describe("PartnerView says who is sharing", () => {
     expect(screen.getByRole("heading", { name: "Type to Raj" })).toBeInTheDocument();
     expect(screen.getByText("This shows on Raj's phone.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Tips for talking with Raj" })).toBeInTheDocument();
-    expect(screen.getByText(/What you type and what Raj says is passed through OnBeat's server while sharing is on. It is deleted when sharing stops./)).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/Their replies|What the app heard you say|his/);
+    expect(screen.getByText("Your words, what you type and what Raj says pass through OnBeat's server while sharing is on. They are deleted when sharing stops.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Their replies|What the app heard you say/i);
+    // No guessed pronouns for the sharer.
+    expect(document.body.textContent).not.toMatch(/\b(he|she|his|her|hers|him)\b/i);
   });
 
   it("without a name it says the person sharing, and never a placeholder", async () => {
     await setup();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("This conversation is being shared with you.");
     expect(document.body.textContent).not.toMatch(/undefined|\[|\{/);
+    expect(document.body.textContent).not.toMatch(/\b(he|she|his|her|hers|him)\b/i);
+    expect(screen.getByText("Your words, what you type and what they say pass through OnBeat's server while sharing is on. They are deleted when sharing stops.")).toBeInTheDocument();
   });
 
   it("shows Raj's lines on the left and her own sent message on the right", async () => {

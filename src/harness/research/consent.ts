@@ -1,4 +1,4 @@
-import { STUDY_FILE_STAYS, STUDY_STILL_SENT } from "@/components/privacy-copy";
+import { STUDY_FILE_STAYS, STUDY_STILL_SENT } from "./study-copy";
 import type { StudyConfig } from "./study-config";
 
 /**

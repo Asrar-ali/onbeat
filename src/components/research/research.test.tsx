@@ -13,7 +13,7 @@ import { logEvent } from "@/lib/metrics/log";
 import { clearEvents, readEvents } from "@/lib/metrics/store";
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import { forgetSettings } from "@/lib/settings";
-import { STUDY_FILE_STAYS, STUDY_STILL_SENT } from "../privacy-copy";
+import { STUDY_FILE_STAYS, STUDY_STILL_SENT } from "@/harness/research/study-copy";
 import { SettingsPanel } from "../settings-panel";
 import { readCapacityChanges } from "@/harness/research/capacity-log";
 import { useStudyCapacityLog } from "@/harness/research/use-study-capacity-log";
@@ -83,10 +83,10 @@ describe("consent text", () => {
     for (const banned of CONSENT_BANNED_WORDS) expect(text).not.toMatch(banned);
   });
 
-  it("is in short sentences: one sentence a line, at most 16 words", () => {
+  it("is in short sentences: one sentence a line, at most 14 words", () => {
     for (const line of SECTIONS.flatMap((s) => s.lines)) {
       if (line === CONFIG.contact) continue;
-      expect(line.split(/\s+/).length, line).toBeLessThanOrEqual(16);
+      expect(line.split(/\s+/).length, line).toBeLessThanOrEqual(14);
       expect(line.match(/[.?!](\s|$)/g)?.length ?? 0, line).toBeLessThanOrEqual(1);
     }
   });
@@ -159,6 +159,17 @@ describe("JoinStudy", () => {
     vi.unstubAllGlobals();
   });
 
+  it("moves focus to the new screen's heading on Next and Back", async () => {
+    join();
+    await userEvent.type(screen.getByLabelText("Study code"), "klarner-01");
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("heading", { name: SECTIONS[0].heading })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: SECTIONS[1].heading })).toHaveFocus();
+    await userEvent.click(screen.getAllByRole("button", { name: "Back" })[0]);
+    expect(screen.getByRole("heading", { name: SECTIONS[0].heading })).toHaveFocus();
+  });
+
   it("No thanks leaves without joining, on any screen", async () => {
     const onJoin = vi.fn();
     const onCancel = vi.fn();
@@ -189,7 +200,7 @@ describe("StudyExport", () => {
     const save = vi.fn();
     render(<StudyExport profileId={null} ability={DEFAULT_ABILITY} save={save} />);
     expect(await screen.findByText(/1 time record/i)).toBeInTheDocument();
-    expect(screen.getByText(/0 lines, no words/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 things you said, no words/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save study file" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     const [name, json] = save.mock.calls[0] as [string, string];
@@ -209,7 +220,9 @@ describe("ResearchSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Join a study" }));
     await toLastScreen();
     expect(getStudy()).toBeNull();
-    stubConfig();
+    // The environment changes after the text was shown: the version is still the one for the text that was read.
+    vi.stubEnv("NEXT_PUBLIC_STUDY_REB", "9999");
+    vi.stubEnv("NEXT_PUBLIC_STUDY_CONTACT", "someone else");
     await userEvent.click(screen.getByRole("button", { name: "I agree" }));
     expect(getStudy()).toMatchObject({ code: "KLARNER-01", consentVersion: consentVersion(CONFIG) });
     expect(getStudy()?.consentVersion).toMatch(/^2026-11-b-[0-9a-f]{8}$/);

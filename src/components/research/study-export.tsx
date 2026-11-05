@@ -5,7 +5,7 @@ import type { AbilityProfile } from "@/harness/ability/types";
 import { Selectable } from "@/harness/input/selectable";
 import { collectStudyExport, type StudyExport as StudyFile } from "@/harness/research/export";
 import type { KeyValue } from "@/lib/profiles/kv";
-import { STUDY_FILE_STAYS } from "../privacy-copy";
+import { STUDY_FILE_STAYS } from "@/harness/research/study-copy";
 import { hint, secondaryButton } from "../ui";
 
 interface Props {
@@ -68,7 +68,7 @@ export function StudyExport({ profileId, kv, ability, save = downloadFile }: Pro
         <ul className="list-disc pl-6 text-label">
           <li>{count(file.events.length, "time record", "time records")}</li>
           <li>{count(file.capacityChanges.length, "screen change", "screen changes")}</li>
-          <li>{count(file.ledger.length, "line", "lines")}, no words</li>
+          <li>{count(file.ledger.length, "thing you said", "things you said")}, no words</li>
           <li>The choices you made about how you use OnBeat</li>
         </ul>
       )}

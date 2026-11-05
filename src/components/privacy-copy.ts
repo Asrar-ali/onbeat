@@ -54,12 +54,9 @@ export const OFF_THE_RECORD_ON = "Off the record. No notes are suggested and cap
 export const ASK_ONBEAT_HINT =
   "Only when you use Ask OnBeat. With each turn, OnBeat's server passes to its AI service the conversation so far (what you typed, and any letter, form or lines from the other person that it read for you), what its tools found, the few notes that fit, a short summary of how you use OnBeat, and the situation pack you picked. In a health pack, a second AI check may read a draft before it is shown. Anything that saves something or leaves OnBeat waits for your approval, and OnBeat sends nothing on your behalf: a text, email, call or calendar entry opens in your own app and you press send.";
 
-/**
- * The study's two promises about where things go, in one place: the consent screens, the study file's
- * row below and the privacy page all use these words. The services are named as the rows above name them.
- */
-export const STUDY_FILE_STAYS = "The study file stays on this device until you save it and share it.";
-export const STUDY_STILL_SENT = "Your conversation still goes to the AI service and the voice service.";
+import { STUDY_FILE_STAYS, STUDY_STILL_SENT } from "@/harness/research/study-copy";
+
+export { STUDY_FILE_STAYS, STUDY_STILL_SENT };
 
 /** What the partner view relays and keeps (src/harness/partner). */
 export const PARTNER_VIEW_HINT =
@@ -104,7 +101,7 @@ export const leavesDeviceItems = (voice: EngineChoice = "server"): [feature: str
   ],
   [
     "Research study",
-    `Only if you join one. ${STUDY_FILE_STAYS} OnBeat sends the file nowhere. ${STUDY_STILL_SENT} The file has the study code, when you joined, your ability settings (typing, hands, speech, hearing, vision, reading and how you press things), the times and counts of what you did, when the screen changed how much it asks of you, and a record of each line you said: when, and whether you typed or picked it. It never has any words in it. You choose if you share it, and with whom.`,
+    `Only if you join one. ${STUDY_FILE_STAYS} OnBeat sends the file nowhere. ${STUDY_STILL_SENT} The file has the study code, when you joined, your ability settings (typing, hands, speech, hearing, vision, reading and how you press things), the times and counts of what you did, when the screen changed how much it asks of you, and a record of each thing you said: when, and whether you typed or picked it. It never has any words in it. You choose if you share it, and with whom.`,
   ],
   [
     "Feedback",
