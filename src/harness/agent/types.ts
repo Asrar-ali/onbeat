@@ -20,6 +20,8 @@ export interface ToolContext {
   notes: { id: string; kind: string; text: string }[];
   /** What the person typed, oldest first. */
   userTexts: string[];
+  /** Words the person saved themselves outside the chat (their emergency card's message). They count as theirs. */
+  ownWords?: string[];
   /** Document text and the other person's lines, oldest first. */
   untrustedTexts: string[];
   /** The other person's latest line, or "". */
@@ -104,6 +106,8 @@ export interface AgentTurnRequest {
   pack?: string;
   /** The person's own clock when the browser asked, "2026-11-03T14:30" with no time zone. */
   localNow?: string;
+  /** Words the person saved themselves (their emergency card's message): lines built from them are theirs. */
+  ownWords?: string[];
   policy: StandingPolicy;
   privateMode?: boolean;
   /** Steps already used on this request by earlier turns (browser tools, approvals). Reset on each new message. */

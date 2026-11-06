@@ -7,7 +7,9 @@ describe("groundLine: where a proposed line comes from", () => {
   it("passes a line built only from the person's words", () => {
     expect(groundLine("My arm is worse at night.", raj)).toEqual({ text: "My arm is worse at night.", source: "you" });
     expect(groundLine("My arm feels worse at night.", raj).source).toBe("you");
-    expect(groundLine("I have physio tomorrow.", raj).source).toBe("you");
+    // Conservative: the clause also says "worse", which this line leaves out, so it is not counted as theirs.
+    expect(groundLine("I have physio tomorrow.", raj).source).toBe("added");
+    expect(groundLine("I have physio tomorrow.", { userTexts: ["physio tomorrow, arm worse night"], notes: [] }).source).toBe("you");
   });
 
   it("tags a symptom the person never said (arm worse night is not arm pain)", () => {
@@ -92,5 +94,39 @@ describe("addedFact: what a message may not add", () => {
     expect(addedFact("Running late, sorry.", { userTexts: ["running late"], notes: [] })).toBeNull();
     expect(addedFact("My knee is hurting.", { userTexts: ["knee hurts"], notes: [] })).toBeNull();
     expect(addedFact("I painted the fence.", { userTexts: ["painted fence"], notes: [] })).toBeNull();
+  });
+});
+
+describe("groundLine: conservative You said this (review round 2, C1)", () => {
+  const added: [string[], string][] = [
+    [["arm isnt worse at night"], "My arm is worse at night."],
+    [["i cant sleep"], "I can sleep."],
+    [["i dont sleep at night"], "I sleep at night."],
+    [["i wont go to physio"], "I'll go to physio."],
+    [["my arm no longer hurts"], "My arm hurts."],
+    [["i am unable to walk far"], "I can walk far."],
+    [["i rarely sleep"], "I sleep."],
+    [["arm not worse, leg worse"], "My leg is not worse."],
+    [["my arm is not stiff", "my leg is stiff at night"], "My arm is stiff at night."],
+    [["arm worse at night", "actually arm not worse at night"], "My arm is worse at night."],
+    [["my leg is worse than my arm"], "My arm is worse than my leg."],
+  ];
+  for (const [userTexts, line] of added) {
+    it(`"${userTexts.join(" / ")}" -> "${line}" is added`, () => {
+      expect(groundLine(line, { userTexts, notes: [] }).source).toBe("added");
+    });
+  }
+
+  it("keeps a faithful restatement with the same negations and comparisons", () => {
+    expect(groundLine("My arm is not worse at night.", { userTexts: ["arm not worse at night"], notes: [] }).source).toBe("you");
+    expect(groundLine("My arm isn't worse at night.", { userTexts: ["arm isnt worse at night"], notes: [] }).source).toBe("you");
+    expect(groundLine("My arm no longer hurts.", { userTexts: ["my arm no longer hurts"], notes: [] }).source).toBe("you");
+    expect(groundLine("My leg is worse than my arm.", { userTexts: ["my leg is worse than my arm"], notes: [] }).source).toBe("you");
+    expect(groundLine("My arm is not worse at night.", { userTexts: ["arm worse at night", "actually arm not worse at night"], notes: [] }).source).toBe("you");
+  });
+
+  it("gives the same answers for a message (addedFact)", () => {
+    expect(addedFact("I can sleep.", { userTexts: ["i cant sleep"], notes: [] })).toBe("dropped no");
+    expect(addedFact("My arm is worse than my leg.", { userTexts: ["my leg is worse than my arm"], notes: [] })).toBe("changed");
   });
 });

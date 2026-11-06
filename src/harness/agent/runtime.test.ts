@@ -399,14 +399,15 @@ describe("the no-invention gate (UX-01)", () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask);
-    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "Physio", lines: ["My arm is worse at night."] } });
+    // "Physio" alone leaves out the clause's "worse", so under the conservative rule it is not the person's title either.
+    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "My script", lines: ["My arm is worse at night."] } });
   });
 
   it("saves exactly the lines the person kept, edits included", async () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask, [{ i: 0 }, { i: 1, text: "My arm aches at night." }]);
-    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "Physio", lines: ["My arm is worse at night.", "My arm aches at night."] } });
+    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "My script", lines: ["My arm is worse at night.", "My arm aches at night."] } });
   });
 
   it("refuses kept lines that are not among those proposed (review: kept is a subset)", async () => {
@@ -466,5 +467,14 @@ describe("the no-invention gate (UX-01)", () => {
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action.items).toEqual([{ text: "I'm Raj.", source: "notes" }]);
     expect(ask.action.args).toMatchObject({ title: "Message" });
+  });
+
+  it("counts the person's saved emergency message as theirs: an SMS from it arrives ticked, OnBeat's sentence unticked", async () => {
+    const sms = { kind: "sms", to: "0412 345 678", title: "Help", text: "I need help. I can't speak well. My arm hurts." };
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", sms), finish("tool-calls")]]) });
+    const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
+    const ask = (await collect(req)).find((e) => e.t === "needs_approval");
+    if (ask?.t !== "needs_approval") throw new Error("expected approval");
+    expect(ask.action.items?.map((i) => i.source)).toEqual(["you", "you", "added"]);
   });
 });

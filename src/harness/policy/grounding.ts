@@ -1,4 +1,4 @@
-import { meaningGuard } from "@/harness/keywords/meaning-guard";
+import { meaningGuard, negationWord } from "@/harness/keywords/meaning-guard";
 import { normalize, tokenize } from "@/lib/text";
 import { claimSupported, extractClaims } from "@/lib/suggest/validate";
 import { checkSpoken } from "./hooks";
@@ -51,13 +51,6 @@ const FILLER = new Set(
   ).split(" "),
 );
 
-/** Words that turn a meaning around, as tokenize writes them. */
-const NEGATIONS = new Set(
-  "not no never none nothing nobody nowhere neither nor without cannot can't don't doesn't didn't isn't aren't wasn't weren't won't wouldn't shouldn't couldn't haven't hasn't hadn't mustn't ain't hardly barely nope".split(" "),
-);
-/** Skipped when finding what a "not" is about: "is not very worse" is about "worse". */
-const SCOPE_SKIP = new Set("the a an my your his her their our its so very really too that this be been at all much any quite as is am are was were it i feel feels feeling have has had get got do does any more".split(" "));
-
 /** One form for "nights" and "night", "hurting" and "hurts", "stiffness" and "stiff". */
 function stem(word: string): string {
   let w = normalize(word).replace(/'s$/, "");
@@ -77,54 +70,96 @@ export function symptomOf(word: string): string | undefined {
 }
 
 const stems = (texts: string[]) => new Set(texts.flatMap((t) => tokenize(t)).map(stem));
-const contentWords = (text: string) => tokenize(text).filter((w) => !FILLER.has(w) && !/^\d/.test(w));
 
 /**
- * What each "not" or "no" in the text is about: the stem of the first word after it that says
- * something ("isn't worse" is about "worse", "not sure" about "sure"). "*" for a no about nothing ("No.").
+ * Words that carry a line's meaning beyond its facts: the negations (the meaning guard's own list),
+ * limiters and comparisons. A line is the person's only if it has exactly the same ones as the
+ * clause it came from.
  */
-function negatedWords(text: string): Set<string> {
+const MEANING = new Set(
+  "unable rarely seldom hardly barely stopped without less fewer worse worst better best more most easier harder than before after always sometimes usually often never".split(" "),
+);
+
+/** The meaning words of a text: every form of not is "not"; "no longer" is one word. */
+function meaningWords(text: string): Set<string> {
   const toks = tokenize(text);
   const out = new Set<string>();
   toks.forEach((t, i) => {
-    if (!NEGATIONS.has(t)) return;
-    for (let j = i + 1; j <= i + 4 && j < toks.length; j++) {
-      if (NEGATIONS.has(toks[j])) break;
-      if (SCOPE_SKIP.has(toks[j])) continue;
-      out.add(stem(toks[j]));
+    if (t === "longer" && toks[i - 1] === "no") return;
+    if (t === "no" && toks[i + 1] === "longer") {
+      out.add("no longer");
       return;
     }
-    out.add("*");
+    const neg = negationWord(t);
+    if (neg) out.add(neg);
+    else if (MEANING.has(t)) out.add(t);
   });
   return out;
 }
 
-/** The person's line or note a proposed line was most likely built from: the one sharing most words. */
-function closestSource(text: string, sources: string[]): string | undefined {
-  const mine = new Set(tokenize(text).map(stem));
-  let best: { text: string; shared: number } | undefined;
-  for (const s of sources) {
-    // Words of substance count most; with none shared, any shared word decides ("Not sure." from "not sure").
-    const both = new Set(tokenize(s).map(stem).filter((w) => mine.has(w)));
-    const shared = [...both].reduce((n, w) => n + (FILLER.has(w) ? 1 : 10), 0);
-    if (shared > (best?.shared ?? 0)) best = { text: s, shared };
-  }
-  return best?.text;
+/** Words of substance: not filler, not a negation, not a number. */
+const contentWords = (text: string) => tokenize(text).filter((w) => !FILLER.has(w) && !negationWord(w) && !/^\d/.test(w));
+
+/** A turn or note in clauses: split at , ; . ! ? and at "but", "and", "though". */
+const clausesOf = (text: string) =>
+  text
+    .split(/[,;.!?\n]+|\b(?:but|and|though|although)\b/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+interface Clause {
+  text: string;
+  /** Which source (turn or note) it is from: later wins a tie, so a correction beats what it corrects. */
+  turn: number;
+  index: number;
 }
 
 /**
- * Whether the line keeps the meaning of what it was built from: every "not" in it is one the person
- * put on the same word, and every word the person put a "not" on keeps it. "arm not worse night" is
- * not "My arm is worse at night"; "not sure, arm worse night" is not "My arm is not worse at night".
- * Null when it matches; else what changed.
+ * The clause a line was built from: the one sharing most of its words of substance (filler doesn't
+ * count); on a tie the latest. With no word of substance in the line, any shared word decides.
  */
-export function polarityChange(text: string, sources: string[]): "no or not" | "dropped no" | null {
-  const line = negatedWords(text);
-  const from = closestSource(text, sources);
-  const theirs = from ? negatedWords(from) : new Set<string>();
-  for (const w of line) if (!theirs.has(w)) return "no or not";
-  const words = new Set(tokenize(text).map(stem));
-  for (const w of theirs) if (w !== "*" && words.has(w) && !line.has(w)) return "dropped no";
+function sourceClause(text: string, sources: string[]): Clause | undefined {
+  const content = new Set(contentWords(text).map(stem));
+  const any = new Set(tokenize(text).map(stem));
+  const mine = content.size ? content : any;
+  let best: { clause: Clause; shared: number } | undefined;
+  sources.forEach((src, turn) =>
+    clausesOf(src).forEach((c, index) => {
+      const shared = new Set(tokenize(c).map(stem).filter((w) => mine.has(w))).size;
+      if (shared > 0 && shared >= (best?.shared ?? 0)) best = { clause: { text: c, turn, index }, shared };
+    }),
+  );
+  return best?.clause;
+}
+
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+
+/** "A worse than B" is not "B worse than A": the words of substance they share come in the same order. */
+function sameOrder(line: string, clause: string): boolean {
+  if (!/\bthan\b/i.test(line) && !/\bthan\b/i.test(clause)) return true;
+  const theirs = contentWords(clause).map(stem);
+  const shared = contentWords(line)
+    .map(stem)
+    .filter((w) => theirs.includes(w));
+  const order = shared.map((w) => theirs.indexOf(w));
+  return order.every((v, i) => i === 0 || v >= order[i - 1]);
+}
+
+/**
+ * Whether the line changes the meaning of the clause it was built from: a "no" or "not" added or
+ * dropped, a limiter or comparison added or dropped, or a comparison turned round. Null when it
+ * keeps it (or nothing it shares words with exists, which the other checks judge).
+ */
+export function meaningChange(text: string, sources: string[]): "no or not" | "dropped no" | "changed" | null {
+  const from = sourceClause(text, sources);
+  if (!from) return null;
+  const line = meaningWords(text);
+  const theirs = meaningWords(from.text);
+  const negs = (set: Set<string>) => [...set].filter((w) => negationWord(w) || w === "no longer");
+  if (negs(line).some((w) => !theirs.has(w))) return "no or not";
+  if (negs(theirs).some((w) => !line.has(w))) return "dropped no";
+  // A comparison or limiter the clause doesn't have, or one turned round. (One the line leaves out makes it not the person's, without a reason to show.)
+  if ([...line].some((w) => !theirs.has(w)) || !sameOrder(text, from.text)) return "changed";
   return null;
 }
 
@@ -140,7 +175,7 @@ export function addedFact(text: string, src: GroundSources): string | null {
     const symptom = symptomOf(w);
     if (symptom && !families.has(symptom)) return w;
   }
-  const turned = polarityChange(text, [...src.userTexts, ...notes]);
+  const turned = meaningChange(text, [...notes, ...src.userTexts]);
   if (turned) return turned;
   const guard = meaningGuard(text, src.userTexts, notes);
   if (!guard.ok) {
@@ -153,20 +188,27 @@ export function addedFact(text: string, src: GroundSources): string | null {
   return null;
 }
 
-/** Where one line comes from, for the approval card: see LineSource. */
+/**
+ * Where one line comes from, for the approval card: see LineSource. "You said this" is conservative:
+ * every word of substance is in ONE clause of ONE thing the person typed (the clause sharing most;
+ * the latest on a tie), with the same negations, limiters and comparisons, in the same order. When
+ * in doubt a line is added, and unticked.
+ */
 export function groundLine(text: string, src: GroundSources): ReviewLine {
   const detail = addedFact(text, src);
   if (detail) return { text, source: "added", detail };
-  const own = stems(src.userTexts);
   const content = contentWords(text);
-  // A line with no word of substance ("Yes, I do.") is the person's only if they typed every word of it.
-  if (!content.length) {
-    const words = tokenize(text);
-    return words.length && words.every((w) => own.has(stem(w))) ? { text, source: "you" } : { text, source: "added" };
+  const from = sourceClause(text, src.userTexts);
+  if (from) {
+    const theirs = stems([from.text]);
+    // With no word of substance ("Yes, I do."), every word must be one they typed in that clause.
+    const covered = content.length ? content.every((w) => theirs.has(stem(w))) : tokenize(text).every((w) => theirs.has(stem(w)));
+    const same = sameSet(meaningWords(text), meaningWords(from.text)) && sameOrder(text, from.text);
+    if (covered && same) return { text, source: "you" };
   }
+  const known = stems([...src.userTexts, ...src.notes.map((n) => n.text)]);
+  const own = stems(src.userTexts);
   const missing = content.filter((w) => !own.has(stem(w)));
-  if (!missing.length) return { text, source: "you" };
-  const notes = stems(src.notes.map((n) => n.text));
-  if (missing.every((w) => notes.has(stem(w)))) return { text, source: "notes" };
+  if (content.length && missing.length && content.every((w) => known.has(stem(w)))) return { text, source: "notes" };
   return { text, source: "added" };
 }

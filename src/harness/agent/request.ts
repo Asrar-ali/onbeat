@@ -62,6 +62,7 @@ export const AgentTurnRequestSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
     .optional(),
+  ownWords: z.array(z.string().max(300)).max(3).optional(),
   // `external` can't be set: it always asks, so an extra key is dropped.
   policy: z.object({ read: Tier, draft: Tier, local: Tier }),
   privateMode: z.boolean().optional(),

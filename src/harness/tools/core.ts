@@ -20,7 +20,8 @@ export class ToolError extends Error {}
 
 export const short = (text: string, max = 80) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
-const sources = (ctx: ToolContext): SpokenSources & GroundSources => ({ notes: ctx.notes, userTexts: ctx.userTexts, partnerSaid: ctx.partnerSaid });
+/** What backs a line: the person's own saved words (first, so a later turn wins a tie), what they typed, their notes. */
+const sources = (ctx: ToolContext): SpokenSources & GroundSources => ({ notes: ctx.notes, userTexts: [...(ctx.ownWords ?? []), ...ctx.userTexts], partnerSaid: ctx.partnerSaid });
 
 /**
  * The reply guard, the no-invention check (no symptom, no, name, number, day or health word the person

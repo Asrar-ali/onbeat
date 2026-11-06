@@ -38,6 +38,8 @@ export interface AgentSessionDeps {
   onEnd?: (lines: EpisodeLine[]) => void;
   /** How long OnBeat may work on one request before it gives up (45 s). */
   timeoutMs?: number;
+  /** Words the person saved themselves (their emergency card's message), sent so lines built from them count as theirs. */
+  ownWords?: () => Promise<string[]>;
 }
 
 /** What the person sees when OnBeat works too long on one request. */
@@ -309,6 +311,7 @@ export class AgentSession {
     const lastUser = [...this.messages].reverse().find((m) => m.role === "user" && !m.untrusted)?.content ?? "";
     const notes = (await memory.searchNotes(lastUser, { now: new Date() }, AGENT_LIMITS.notes)).map((n) => ({ id: n.id, kind: n.kind, text: n.text.slice(0, 2000) }));
     const pack = typeof this.deps.pack === "function" ? this.deps.pack() : this.deps.pack;
+    const ownWords = (await this.deps.ownWords?.().catch(() => [])) ?? [];
     const body: AgentTurnRequest = {
       sessionId: this.sessionId,
       messages: this.messages.slice(-AGENT_LIMITS.messages),
@@ -320,6 +323,7 @@ export class AgentSession {
       ...(pack ? { pack } : {}),
       // The device's own date and time, so "Tuesday" and "next week" are worked out from the right day.
       localNow: localNowText(),
+      ...(ownWords.length ? { ownWords: ownWords.slice(0, 3).map((w) => w.slice(0, 300)) } : {}),
       ...(this.deps.privateMode ? { privateMode: true } : {}),
       ...(this.steps > 0 ? { continuation: { steps: this.steps } } : {}),
     };
@@ -444,6 +448,12 @@ function browserDeps(profileId: string): AgentSessionDeps {
     },
     kv: idbKeyValue(),
     online: () => typeof navigator === "undefined" || navigator.onLine !== false,
+    // The emergency message, only once the person has saved one in Settings.
+    async ownWords() {
+      const { emergencyKey } = await import("@/harness/emergency/store");
+      const card = await idbKeyValue().get<{ message?: unknown }>(emergencyKey(profileId));
+      return typeof card?.message === "string" && card.message.trim() ? [card.message.trim()] : [];
+    },
   };
 }
 
