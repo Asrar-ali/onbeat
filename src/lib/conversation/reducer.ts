@@ -24,6 +24,8 @@ export interface ConversationState {
    * says "thinking" until replies for the current line arrive.
    */
   stale: boolean;
+  /** The replies went stale only because the partner began a new turn (their words so far, no finished line yet); they are current again if that turn ends with nothing. */
+  stalePartial: boolean;
   heldAskedAt: number | null;
   /** The held replies were made for the line the partner is on now, so releasing them ends staleness. */
   heldCurrent: boolean;
@@ -54,7 +56,7 @@ export type ConversationAction =
    * (made for an earlier or shorter line) never replaces stale replies, so they can't come back to life.
    */
   | { type: "suggestions"; replies: Reply[]; reactions: Reaction[]; done: boolean; hold: boolean; askedAt?: number; fresh?: boolean }
-  /** `current`: the held replies were made for the words the line says now, so they may replace stale ones; a release by the pointer leaving never does. */
+  /** `current`: the caller knows the held replies are for the words the line says now. Without it, held replies release over stale ones only if they were made for the current line when they arrived. */
   | { type: "releaseHeld"; current?: boolean }
   /** The replies on screen and held, checked again against what the partner has said since (C7): only their wording changes. */
   | { type: "guarded"; replies: Reply[]; heldReplies: Reply[] | null }
@@ -85,6 +87,7 @@ export const initialConversation: ConversationState = {
   heldReactions: null,
   repliesAskedAt: null,
   stale: false,
+  stalePartial: false,
   heldAskedAt: null,
   heldCurrent: false,
   reactions: [],
@@ -120,9 +123,9 @@ function lineToJoin(turns: Turn[], startedAt: number | undefined): Turn | undefi
 }
 
 /** A new partner line arrived: whatever replies are on screen were made for another line. Nothing on screen moves. */
-function goStale(state: ConversationState): Pick<ConversationState, "stale" | "status" | "heldCurrent"> {
+function goStale(state: ConversationState, partial = false): Pick<ConversationState, "stale" | "stalePartial" | "status" | "heldCurrent"> {
   const stale = state.replies.length > 0;
-  return { stale, status: stale ? "thinking" : state.status, heldCurrent: false };
+  return { stale, stalePartial: stale && partial, status: stale ? "thinking" : state.status, heldCurrent: false };
 }
 
 export function conversationReducer(state: ConversationState, action: ConversationAction): ConversationState {
@@ -158,11 +161,17 @@ export function conversationReducer(state: ConversationState, action: Conversati
       const line = state.turns[i];
       const at = line.text.lastIndexOf(from);
       const text = line.text.slice(0, at) + to + line.text.slice(at + from.length);
-      return { ...state, turns: state.turns.map((t, j) => (j === i ? { ...t, text } : t)) };
+      // The words the replies were made for have changed: they are stale until replies for the new wording arrive.
+      return { ...state, ...goStale(state), turns: state.turns.map((t, j) => (j === i ? { ...t, text } : t)) };
     }
     case "partnerPartial": {
       const text = action.text.trim();
-      return { ...state, partnerPartial: text, partialJoins: !!text && !!action.join && lineToJoin(state.turns, action.startedAt) !== undefined };
+      const partialJoins = !!text && !!action.join && lineToJoin(state.turns, action.startedAt) !== undefined;
+      // The partner has started on something new: replies to their last line no longer fit, from their first words.
+      if (text && !state.stale && state.replies.length) return { ...state, ...goStale(state, true), partnerPartial: text, partialJoins };
+      // Their turn ended with no line (a blink, or noise): the replies still answer the last line.
+      if (!text && state.stale && state.stalePartial) return { ...state, stale: false, stalePartial: false, status: "ready", partnerPartial: "", partialJoins };
+      return { ...state, partnerPartial: text, partialJoins };
     }
     case "typed":
       return { ...state, typed: action.text };
@@ -177,13 +186,16 @@ export function conversationReducer(state: ConversationState, action: Conversati
       };
     case "suggestions": {
       const fresh = action.fresh ?? true;
-      // Replies made for another line never replace ones waiting for the current line.
-      if (state.stale && !fresh) return state;
+      // Replies made for another line never show: not while ones for the current line are awaited, and not once
+      // others (such as answers from the notes) have taken their place.
+      if (!fresh) return state;
       const clearsStale = state.stale;
+      // A set still arriving that is smaller than the one on screen waits: the list doesn't shrink and grow again.
+      if (clearsStale && !action.done && action.replies.length > 0 && action.replies.length < state.replies.length) return state;
       // A fresh set that ends with nothing leaves nothing to show: the old replies were for another line.
       if (clearsStale && action.replies.length === 0) {
         if (!action.done) return state;
-        return { ...state, replies: [], repliesAskedAt: null, stale: false, status: "idle", reactions: action.reactions };
+        return { ...state, replies: [], repliesAskedAt: null, stale: false, stalePartial: false, status: "idle", reactions: action.reactions };
       }
       const status = action.replies.length ? "ready" : action.done ? "idle" : state.status;
       const askedAt = action.askedAt ?? null;
@@ -199,7 +211,7 @@ export function conversationReducer(state: ConversationState, action: Conversati
       if (action.hold && state.replies.length) {
         return { ...state, heldReplies: action.replies, heldReactions: reactions, heldAskedAt: askedAt, heldCurrent: fresh, status: clearsStale ? "thinking" : status, notice };
       }
-      return { ...state, replies: action.replies, repliesAskedAt: askedAt, stale: false, heldCurrent: false, heldReplies: null, heldReactions: null, heldAskedAt: null, reactions, status, notice };
+      return { ...state, replies: action.replies, repliesAskedAt: askedAt, stale: false, stalePartial: false, heldCurrent: false, heldReplies: null, heldReactions: null, heldAskedAt: null, reactions, status, notice };
     }
     case "releaseHeld":
       if (state.stale && !action.current && !state.heldCurrent) return state;
@@ -210,6 +222,7 @@ export function conversationReducer(state: ConversationState, action: Conversati
             reactions: state.heldReactions ?? state.reactions,
             repliesAskedAt: state.heldAskedAt,
             stale: false,
+            stalePartial: false,
             status: state.stale && state.status === "thinking" ? "ready" : state.status,
             heldCurrent: false,
             heldReplies: null,
@@ -220,10 +233,10 @@ export function conversationReducer(state: ConversationState, action: Conversati
     case "guarded":
       return { ...state, replies: action.replies, heldReplies: action.heldReplies, stale: action.replies.length ? state.stale : false };
     case "repliesCurrent":
-      return state.stale ? { ...state, stale: false, status: "ready" } : state;
+      return state.stale ? { ...state, stale: false, stalePartial: false, status: "ready" } : state;
     case "unavailable":
       // Replies made for an earlier line are not offered as if they answered this one.
-      return { ...state, ...(state.stale ? { replies: [], repliesAskedAt: null, stale: false } : {}), status: "paused", notice: PAUSED_NOTICE };
+      return { ...state, ...(state.stale ? { replies: [], repliesAskedAt: null, stale: false, stalePartial: false } : {}), status: "paused", notice: PAUSED_NOTICE };
     case "speakStart":
       return {
         ...state,

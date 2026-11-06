@@ -8,6 +8,7 @@ import { ledgerHow, useSpokenLedger } from "./use-ledger";
 const replies: Reply[] = [
   { text: "Large, please.", noteIds: [], source: "model" },
   { text: "My usual, please.", noteIds: [], source: "phrase" },
+  { text: "I'm allergic to penicillin.", noteIds: ["n"], source: "notes" },
 ];
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
@@ -15,6 +16,8 @@ describe("ledgerHow", () => {
   it("tells picked, typed and quick lines apart", () => {
     expect(ledgerHow({}, "Large, please.", replies)).toEqual({ how: "picked", aiDrafted: true });
     expect(ledgerHow({}, "My usual, please.", replies)).toEqual({ how: "picked", aiDrafted: false });
+    // Worded from the person's own notes: not drafted by the AI.
+    expect(ledgerHow({}, "I'm allergic to penicillin.", replies)).toEqual({ how: "picked", aiDrafted: false });
     expect(ledgerHow({}, "Something else", replies)).toEqual({ how: "typed", aiDrafted: false });
     expect(ledgerHow({ isReaction: true }, "Ha!", replies)).toEqual({ how: "quick", aiDrafted: false });
     expect(ledgerHow({ quick: true }, "Large, please.", replies)).toEqual({ how: "quick", aiDrafted: false });

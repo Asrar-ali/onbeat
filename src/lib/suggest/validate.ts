@@ -123,6 +123,14 @@ const UNGROUNDED_PHRASES = new RegExp(
       "for (?:a (?:while|long time|bit|few \\w+|couple of \\w+)|ages|years|months|weeks|days|some time|quite (?:a )?\\w+)",
       "(?:a )?(?:few|couple of|several) (?:days|weeks|months|years|hours)",
       "(?:for )?(?:a )?long time",
+      // Digit forms of a length of time, a year, or a date: the partner's own words must not be echoed back as the person's history.
+      "\\d+(?:\\.\\d+)?\\s*(?:days?|weeks?|months?|years?|hours?)",
+      "since \\d{4}",
+      "(?:in|on|from|during) (?:19|20)\\d{2}",
+      "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? (?:19|20)\\d{2})?",
+      "\\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(?:,? (?:19|20)\\d{2})?",
+      "\\d{4}-\\d{2}-\\d{2}",
+      "\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?",
       "(?:ever )?since (?:last|the|then|yesterday|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday)",
     ].join("|") +
     ")\\b",

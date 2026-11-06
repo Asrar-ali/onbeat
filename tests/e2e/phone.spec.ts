@@ -11,8 +11,6 @@ test("on a phone the replies and the type box are on screen without scrolling", 
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
-  // Adding their line puts you back in the reply box, where the reactions step aside; leave it first.
-  
   for (const name of [...REPLIES, "Mm-hmm", "Thank you"]) {
     await expectTappable(page.getByRole("button", { name, exact: name === "Mm-hmm" }));
   }
@@ -28,7 +26,6 @@ test("on a phone the reactions are smaller and share the row with the cue light"
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
-  
   // The cue light: its dot and label (a short "Ready" on phones).
   const cue = await page.locator("#replies > div > span").first().boundingBox();
   for (const name of ["Mm-hmm", "Thank you"]) {
@@ -86,7 +83,6 @@ test("on a phone their latest line shows in full above the tray", async ({ page 
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
-  
   await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
   const list = (await page.getByRole("list", { name: "Conversation lines" }).boundingBox())!;
   const line = (await page.getByRole("listitem").filter({ hasText: "What size would you like?" }).boundingBox())!;
@@ -145,7 +141,6 @@ for (const width of [390, 320]) {
     await theySaid(page, "What size would you like?");
     const reply = page.getByRole("button", { name: "Large, please." });
     await expect(reply).toBeVisible();
-    
     // The voice status line changes height while the voice loads; measure once it has settled.
     await expect(page.getByText("Using the basic voice.")).toBeVisible();
     const before = (await reply.boundingBox())?.y;
@@ -179,7 +174,6 @@ for (const theme of [undefined, "dark", "contrast"]) {
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     // Adding their line left you in the reply box, where the place and person row steps aside.
-    
     await page.getByRole("button", { name: /^Where and who/ }).click();
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);

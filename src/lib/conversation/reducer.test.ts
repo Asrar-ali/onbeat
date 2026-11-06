@@ -285,7 +285,7 @@ describe("stale replies (UX-05)", () => {
     const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
     const old = r(stale, { type: "suggestions", replies: [reply("Old")], reactions: [], done: true, hold: false, fresh: false });
     expect(old).toBe(stale);
-    const now = r(stale, { type: "suggestions", replies: [reply("New")], reactions: [], done: false, hold: false, fresh: true, askedAt: 9 });
+    const now = r(stale, { type: "suggestions", replies: [reply("New")], reactions: [], done: true, hold: false, fresh: true, askedAt: 9 });
     expect(now).toMatchObject({ stale: false, status: "ready", heldReplies: null });
     expect(now.replies).toEqual([reply("New")]);
   });
@@ -318,5 +318,30 @@ describe("stale replies (UX-05)", () => {
     const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
     expect(r(stale, { type: "unavailable" })).toMatchObject({ replies: [], stale: false, status: "paused" });
     expect(r(stale, { type: "suggestions", replies: [], reactions: [], done: true, hold: false })).toMatchObject({ replies: [], stale: false, status: "idle" });
+  });
+});
+
+describe("stale from the partner's first words, and sets for another line (WP2 fix round 1)", () => {
+  const withReplies = r(s0, { type: "suggestions", replies: [reply("A"), reply("B")], reactions: [], done: true, hold: false });
+
+  it("the first words of a new turn make the replies stale; the turn ending with nothing makes them current again", () => {
+    const talking = r(withReplies, { type: "partnerPartial", text: "So I was" });
+    expect(talking).toMatchObject({ stale: true, status: "thinking" });
+    expect(r(talking, { type: "partnerPartial", text: "" })).toMatchObject({ stale: false, status: "ready" });
+  });
+
+  it("a caption revision makes them stale", () => {
+    const heard = r(withReplies, { type: "partnerSaid", id: "1", text: "Do you take beta", at: 1 });
+    const fresh = r(heard, { type: "suggestions", replies: [reply("C")], reactions: [], done: true, hold: false });
+    expect(r(fresh, { type: "partnerRevised", from: "beta", to: "better" }).stale).toBe(true);
+  });
+
+  it("a set made for another line is ignored even when nothing is waiting", () => {
+    expect(r(withReplies, { type: "suggestions", replies: [reply("Old")], reactions: [], done: true, hold: false, fresh: false })).toBe(withReplies);
+  });
+
+  it("a smaller set still arriving does not replace stale replies", () => {
+    const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    expect(r(stale, { type: "suggestions", replies: [reply("C")], reactions: [], done: false, hold: false })).toBe(stale);
   });
 });

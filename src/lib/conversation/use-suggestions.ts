@@ -144,6 +144,8 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       // model: nothing can be made up and it works offline and at once (UX-06).
       const local = memory && mode !== "replies" ? answerFromNotes(partnerSaid, memory.notes()) : null;
       if (local) {
+        // Whatever the model is still working on was for an earlier question: stop it, and (in the reducer) ignore it if it lands.
+        client?.cancel();
         const now = stateRef.current;
         const lastLine = now.turns.findLast((t) => t.speaker === "partner");
         const asked: Asked = priority === "speculative" && !now.partialJoins ? { afterId: now.turns.at(-1)?.id } : { answeringId: lastLine?.id };
@@ -152,7 +154,8 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
           replies: guardAgainst(local, [partnerSaid], typed),
           reactions: [],
           done: true,
-          hold: false,
+          // Like model replies, these wait while a finger is on the list.
+          hold: holdingRef.current(),
           askedAt: Date.now(),
           fresh: askedIsNewest(now, asked) && coversStart(partnerSaid, askedLineNow(now, asked)),
         });

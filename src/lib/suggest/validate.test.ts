@@ -697,3 +697,22 @@ describe("history and durations need a source (UX-06)", () => {
     expect(bad("Yes, thanks.")).toBe(true);
   });
 });
+
+describe("digit durations and dates echoed from the partner (fix round 1)", () => {
+  const ask = (partnerSaid: string, extra: Partial<ValidationSources> = {}) => sources({ partnerSaid, ownLines: "", history: partnerSaid, ...extra });
+  const ok = (text: string, s: ValidationSources, noteIds: string[] = []) => validateReply({ text, noteIds }, s).ok;
+
+  it("does not let the partner's digits become the person's history", () => {
+    expect(ok("Yes, 2 weeks.", ask("Have you been on it for 2 weeks?"))).toBe(false);
+    expect(ok("Yes, since 2019.", ask("Have you had it since 2019?"))).toBe(false);
+    expect(ok("On March 3rd.", ask("Was it on March 3rd?"))).toBe(false);
+    expect(ok("About 3 months.", ask("How long, about 3 months?"))).toBe(false);
+  });
+
+  it("accepts them from a cited note or the person's own lines", () => {
+    const s = ask("Have you been on it for 2 weeks?");
+    expect(ok("Yes, 2 weeks.", { ...s, notes: new Map([["n", "I started it 2 weeks ago."]]) }, ["n"])).toBe(true);
+    expect(ok("Yes, 2 weeks.", { ...s, ownLines: "It has been 2 weeks." })).toBe(true);
+    expect(ok("Yes, 2 weeks.", { ...s, typed: "2 weeks" })).toBe(true);
+  });
+});

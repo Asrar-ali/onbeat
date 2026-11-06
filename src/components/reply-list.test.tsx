@@ -85,3 +85,21 @@ describe("ReplyList stale replies (UX-05)", () => {
     expect(onSpeak).toHaveBeenCalledWith("Large, please.");
   });
 });
+
+describe("ReplyList stale details (fix round 1)", () => {
+  it("keeps keyboard focus on the list when the focused reply goes stale, and drops the number shortcuts", async () => {
+    const { rerender } = render(<ReplyList replies={replies} speaking={null} status="ready" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Medium, please." })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Medium, please." })).toHaveAttribute("aria-keyshortcuts", "2");
+    rerender(<ReplyList replies={replies} stale speaking={null} status="thinking" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(document.getElementById("replies")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Medium, please." })).not.toHaveAttribute("aria-keyshortcuts");
+  });
+
+  it("labels replies worded from the notes", () => {
+    render(<ReplyList replies={[{ text: "My date of birth is March 2nd, 1960.", noteIds: ["n"], source: "notes" }]} speaking={null} status="ready" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.getByText("From your notes")).toBeInTheDocument();
+  });
+});

@@ -212,7 +212,7 @@ export function ownIdentityValues(topic: Identity, note: string): string[] {
   return ownValues(note, topic);
 }
 
-const PHONE_ANY =new RegExp(PHONE_VALUE.source, "g");
+const PHONE_ANY = new RegExp(PHONE_VALUE.source, "g");
 const DATE_ANY = new RegExp(DATE_VALUE.source, "gi");
 const ADDRESS_ANY = new RegExp(/(?:(\d+[a-z]?)[\s-]+(?:\p{L}+[\s-]+){0,2})?(\p{L}+)\s+/u.source + STREET_TYPE.source, "giu");
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

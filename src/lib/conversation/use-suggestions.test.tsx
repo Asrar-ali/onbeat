@@ -835,3 +835,39 @@ describe("questions answered from the notes (UX-06)", () => {
     expect(hanging.request).not.toHaveBeenCalled();
   });
 });
+
+describe("a late set for an earlier question (fix round 1)", () => {
+  it("is cancelled and ignored once a question answered from the notes is on screen", async () => {
+    const waiting: ((u: SuggestUpdate) => void)[] = [];
+    const cancel = vi.fn();
+    const client = {
+      cancel,
+      request: vi.fn(
+        (_input: SuggestInput, onUpdate: (u: SuggestUpdate) => void) =>
+          new Promise<SuggestUpdate>((resolve) => {
+            waiting.push((u) => {
+              onUpdate(u);
+              resolve(u);
+            });
+          }),
+      ),
+    } as unknown as SuggestClient;
+    const memory = await MemoryStore.create();
+    await memory.replaceAll([{ id: "me", kind: "about-me", text: "My birthday is March 2nd, 1960.", entities: [], updatedAt: 1 }], []);
+    const { result } = renderHook(() => {
+      const [state, dispatch] = useReducer(conversationReducer, initialConversation);
+      useSuggestions({ client, memory, state, dispatch, isHolding: () => false });
+      return { state, dispatch };
+    });
+    // Question one is still being answered by the model...
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "1", text: "How was the drive over?", at: 1 }));
+    expect(waiting).toHaveLength(1);
+    // ...when the next question arrives and is answered at once from the notes.
+    await act(async () => result.current.dispatch({ type: "partnerSaid", id: "2", text: "What is your date of birth?", at: 2 }));
+    expect(cancel).toHaveBeenCalled();
+    expect(result.current.state.replies[0]).toMatchObject({ text: "My date of birth is March 2nd, 1960.", source: "notes" });
+    // The first answer lands late: it must not replace the local one.
+    await act(async () => waiting[0]({ replies: [{ text: "It was fine.", noteIds: [], source: "model" }], reactions: [], done: true }));
+    expect(result.current.state.replies[0].text).toBe("My date of birth is March 2nd, 1960.");
+  });
+});

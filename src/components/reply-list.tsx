@@ -1,7 +1,7 @@
 "use client";
 
 import { Stop } from "@phosphor-icons/react";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import type { SuggestStatus } from "@/lib/conversation/reducer";
@@ -46,8 +46,38 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
   const rowStyle = targetPx !== 44 ? { minHeight: rowPx } : undefined;
   // One hand: the replies are in the half of the screen that hand reaches.
   const hand = useCapacity().adaptation.oneHand;
+  // A reply that has focus when it goes stale becomes disabled and the browser drops focus: keep it on the list instead, so a keyboard user is not sent back to the top of the page.
+  const own = useRef<HTMLElement | null>(null);
+  const hadFocus = useRef(false);
+  const setRef = useCallback(
+    (node: HTMLElement | null) => {
+      own.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    const dropped = active === null || active === document.body || (active instanceof HTMLButtonElement && active.disabled);
+    if (stale && hadFocus.current && dropped) own.current?.focus({ preventScroll: true });
+    if (!stale) hadFocus.current = false;
+  }, [stale]);
   return (
-    <section ref={ref} id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3 outline-none">
+    <section
+      ref={setRef}
+      onFocusCapture={(e) => {
+        hadFocus.current = e.target instanceof HTMLElement && e.target.closest("ol") !== null;
+      }}
+      onBlurCapture={(e) => {
+        // Focus moved on to something else (not dropped by a button being disabled).
+        if (e.relatedTarget !== null) hadFocus.current = false;
+      }}
+      id="replies"
+      tabIndex={-1}
+      aria-labelledby="replies-heading"
+      className="flex flex-col gap-3 outline-none"
+    >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3">
         <h2 id="replies-heading" className="sr-only">
           Replies
@@ -80,7 +110,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   group="replies"
                   order={i}
                   label={reply.text}
-                  aria-keyshortcuts={String(i + 1)}
+                  aria-keyshortcuts={stale ? undefined : String(i + 1)}
                   aria-label={isSpeaking ? `Stop saying: ${reply.text}` : undefined}
                   // Disabled (so a switch or dwell skips it too) until replies for the current line arrive.
                   disabled={stale}
@@ -105,6 +135,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="text-[1.375rem] leading-8 font-semibold break-words max-sm:text-body">{reply.text}</span>
                     {reply.source === "phrase" && <span className="text-label text-muted">From your phrases</span>}
+                    {reply.source === "notes" && <span className="text-label text-muted">From your notes</span>}
                   </span>
                   {/* Read out, not shown: the card is exactly the same height while it speaks, so the replies below never move (UX-20). The stop icon and colour show it. */}
                   {isSpeaking && <span className="sr-only">Speaking. Tap to stop.</span>}

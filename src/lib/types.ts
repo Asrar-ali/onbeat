@@ -56,5 +56,6 @@ export interface Reply {
   noteIds: string[];
   /** The text of the cited notes that were sent to the model, by id, so the reply can be checked again against a longer question. */
   noteTexts?: Record<string, string>;
-  source: "model" | "phrase";
+  /** "notes": worded from the person's own notes on this device, with no model. */
+  source: "model" | "phrase" | "notes";
 }

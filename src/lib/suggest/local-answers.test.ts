@@ -43,3 +43,32 @@ describe("answerFromNotes", () => {
     }
   });
 });
+
+describe("answerFromNotes: only questions about the person (fix round 1)", () => {
+  it.each([
+    "Is your son allergic to latex?",
+    "Is your daughter allergic to anything?",
+    "Does she have any allergies?",
+    "Where were you born?",
+    "When was your son born?",
+    "Is your husband on any medications?",
+    "What medications is your mother taking?",
+  ])("leaves %s to the model", (q) => {
+    expect(answerFromNotes(q, tom)).toBeNull();
+  });
+
+  it("still answers when the question is about them", () => {
+    expect(texts("When were you born?")?.[0]).toBe("My date of birth is March 2nd, 1960.");
+    expect(texts("Are you allergic to anything?")?.[0]).toBe("I'm allergic to penicillin.");
+  });
+
+  it("gives every allergy and medication in the notes as one reply, without splitting a decimal or a title", () => {
+    const notes = [
+      note("a", "I'm allergic to penicillin. Allergic to latex."),
+      note("b", "I take aspirin 81.5 mg once a day. I take baclofen from Dr. Chen at night."),
+    ];
+    const replies = answerFromNotes("Any allergies? What medications are you on?", notes)!;
+    expect(replies.map((r) => r.text)).toEqual(["I'm allergic to penicillin; latex.", "I take aspirin 81.5 mg once a day; baclofen from Dr. Chen at night.", "Let me type that."]);
+    expect(replies[0].source).toBe("notes");
+  });
+});
