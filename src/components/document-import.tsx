@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useCapacity } from "@/harness/ability/capacity-context";
 import { DOCUMENT_ACCEPT, notesFromDocument, type DocumentResult } from "@/lib/profiles/document-client";
 import type { DraftNote } from "@/lib/profiles/notes";
 import { fieldLabel, hint, primaryButton, quietButton, secondaryButton, textArea } from "./ui";
@@ -40,6 +41,9 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
+  // Every control is the person's target size (a supporter may be the one tapping, but not always).
+  const { adaptation } = useCapacity();
+  const size = { minHeight: adaptation.targetPx, minWidth: adaptation.targetPx };
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
@@ -87,6 +91,7 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
                     <button
                       type="button"
                       className={primaryButton}
+                      style={size}
                       disabled={!editing.text.trim()}
                       onClick={() => {
                         set(i, { draft: { ...d, text: editing.text.trim() }, kept: true, edited: true });
@@ -95,7 +100,7 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
                     >
                       Done changing
                     </button>
-                    <button type="button" className={secondaryButton} onClick={() => setEditing(null)}>
+                    <button type="button" className={secondaryButton} style={size} onClick={() => setEditing(null)}>
                       Cancel
                     </button>
                   </div>
@@ -109,7 +114,8 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
                       checked={review.kept[i]}
                       aria-describedby={`${id}-n${i}-from`}
                       onChange={(e) => set(i, { kept: e.target.checked })}
-                      className="mt-1 size-6 shrink-0 accent-ink"
+                      style={{ width: Math.max(24, Math.round(adaptation.targetPx / 2)), height: Math.max(24, Math.round(adaptation.targetPx / 2)) }}
+                      className="mt-1 shrink-0 accent-ink"
                     />
                     <div className="flex min-w-0 flex-col gap-1">
                       <label htmlFor={`${id}-n${i}`} className="flex min-h-12 cursor-pointer items-center text-body break-words">
@@ -120,7 +126,7 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
                       </p>
                     </div>
                   </div>
-                  <button type="button" className={`${quietButton} self-start`} aria-label={`Edit: ${draftLabel(d)}`} onClick={() => setEditing({ index: i, text: d.text })}>
+                  <button type="button" className={`${quietButton} self-start`} style={size} aria-label={`Edit: ${draftLabel(d)}`} onClick={() => setEditing({ index: i, text: d.text })}>
                     Edit
                   </button>
                 </>
@@ -134,10 +140,10 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
           </p>
         )}
         <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={count === 0 || !!editing} onClick={() => onSave(review.drafts.filter((_, i) => review.kept[i]))} className={primaryButton}>
+          <button type="button" style={size} disabled={count === 0 || !!editing} onClick={() => onSave(review.drafts.filter((_, i) => review.kept[i]))} className={primaryButton}>
             Keep {count} {count === 1 ? "note" : "notes"}
           </button>
-          <button type="button" onClick={onCancel} className={secondaryButton}>
+          <button type="button" style={size} onClick={onCancel} className={secondaryButton}>
             Cancel
           </button>
         </div>

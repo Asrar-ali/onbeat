@@ -145,10 +145,10 @@ function answer(prompt: Prompt): StreamPart[] {
   if (command === "search") return callChunks("notes_search", { query: rest || "notes" });
   if (command === "draft") return callChunks("message_draft", { text: rest || "Hello" });
   if (!command && /^help me write what to tell my physio/i.test(said)) {
-    return callChunks("script_prepare", { title: "Physio visit", lines: ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"] });
+    return callChunks("script_prepare", { title: "Physio", lines: ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"] });
   }
   if (!command && /^physio tomorrow arm worse night$/i.test(said)) {
-    return callChunks("script_prepare", { title: "Physio visit", lines: ["My arm is worse at night.", "My arm pain is worse at night."] });
+    return callChunks("script_prepare", { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] });
   }
   if (command === "script") {
     const [title, ...lines] = rest.split(/[:|]/).map((x) => x.trim()).filter(Boolean);

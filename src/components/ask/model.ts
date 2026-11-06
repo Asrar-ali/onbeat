@@ -47,20 +47,20 @@ function asOffered(v: unknown): OfferedLine[] {
  * person: a card or a receipt that shares, or one that saves. Only those back OnBeat saying so.
  */
 function allowedByRequest(events: AgentEvent[]): Allowed[] {
-  const out: Allowed[] = [{ share: false, save: false }];
+  const out: Allowed[] = [{ share: "no", save: "no" }];
+  const raise = (now: Allowed, kind: keyof Allowed, to: "asked" | "done") => {
+    if (now[kind] !== "done") now[kind] = to;
+  };
   for (const e of events) {
-    if (e.t === "user") out.push({ share: false, save: false });
+    if (e.t === "user") out.push({ share: "no", save: "no" });
     const now = out[out.length - 1];
     if (e.t === "needs_approval") {
-      if (e.action.tier === "external") now.share = true;
-      if (e.action.tier === "local") now.save = true;
+      if (e.action.tier === "external") raise(now, "share", "asked");
+      if (e.action.tier === "local") raise(now, "save", "asked");
     }
-    if (e.t === "receipt") {
-      if (e.handoff) now.share = true;
-      else now.save = true;
-    }
+    if (e.t === "receipt") raise(now, e.handoff ? "share" : "save", "done");
     // The browser saving a phrase, note or script for the agent (only searching changes nothing).
-    if (e.t === "client_tool" && e.tool !== "notes.search") now.save = true;
+    if (e.t === "client_tool" && e.tool !== "notes.search") raise(now, "save", "done");
   }
   return out;
 }

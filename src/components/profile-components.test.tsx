@@ -204,6 +204,26 @@ describe("DocumentImport", () => {
     expect(onSave).toHaveBeenCalledWith([{ kind: "routine", text: "Physio on Tuesdays and Fridays." }]);
   });
 
+  it("sizes Edit, Done changing, Cancel and Keep to the person's target (review I7)", async () => {
+    const { CapacityProvider } = await import("@/harness/ability/capacity-context");
+    const { adaptation } = await import("@/harness/ability/capacity");
+    const { DEFAULT_ABILITY } = await import("@/harness/ability/profile");
+    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: adaptation("minimal", DEFAULT_ABILITY) };
+    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, notes: [{ kind: "routine", text: "Physio twice a week." }] });
+    render(
+      <CapacityProvider value={value}>
+        <DocumentImport onSave={vi.fn()} onCancel={vi.fn()} readDocument={readDocument} />
+      </CapacityProvider>,
+    );
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "d.txt"));
+    const px = `${value.adaptation.targetPx}px`;
+    expect(await screen.findByRole("button", { name: "Edit: Physio twice a week." })).toHaveStyle({ minHeight: px });
+    expect(screen.getByRole("button", { name: "Keep 0 notes" })).toHaveStyle({ minHeight: px });
+    await userEvent.click(screen.getByRole("button", { name: "Edit: Physio twice a week." }));
+    expect(screen.getByRole("button", { name: "Done changing" })).toHaveStyle({ minHeight: px });
+    expect(screen.getAllByRole("button", { name: "Cancel" })[0]).toHaveStyle({ minHeight: px });
+  });
+
   it("shows the error and lets the user try another file", async () => {
     const readDocument = vi.fn().mockResolvedValue({ ok: false, message: "OnBeat couldn't find any text in that file." });
     render(<DocumentImport onSave={vi.fn()} onCancel={vi.fn()} readDocument={readDocument} />);

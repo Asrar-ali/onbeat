@@ -114,6 +114,8 @@ export class AgentSession {
   private unkept = false;
   /** Gives up on a request that runs too long. */
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The messages the last send added, while nothing has come back for them: a Stop or time-out takes them back, so sending again doesn't repeat them. */
+  private unanswered: number | null = null;
 
   constructor(
     private readonly profileId: string,
@@ -177,6 +179,7 @@ export class AgentSession {
     if (!this.keeping()) this.unkept = true;
     // Kept in order with what comes back, so the conversation reads the same after a reload.
     this.push({ t: "user", text: content, ...(opts.untrusted ? { untrusted: true } : {}), ...(context.length ? { withContext: true } : {}) });
+    this.unanswered = (instruction ? 1 : 0) + context.length + 1;
     void this.turn();
   };
 
@@ -202,6 +205,7 @@ export class AgentSession {
     this.results = [];
     this.messages = [];
     this.events = [];
+    this.unanswered = null;
     this.steps = 0;
     this.sessionId = crypto.randomUUID();
     this.unkept = false;
@@ -213,6 +217,7 @@ export class AgentSession {
 
   stop = (): void => {
     this.dispose();
+    this.dropUnanswered();
     this.pending.clear();
     this.grants = [];
     this.results = [];
@@ -241,6 +246,7 @@ export class AgentSession {
     this.timer = null;
     if (this.status !== "running") return;
     this.dispose();
+    this.dropUnanswered();
     this.pending.clear();
     this.grants = [];
     this.results = [];
@@ -249,7 +255,18 @@ export class AgentSession {
     void this.persist();
   }
 
+  /** Takes back a message nothing came back for (the screen gives its words back to the person). */
+  private dropUnanswered(): void {
+    const n = this.unanswered;
+    this.unanswered = null;
+    if (!n || this.events.at(-1)?.t !== "user") return;
+    this.messages = this.messages.slice(0, -n);
+    this.events = this.events.slice(0, -1);
+    this.emit();
+  }
+
   private push(e: AgentEvent): void {
+    if (e.t !== "user") this.unanswered = null;
     // A reply that arrives while nothing may be kept keeps the whole conversation off this device.
     if (!this.keeping()) this.unkept = true;
     this.events = [...this.events, e];

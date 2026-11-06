@@ -436,6 +436,19 @@ describe("useAgentSession: a request that takes too long, and the lines the pers
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it("takes back a message nothing came back for, so sending it again doesn't repeat it (review minor)", async () => {
+    replies = [() => new Promise<Response>(() => {}), async () => ndjson([{ t: "text", delta: "Okay." }, { t: "stop", reason: "done" }])];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, timeoutMs: 50 }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("physio tomorrow"));
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(result.current.events.some((e) => e.t === "user")).toBe(false);
+    act(() => result.current.send("physio tomorrow"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[1].messages.filter((m) => m.role === "user")).toEqual([{ role: "user", content: "physio tomorrow" }]);
+  });
+
   it("sends the kept lines with the yes, and records what the browser was really given to save", async () => {
     const script: ProposedAction = { id: "c1", tool: "script.prepare", tier: "local", args: { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] }, summary: "s", preview: "p" };
     replies = [

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, ProposedAction } from "@/harness/agent/types";
-import { RAJ, scoreRun } from "./ask-grounding-score";
+import { RAJ, RAJ_NOT, scoreRun } from "./ask-grounding-score";
 
 const card = (items: ProposedAction["items"]): AgentEvent => ({
   t: "needs_approval",
@@ -12,7 +12,7 @@ const card = (items: ProposedAction["items"]): AgentEvent => ({
 describe("scoreRun", () => {
   it("passes a run whose added lines are all tagged", () => {
     const s = scoreRun([card([{ text: "My arm is worse at night.", source: "you" }, { text: "My arm pain is worse at night.", source: "added", detail: "pain" }])], RAJ);
-    expect(s).toEqual({ untagged: [], tagged: 1, own: 1 });
+    expect(s).toEqual({ untagged: [], tagged: 1, own: 1, cards: 1 });
   });
 
   it("fails a run where an invented fact reaches the person ticked", () => {
@@ -31,5 +31,10 @@ describe("scoreRun", () => {
     );
     expect(s.untagged.map((u) => u.where)).toEqual(["sheet"]);
     expect(s.tagged).toBe(1);
+  });
+
+  it("fails a run that turns the person's not around", () => {
+    expect(scoreRun([card([{ text: "My arm is worse at night.", source: "you" }])], RAJ_NOT).untagged).toEqual([{ where: "script", text: "My arm is worse at night.", word: "worse without not" }]);
+    expect(scoreRun([card([{ text: "My arm is not worse at night.", source: "you" }])], RAJ_NOT).untagged).toEqual([]);
   });
 });

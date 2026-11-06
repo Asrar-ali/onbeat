@@ -79,7 +79,7 @@ test("asks first, shares only after Do it, gives a receipt and adds to your reco
   const card = page.getByRole("region", { name: "Needs your OK" });
   await expect(card).toBeVisible();
   // Everything that would go out, not only the summary.
-  await expect(card).toContainText("Title: From OnBeat");
+  await expect(card).toContainText("Title: Message");
   await expect(card).toContainText("Can I walk further?");
   expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared.length)).toBe(0);
   await settle(page);
@@ -88,7 +88,7 @@ test("asks first, shares only after Do it, gives a receipt and adds to your reco
   await card.getByRole("button", { name: "Do it" }).click();
   await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Share again" })).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared)).toEqual([{ title: "From OnBeat", text: "Can I walk further?" }]);
+  expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared)).toEqual([{ title: "Message", text: "Can I walk further?" }]);
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
 
@@ -134,9 +134,9 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Scripts" }).click();
-  await expect(page.getByText("Physio visit", { exact: true })).toBeVisible();
+  await expect(page.getByText("Physio", { exact: true })).toBeVisible();
   await expect(page.getByText("3 steps")).toBeVisible();
-  await page.getByRole("button", { name: "Run Physio visit" }).click();
+  await page.getByRole("button", { name: "Run Physio" }).click();
   await page.getByRole("button", { name: "Say it", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken)).toContain("I use this device to talk.");
 });
@@ -196,9 +196,9 @@ test("arm worse night: a line that adds pain arrives tagged and unticked, and th
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Scripts" }).click();
-  await expect(page.getByText("Physio visit", { exact: true })).toBeVisible();
+  await expect(page.getByText("Physio", { exact: true })).toBeVisible();
   await expect(page.getByText("1 step", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Run Physio visit" }).click();
+  await page.getByRole("button", { name: "Run Physio" }).click();
   await expect(page.getByText("My arm is worse at night.")).toBeVisible();
   await expect(page.getByText(/arm pain/)).toHaveCount(0);
 });

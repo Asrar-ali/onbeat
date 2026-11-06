@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useCapacity } from "@/harness/ability/capacity-context";
+import { useSelectable } from "@/harness/input/selectable";
 import { addedReason, SOURCE_LABEL } from "@/harness/policy/lines";
 import type { PrepSheet as Sheet } from "@/harness/tools/appointments";
 import { PrepSheet, prepSheetText } from "../prep-sheet";
@@ -12,6 +14,7 @@ import { PrepSheet, prepSheetText } from "../prep-sheet";
  */
 export function AskPrepSheet({ sheet, onPrint, onShare }: { sheet: Sheet; onPrint: (text: string) => void; onShare: (text: string) => void }) {
   const id = useId();
+  const target = Math.max(48, useCapacity().adaptation.targetPx);
   const offered = sheet.offered ?? [];
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const extra = (part: "questions" | "changes") => offered.filter((o, i) => o.part === part && ticked.has(i)).map((o) => o.text);
@@ -33,23 +36,22 @@ export function AskPrepSheet({ sheet, onPrint, onShare }: { sheet: Sheet; onPrin
             <ul className="flex flex-col gap-2">
               {offered.map((o, i) => (
                 <li key={`${i}:${o.text}`} className="flex items-start gap-3">
-                  <input
+                  <OfferBox
                     id={`${id}-o${i}`}
-                    type="checkbox"
+                    order={i}
+                    label={o.text}
                     checked={ticked.has(i)}
-                    aria-describedby={`${id}-o${i}-tag`}
-                    onChange={(e) =>
+                    onChange={(on) =>
                       setTicked((all) => {
                         const next = new Set(all);
-                        if (e.target.checked) next.add(i);
+                        if (on) next.add(i);
                         else next.delete(i);
                         return next;
                       })
                     }
-                    className="mt-1 size-8 shrink-0 accent-ink"
                   />
                   <div className="flex min-w-0 flex-col gap-1">
-                    <label htmlFor={`${id}-o${i}`} className="flex min-h-12 cursor-pointer items-center text-body font-semibold break-words">
+                    <label htmlFor={`${id}-o${i}`} style={{ minHeight: target }} className="flex cursor-pointer items-center text-body font-semibold break-words">
                       {o.text}
                     </label>
                     <p id={`${id}-o${i}-tag`} className="text-label text-muted">
@@ -63,6 +65,25 @@ export function AskPrepSheet({ sheet, onPrint, onShare }: { sheet: Sheet; onPrin
           </section>
         ) : null
       }
+    />
+  );
+}
+
+/** A tick box a switch, dwell or tap reaches, at the person's target size. */
+function OfferBox({ id, order, label, checked, onChange }: { id: string; order: number; label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  const { adaptation } = useCapacity();
+  const { register } = useSelectable<HTMLInputElement>({ group: "cards", order: 500 + order, label });
+  const size = Math.max(32, Math.round(adaptation.targetPx / 2));
+  return (
+    <input
+      ref={register}
+      id={id}
+      type="checkbox"
+      checked={checked}
+      aria-describedby={`${id}-tag`}
+      onChange={(e) => onChange(e.target.checked)}
+      style={{ width: size, height: size }}
+      className="mt-1 shrink-0 accent-ink"
     />
   );
 }

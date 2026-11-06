@@ -25,8 +25,9 @@ const STARTERS = [
 
 export const WORKING_TEXT = "OnBeat is working on it…";
 
-/** A starter: full width, a 16 px inset, a 20 px icon and at least 56 px tall. */
-const starterButton = `${secondaryButton.replace("px-5", "px-4")} flex w-full items-center gap-3 text-left`;
+/** A starter: full width, a 16 px inset, a 20 px icon and at least 56 px tall (its own class, not secondaryButton edited). */
+const starterButton =
+  "flex min-h-12 w-full items-center gap-3 rounded-control border-2 border-edge bg-raised px-4 text-left text-body font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-60";
 
 interface ConversationLine {
   speaker: "partner" | "user";
@@ -97,10 +98,14 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
     else if (before === "running" && (status === "idle" || status === "error")) {
       const last = [...latest.current].reverse().find((i) => i.kind === "assistant" || i.kind === "note");
       if (last && "text" in last) announce(last.text.slice(0, 300));
-      // Failed with nothing back: the typed words come back, so nothing has to be typed again.
-      const failedAtOnce = status === "error" && latest.current.at(-1)?.kind === "note" && latest.current.at(-2)?.kind === "user";
+      // Failed, timed out or stopped with nothing back: the typed words come back, so nothing has to be
+      // typed again (a Stop or time-out also takes the unanswered message out of the conversation).
+      const items = latest.current;
+      const failedAtOnce = status === "error" && items.at(-1)?.kind === "note" && items.at(-2)?.kind === "user";
+      const lastUser = items.findLast((i) => i.kind === "user");
+      const takenBack = !lastUser || lastUser.text !== lastSent.current;
       const text = lastSent.current;
-      if (failedAtOnce && text) setDraft((d) => d || text);
+      if ((failedAtOnce || takenBack) && text) setDraft((d) => d || text);
     }
   }, [status, announce]);
 

@@ -31,4 +31,22 @@ describe("AskPrepSheet (UX-01)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
     expect(onShare).toHaveBeenLastCalledWith("Visit sheet\n\nMy questions\n- Can we work on walking further?\n\nWhat changed\n- My arm is worse at night.");
   });
+
+  it("makes each tick box the person's target size, and reachable by a switch (review I7)", async () => {
+    const { CapacityProvider } = await import("@/harness/ability/capacity-context");
+    const { adaptation } = await import("@/harness/ability/capacity");
+    const { DEFAULT_ABILITY } = await import("@/harness/ability/profile");
+    const { ScanProvider } = await import("@/harness/input/use-scanning");
+    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: adaptation("minimal", DEFAULT_ABILITY) };
+    render(
+      <CapacityProvider value={value}>
+        <ScanProvider>
+          <AskPrepSheet sheet={sheet} onPrint={vi.fn()} onShare={vi.fn()} />
+        </ScanProvider>
+      </CapacityProvider>,
+    );
+    const half = Math.max(32, Math.round(value.adaptation.targetPx / 2));
+    expect(screen.getByRole("checkbox", { name: "Can we work on walking further?" })).toHaveStyle({ width: `${half}px`, height: `${half}px` });
+    expect(screen.getByText("Can we work on walking further?")).toHaveStyle({ minHeight: `${Math.max(48, value.adaptation.targetPx)}px` });
+  });
 });
