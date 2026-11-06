@@ -196,9 +196,10 @@ test("arm worse night: a line that adds pain arrives tagged and unticked, and th
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Scripts" }).click();
-  await expect(page.getByText("Physio", { exact: true })).toBeVisible();
+  // "Physio" alone leaves out what the person said about the arm, so the title is a plain one.
+  await expect(page.getByText("My script", { exact: true })).toBeVisible();
   await expect(page.getByText("1 step", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Run Physio" }).click();
+  await page.getByRole("button", { name: "Run My script" }).click();
   await expect(page.getByText("My arm is worse at night.")).toBeVisible();
   await expect(page.getByText(/arm pain/)).toHaveCount(0);
 });
