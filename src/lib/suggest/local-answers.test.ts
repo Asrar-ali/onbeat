@@ -72,3 +72,49 @@ describe("answerFromNotes: only questions about the person (fix round 1)", () =>
     expect(replies[0].source).toBe("notes");
   });
 });
+
+describe("answerFromNotes: an allow-list of self questions (fix round 2)", () => {
+  it.each([
+    "Is your uncle allergic to latex?",
+    "Is your grandmother allergic to anything?",
+    "Is your girlfriend allergic to nuts?",
+    "Is your nephew allergic to eggs?",
+    "Does your roommate have any allergies?",
+    "Is your caregiver on any medications?",
+    "Does your grandson take any medications?",
+    "Is your cat allergic to anything?",
+    "Does your family have allergies?",
+    "Are you and your cousin allergic to nuts?",
+    "Do you and your sister take any medications?",
+    "Were you born in Canada?",
+    "Where were you born?",
+    "Were you born at St. Joseph's?",
+    "Do you take your medication with food?",
+    "When do you take your medication?",
+    "How do you take your medications?",
+    "Is your birthday party on Friday?",
+  ])("sends %s to the model", (q) => {
+    expect(answerFromNotes(q, tom)).toBeNull();
+  });
+
+  it.each([
+    ["Are you allergic to anything?", "I'm allergic to penicillin."],
+    ["Do you have any allergies?", "I'm allergic to penicillin."],
+    ["Any allergies?", "I'm allergic to penicillin."],
+    ["What are your allergies?", "I'm allergic to penicillin."],
+    ["Do you take any medications?", "I take aspirin 81 mg once a day."],
+    ["What medications are you on?", "I take aspirin 81 mg once a day."],
+    ["What medications do you take?", "I take aspirin 81 mg once a day."],
+    ["What are your medications?", "I take aspirin 81 mg once a day."],
+    ["When were you born?", "My date of birth is March 2nd, 1960."],
+    ["What's your date of birth?", "My date of birth is March 2nd, 1960."],
+    ["Your DOB?", "My date of birth is March 2nd, 1960."],
+  ])("answers %s from the notes", (q, first) => {
+    expect(texts(q)?.[0]).toBe(first);
+  });
+
+  it("answers two topics asked together, and sends three to the model", () => {
+    expect(texts("Any allergies? What medications are you on?")).toEqual(["I'm allergic to penicillin.", "I take aspirin 81 mg once a day.", LET_ME_TYPE_REPLY]);
+    expect(answerFromNotes("What's your date of birth? Any allergies? What medications are you on?", tom)).toBeNull();
+  });
+});

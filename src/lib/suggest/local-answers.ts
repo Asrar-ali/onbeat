@@ -9,25 +9,46 @@ export const notSureReplies = (): Reply[] => [
   { text: LET_ME_TYPE_REPLY, noteIds: [], source: "model" },
 ];
 
-const BIRTH = /\b(?:date of birth|birth ?date|dob|born|birthday)\b/i;
-/** Only a question to the person about themselves ("Any allergies?", "What medications are you on?"), not one about a prescription or an item ("Which medication is it for?"). */
-const ALLERGY = /\b(?:any|your|are you|do you have)\b[^?.!]*\ballerg\w*|\ballergic\b|\bepipen\b/i;
-const MEDICATION =
-  /\b(?:any|your|current)\s+(?:regular\s+)?(?:medications?|medicines?|meds|pills|tablets)\b|\b(?:what|which)\s+(?:medications?|medicines?|meds|pills|tablets)\s+(?:are|do)\s+you\b|\bdo you take\b|\bare you (?:taking|on)\b|\btaking any\b/i;
+/**
+ * An allow-list: a question is answered from the person's notes only when it is plainly put to them about
+ * themselves, in one of these shapes. Anything else ("Is your cat allergic?", "Does your family have allergies?",
+ * "Were you born in Canada?", "Do you take your medication with food?") goes to the model. Each shape ends the
+ * sentence (a short "please" or "currently" may follow), so a question that carries on to something else is not matched.
+ */
+const TAIL = String.raw`(?:[,\s]+(?:please|again|currently|right now|at the moment|regularly|daily|every day))?\W*$`;
+/** What asks for the thing itself, not how or when: "What are your ...", "Can you confirm your ...", or just "Your ...?". */
+const LEAD = String.raw`(?:^|\b(?:what(?:'s| is| are)|tell me|list|confirm|verify|give me|can i (?:have|get)|may i (?:have|get)|could you (?:tell me|give me|confirm)|can you (?:tell me|give me|confirm|verify|state|read))\s+(?:all\s+)?)`;
+const MEDS = String.raw`(?:medications?|medicines?|meds|pills|tablets)`;
+const BIRTH_NOUN = String.raw`(?:date of birth|birth ?date|birthday|dob)`;
+const ALLERGY_NOUN = String.raw`(?:\w+\s+)?allerg(?:y|ies)`;
 
-/** The question is put to the person ("you", "your") and about no one else: "Is your son allergic to latex?" is not. */
-const TO_THEM = /\b(?:you|your|you're|you've|yourself)\b/i;
+const SELF: Record<"birth" | "allergy" | "medication", RegExp[]> = {
+  birth: [
+    new RegExp(String.raw`\b(?:when|what (?:day|year))\s+(?:were|was)\s+you\s+born` + TAIL, "i"),
+    new RegExp(String.raw`${LEAD}your\s+${BIRTH_NOUN}` + TAIL, "i"),
+  ],
+  allergy: [
+    new RegExp(String.raw`\b(?:are|were)\s+you\s+(?:allergic|sensitive)\b`, "i"),
+    new RegExp(String.raw`\b(?:do\s+you|have\s+you)\s+(?:have|get|got|had|suffer from)\s+any\s+${ALLERGY_NOUN}` + TAIL, "i"),
+    new RegExp(String.raw`${LEAD}your\s+${ALLERGY_NOUN}` + TAIL, "i"),
+    new RegExp(String.raw`^(?:and\s+)?any\s+${ALLERGY_NOUN}` + TAIL, "i"),
+  ],
+  medication: [
+    new RegExp(String.raw`\bwhat\s+${MEDS}\s+(?:are\s+you\s+(?:on|taking)|do\s+you\s+take)` + TAIL, "i"),
+    new RegExp(String.raw`\b(?:do\s+you\s+take|are\s+you\s+(?:taking|on))\s+any\s+${MEDS}` + TAIL, "i"),
+    new RegExp(String.raw`${LEAD}your\s+(?:current\s+)?${MEDS}` + TAIL, "i"),
+    new RegExp(String.raw`^(?:and\s+)?any\s+${MEDS}` + TAIL, "i"),
+  ],
+};
+
+/** Belt and braces: even in a shape above, a sentence that names someone else is not about the person. */
 const SOMEONE_ELSE =
-  /\b(?:she|he|they|her|his|him|their|them|someone|anyone|son|daughter|child|children|kid|kids|baby|mom|mum|mother|dad|father|husband|wife|partner|brother|sister|friend|patient|spouse|parents?)\b/i;
-/** A short question with no subject is put to them: "Any allergies?", "Any medications?". */
-const SHORT_ASK = /^(?:any|anything|allergies|medications?|meds)\b/i;
-/** "Where were you born?" asks for a place, not a date. */
-const PLACE = /\bwhere\b/i;
+  /\b(?:she|he|they|her|his|him|their|them|someone|anyone|son|daughter|child|children|kid|kids|baby|mom|mum|mother|dad|father|husband|wife|partner|brother|sister|friend|patient|spouse|parents?|uncle|aunt|cousin|nephew|niece|grand\w+|girlfriend|boyfriend|roommate|caregiver|family|cat|dog|pet)\b/i;
 
-function asksThem(partnerSaid: string, topic: RegExp, birth = false): boolean {
+function asksThem(partnerSaid: string, topic: "birth" | "allergy" | "medication"): boolean {
   return partnerSaid
     .split(/(?<=[.!?])\s+/)
-    .some((s) => topic.test(s) && (TO_THEM.test(s) || SHORT_ASK.test(s.trim())) && !SOMEONE_ELSE.test(s) && !(birth && PLACE.test(s)));
+    .some((s) => !SOMEONE_ELSE.test(s) && SELF[topic].some((re) => re.test(s.trim())));
 }
 
 /** The clauses of a note, one fact each. A full stop in "Dr. Chen" or "81.5 mg" does not end one. */
@@ -54,20 +75,29 @@ function medicationOf(clause: string): string | undefined {
 }
 
 /**
- * A date of birth, allergy or medication question put to the person, answered from their own notes with no
- * model: the words come from the note, so nothing can be made up, and it is there at once. All the allergies
- * (or medications) the notes give are one reply. With nothing in the notes that answers, the replies are "Not sure."
- * and "Let me type that." Null when the line asks none of these of the person (a question about their son, or
- * about an item, goes to the model). Only notes about the person count.
+ * A date of birth, allergy or medication question put to the person about themselves, answered from their own
+ * notes with no model: the words come from the note, so nothing can be made up, and it is there at once. All the
+ * allergies (or medications) the notes give are one reply. With nothing in the notes that answers, the replies
+ * are "Not sure." and "Let me type that." Null (the model answers) when the line asks none of these of the person,
+ * or asks all three at once. Only notes about the person count.
  */
 export function answerFromNotes(partnerSaid: string, notes: readonly Note[]): Reply[] | null {
   if (!partnerSaid || !isSensitiveQuestion(partnerSaid)) return null;
+  const asked = {
+    birth: asksThem(partnerSaid, "birth"),
+    allergy: asksThem(partnerSaid, "allergy"),
+    medication: asksThem(partnerSaid, "medication"),
+  };
+  const count = Object.values(asked).filter(Boolean).length;
+  // Three answers and "Let me type that." would not fit the replies shown: the model takes it.
+  if (count === 0 || count > 2) return null;
+
   const mine = notes.filter((n) => n.kind === "about-me" || n.pinned);
   const replies: Reply[] = [];
   const add = (text: string, from: Note[]) =>
     replies.push({ text, noteIds: from.map((n) => n.id), noteTexts: Object.fromEntries(from.map((n) => [n.id, n.text])), source: "notes" });
 
-  if (asksThem(partnerSaid, BIRTH, true)) {
+  if (asked.birth) {
     for (const note of mine) {
       const value = ownIdentityValues("birth", note.text)[0];
       if (value) {
@@ -86,18 +116,15 @@ export function answerFromNotes(partnerSaid: string, notes: readonly Note[]): Re
     }
     return { values, from };
   };
-  if (asksThem(partnerSaid, ALLERGY)) {
+  if (asked.allergy) {
     const { values, from } = gather(allergyOf);
     const things = values.filter((v) => v !== "none");
     if (things.length) add(`I'm allergic to ${things.join("; ")}.`, from);
     else if (values.length) add("I have no known allergies.", from);
   }
-  if (asksThem(partnerSaid, MEDICATION)) {
+  if (asked.medication) {
     const { values, from } = gather(medicationOf);
     if (values.length) add(`I take ${values.join("; ")}.`, from);
   }
-  // Something was asked of them that the notes cannot answer, or a question that was not about them at all.
-  const asked = asksThem(partnerSaid, BIRTH, true) || asksThem(partnerSaid, ALLERGY) || asksThem(partnerSaid, MEDICATION);
-  if (!asked) return null;
-  return replies.length ? [...replies.slice(0, 2), notSureReplies()[1]] : notSureReplies();
+  return replies.length ? [...replies, notSureReplies()[1]] : notSureReplies();
 }
