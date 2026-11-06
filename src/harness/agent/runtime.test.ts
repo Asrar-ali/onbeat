@@ -477,4 +477,13 @@ describe("the no-invention gate (UX-01)", () => {
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action.items?.map((i) => i.source)).toEqual(["you", "you", "added"]);
   });
+
+  it("tells the model the person didn't approve a card that was forced under auto (review round 2)", async () => {
+    models.push({ entry: entry("a"), model: scripted([[call("c1", "phrase_save", { text: "Love you!" }), finish("tool-calls")], [...text("Okay."), finish()]]) });
+    const req = { ...raj(), policy: { read: "auto" as const, draft: "auto" as const, local: "auto" as const } };
+    const ask = (await collect(req)).find((e) => e.t === "needs_approval");
+    if (ask?.t !== "needs_approval") throw new Error("expected approval");
+    const out = await collect({ ...req, messages: [...req.messages, { role: "tool", toolCallId: "c1", content: JSON.stringify({ tool: "phrase.save", args: ask.action.args }) }] });
+    expect(out[0]).toMatchObject({ t: "tool_result", ok: false, error: "The person didn't approve this, so nothing was done." });
+  });
 });

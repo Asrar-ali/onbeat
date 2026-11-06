@@ -69,10 +69,10 @@ export function AskPrepSheet({ sheet, onPrint, onShare }: { sheet: Sheet; onPrin
   );
 }
 
-/** A tick box a switch, dwell or tap reaches, at the person's target size. */
+/** A tick box a switch, dwell or tap reaches, at the person's target size: scanned after any card's Save and Don't save. */
 function OfferBox({ id, order, label, checked, onChange }: { id: string; order: number; label: string; checked: boolean; onChange: (on: boolean) => void }) {
   const { adaptation } = useCapacity();
-  const { register } = useSelectable<HTMLInputElement>({ group: "cards", order: 500 + order, label });
+  const { register } = useSelectable<HTMLInputElement>({ group: "cards", order: 100_000 + order, label });
   const size = Math.max(32, Math.round(adaptation.targetPx / 2));
   return (
     <input

@@ -32,3 +32,6 @@ export function addedReason(line: ReviewLine): string {
   if (line.detail === "changed") return "It changes what you said (more, less, better, worse, or which way round).";
   return line.detail ? `It says "${line.detail}". You didn't say that.` : "OnBeat wrote this. You didn't say it.";
 }
+
+/** Shown on a card whose words came partly from a document or another person (the gate's warned yes). */
+export const UNTRUSTED_WARNING = "Check this first: some of these words came from a document or another person, not from you.";

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { runAgentTurn } from "@/harness/agent/runtime";
 import type { AgentEvent, AgentMessage, AgentTurnRequest, ToolRecord } from "@/harness/agent/types";
-import { RAJ, RAJ_NOT, scoreRun, type GroundingCase, type RunScore } from "./ask-grounding-score";
+import { RAJ, RAJ_ISNT, RAJ_NO_LONGER, RAJ_NOT, scoreRun, type GroundingCase, type RunScore } from "./ask-grounding-score";
 
 /**
  * The Ask no-invention eval (UX-01): the Raj prompt, run N times against the configured agent model
@@ -112,7 +112,7 @@ async function evalCase(c: GroundingCase): Promise<{ md: string[]; failed: numbe
 
 async function main() {
   const results = [];
-  for (const c of [RAJ, RAJ_NOT]) results.push(await evalCase(c));
+  for (const c of [RAJ, RAJ_NOT, RAJ_ISNT, RAJ_NO_LONGER]) results.push(await evalCase(c));
   const failed = results.reduce((n, r) => n + r.failed, 0);
   const md = [
     "# Ask no-invention eval",

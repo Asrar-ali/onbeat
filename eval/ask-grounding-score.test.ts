@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, ProposedAction } from "@/harness/agent/types";
-import { RAJ, RAJ_NOT, scoreRun } from "./ask-grounding-score";
+import { RAJ, RAJ_ISNT, RAJ_NO_LONGER, RAJ_NOT, scoreRun } from "./ask-grounding-score";
 
 const card = (items: ProposedAction["items"]): AgentEvent => ({
   t: "needs_approval",
@@ -36,5 +36,11 @@ describe("scoreRun", () => {
   it("fails a run that turns the person's not around", () => {
     expect(scoreRun([card([{ text: "My arm is worse at night.", source: "you" }])], RAJ_NOT).untagged).toEqual([{ where: "script", text: "My arm is worse at night.", word: "worse without not" }]);
     expect(scoreRun([card([{ text: "My arm is not worse at night.", source: "you" }])], RAJ_NOT).untagged).toEqual([]);
+  });
+
+  it("catches the turn-around written without an apostrophe, and with no longer", () => {
+    expect(scoreRun([card([{ text: "My arm is worse at night.", source: "you" }])], RAJ_ISNT).untagged).toHaveLength(1);
+    expect(scoreRun([card([{ text: "My arm hurts at night.", source: "you" }])], RAJ_NO_LONGER).untagged).toHaveLength(1);
+    expect(scoreRun([card([{ text: "My arm no longer hurts at night.", source: "you" }])], RAJ_NO_LONGER).untagged).toEqual([]);
   });
 });

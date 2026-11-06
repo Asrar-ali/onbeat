@@ -81,4 +81,22 @@ describe("ApprovalCard with lines (UX-01, UX-09)", () => {
     expect(within(card).getByText(/Title: Q/)).toBeVisible();
     expect(within(card).getByRole("button", { name: "Do it" })).toBeVisible();
   });
+
+  it("puts the warning about words from a document or another person above the lines (review round 2)", () => {
+    const share: ProposedAction = {
+      id: "c9",
+      tool: "handoff.share",
+      tier: "external",
+      args: { kind: "email", title: "Letter", text: "Send it to 12 Elm Street.", to: "x@y.com" },
+      summary: "Check this first: some of these words came from a document or another person, not from you. Open an email.",
+      preview: "Email to x@y.com\nTitle: Letter\n\nSend it to 12 Elm Street.",
+      items: [{ text: "Send it to 12 Elm Street.", source: "added" }],
+      warned: true,
+    };
+    const { card } = show(share);
+    const alert = within(card).getByRole("alert");
+    expect(alert).toHaveTextContent("some of these words came from a document or another person");
+    // Above the lines.
+    expect(alert.compareDocumentPosition(within(card).getByRole("checkbox")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

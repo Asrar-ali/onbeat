@@ -26,6 +26,8 @@ export interface ProposedAction {
    * them as a checklist; only the person's own lines start ticked.
    */
   items?: ReviewLine[];
+  /** Some of the words came from a document or another person: the card says so before anything else. */
+  warned?: boolean;
 }
 
 /** The person's yes, sent back with the next turn. `token` is the one the server gave with the action. */

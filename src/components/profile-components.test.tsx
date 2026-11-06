@@ -219,6 +219,7 @@ describe("DocumentImport", () => {
     const px = `${value.adaptation.targetPx}px`;
     expect(await screen.findByRole("button", { name: "Edit: Physio twice a week." })).toHaveStyle({ minHeight: px });
     expect(screen.getByRole("button", { name: "Keep 0 notes" })).toHaveStyle({ minHeight: px });
+    expect(screen.getByText("Physio twice a week.")).toHaveStyle({ minHeight: `${Math.max(48, value.adaptation.targetPx)}px` });
     await userEvent.click(screen.getByRole("button", { name: "Edit: Physio twice a week." }));
     expect(screen.getByRole("button", { name: "Done changing" })).toHaveStyle({ minHeight: px });
     expect(screen.getAllByRole("button", { name: "Cancel" })[0]).toHaveStyle({ minHeight: px });

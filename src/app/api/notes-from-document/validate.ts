@@ -39,7 +39,7 @@ export const dayText = (d: Date) => `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMon
  * ("with breakfast") is not how often.
  */
 const FREQUENCY =
-  /\b(?:(?:once|twice|three times|four times|1 time|2 times|3 times|4 times)(?: (?:a|per|each) (?:day|week|night|month))?|daily|nightly|hourly|weekly|every (?:other )?(?:\d+ |one |two |three |four |six |eight |twelve )?(?:hours?|days?|nights?|weeks?|morning|evening|night|day)|(?:a|per) (?:day|week)|as needed|when needed)\b/gi;
+  /\b(?:(?:once|twice|three times|four times|1 time|2 times|3 times|4 times)(?: (?:a|per|each) (?:day|week|night|month)| daily| weekly| nightly)?|daily|nightly|hourly|weekly|every (?:other )?(?:\d+ |one |two |three |four |six |eight |twelve )?(?:hours?|days?|nights?|weeks?|morning|evening|night|day)|(?:a|per) (?:day|week)|as needed|when needed)\b/gi;
 const frequencies = (text: string) => [...normalize(text).matchAll(FREQUENCY)].map((m) => m[0]);
 const DATED = /^\s*on \d{1,2} \w+ \d{4}\b|\bsaid:/i;
 const FIRST_PERSON_MEDICINE = /^\s*(?:i take|i'm on|i am on|i use|i have to take|my medicines? (?:is|are))\s+/i;
@@ -54,12 +54,32 @@ function shift(from: Date, n: number, unit: string): Date {
   return d;
 }
 
-/** The medicine names a note gives (a health word that is not a body part or an allergen). */
+/** A medicine name (a health word that is not a body part or an allergen), in the form healthTerm gives. */
+function medicineTerm(word: string): string | undefined {
+  const term = healthTerm(normalize(word));
+  return term && !BODY_PARTS.has(term) && !ALLERGENS.has(term) ? term : undefined;
+}
+
+/** The medicine names a note gives. */
 function medicinesIn(text: string): string[] {
-  return tokenize(text).filter((w) => {
-    const term = healthTerm(w);
-    return !!term && !BODY_PARTS.has(term) && !ALLERGENS.has(term);
-  });
+  return tokenize(text).filter((w) => !!medicineTerm(w));
+}
+
+/**
+ * The stretch of the document about one medicine: from where it is named to where the next medicine
+ * on that line is named. A dose or a how-often there belongs to it; one after the next name does not.
+ */
+function aboutMedicine(doc: string, medicine: string): string[] {
+  const want = medicineTerm(medicine);
+  const out: string[] = [];
+  for (const line of doc.split(/\n+/)) {
+    const names = [...line.matchAll(/[\p{L}][\p{L}\d-]*/gu)].filter((m) => !!medicineTerm(m[0]));
+    names.forEach((m, k) => {
+      if (medicineTerm(m[0]) !== want) return;
+      out.push(line.slice(m.index, names[k + 1]?.index ?? line.length));
+    });
+  }
+  return out;
 }
 
 type Checked = { ok: true; note: DraftNote } | { ok: false };
@@ -80,14 +100,15 @@ function checkOne(note: DraftNote, doc: string, date: Date | null): Checked {
   const medicines = medicinesIn(text);
   if (medicines.length && !/allerg/i.test(text)) {
     if (!medicines.every((m) => claimSupported(m, doc))) return { ok: false };
-    // The dose and how often must be what the document says next to that medicine, not anywhere in it.
-    const near = doc.split(/\n+/).filter((line) => medicines.some((m) => claimSupported(m, line))).join("\n");
+    // The dose and how often must be exactly what the document says about that medicine: not anywhere
+    // in it, not another medicine's on the same line, and "daily" is not "twice daily".
+    const about = medicines.flatMap((m) => aboutMedicine(doc, m));
     const doses = doseClaims(text);
     const often = frequencies(text);
-    if (!doses.length || !often.length) return { ok: false };
-    if (!doses.every((d) => doseSupported(d, near))) return { ok: false };
-    const nearText = normalize(near);
-    if (!often.every((f) => nearText.includes(f))) return { ok: false };
+    if (!about.length || !doses.length || !often.length) return { ok: false };
+    if (!doses.every((d) => about.some((a) => doseSupported(d, a)))) return { ok: false };
+    const given = new Set(about.flatMap(frequencies));
+    if (!often.every((f) => given.has(f))) return { ok: false };
     // Not the person's own current fact: what the document said, and when.
     if (!DATED.test(text)) {
       const what = text.replace(FIRST_PERSON_MEDICINE, "").replace(/[.\s]+$/, "");

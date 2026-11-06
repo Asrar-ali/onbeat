@@ -50,7 +50,7 @@ export async function gate(input: GateInput, opts: GateOptions): Promise<GateDec
   const warning = tier === "external" && untrustedOrigin(call.args, input.trust);
   const ask = (): GateDecision => ({
     kind: "ask",
-    action: { id: call.id, tool: call.tool, args: call.args, tier, summary: warning ? `${UNTRUSTED_WARNING} ${input.summary}` : input.summary, preview: input.preview },
+    action: { id: call.id, tool: call.tool, args: call.args, tier, summary: warning ? `${UNTRUSTED_WARNING} ${input.summary}` : input.summary, preview: input.preview, ...(warning ? { warned: true } : {}) },
     token: signApproval({ ...signed, warned: warning }, opts.secret!, now),
     warning,
   });

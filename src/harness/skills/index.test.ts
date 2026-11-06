@@ -41,6 +41,8 @@ describe("skills", () => {
       expect(text, name).not.toMatch(/I had a stroke/);
     }
     expect(loadSkill("physio-appointment")).toContain('"arm worse night" is "My arm is worse at night."');
+    // Text to send goes straight to one card, not a draft card and then a share card.
+    for (const name of ["pharmacy-refill", "government-form"]) expect(loadSkill(name), name).not.toMatch(/message_draft/);
     // A phrase OnBeat wrote is an option to tick, never saved for the person (review C2).
     for (const { name } of listSkills()) {
       const text = loadSkill(name)!;

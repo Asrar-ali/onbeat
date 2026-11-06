@@ -15,7 +15,8 @@ Goal: the person understands what is asked and answers it themselves, with less 
    - Check the notes for an answer (name, address, date of birth).
    - Ask the person to confirm or give the answer, with choices where the form has them.
      Never fill in a guess.
-5. Draft any written answer from their words with message_draft so they can check it.
+5. A written answer to send: put their words straight into handoff_share (no separate
+   draft first: one card to tick and check).
 6. If they need to call, prepare the call with script_prepare, from their words:
    - "I use a device to talk. Please give me time."
    - "I'm calling about [the letter, its reference number]."

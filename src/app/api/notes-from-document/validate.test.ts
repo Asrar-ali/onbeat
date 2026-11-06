@@ -82,3 +82,21 @@ describe("checkDocumentNotes (UX-19)", () => {
     expect(checkDocumentNotes(notes, DOC)).toEqual({ notes, dropped: 0 });
   });
 });
+
+describe("checkDocumentNotes: dose and how often exactly as given for that medicine (review round 2, I6)", () => {
+  const line = "Medications: Aspirin 81 mg once daily, Atorvastatin 40 mg twice daily.";
+
+  it("keeps a note whose dose and how often are that medicine's own", () => {
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg once daily." }], line).dropped).toBe(0);
+    expect(checkDocumentNotes([{ kind: "routine", text: "Atorvastatin 40 mg twice daily." }], line).dropped).toBe(0);
+  });
+
+  it("drops a how-often that only part-matches: daily is not twice daily", () => {
+    expect(checkDocumentNotes([{ kind: "routine", text: "Atorvastatin 40 mg daily." }], line).dropped).toBe(1);
+  });
+
+  it("drops a dose or how-often that belongs to another medicine on the same line", () => {
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg twice daily." }], line).dropped).toBe(1);
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 40 mg once daily." }], line).dropped).toBe(1);
+  });
+});

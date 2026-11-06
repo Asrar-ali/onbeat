@@ -12,11 +12,11 @@ export const NOTHING_SAVED = "Nothing is saved yet.";
 
 /** Sharing, sending, telling, calling, printing and the calendar: what reaches someone else. */
 const SHARE =
-  /\b(?:shar(?:e|es|ed|ing)|sen(?:d|ds|t|ding)|email(?:s|ed|ing)?|e-mail\w*|text(?:ed|ing)? (?:to|her|him|them|it)|messag(?:e|ed|ing) (?:her|him|them)|forward\w*|call(?:s|ed|ing)? (?:her|him|them|the)|print(?:s|ed|ing)?|calendar|remind(?:er|ers|ed)?|hand (?:this|it) over|pass(?:ed)? (?:this|it) on|notif(?:y|ied|ies)|told|tell (?:her|him|them|your)|let (?:\w+ ){1,2}know|(?:will|can|could) see (?:it|this|that|your))\b/i;
+  /\b(?:shar(?:e|es|ed|ing)|sen(?:d|ds|t|ding)|email(?:s|ed|ing)?|e-mail\w*|text(?:ed|ing)? (?:to|her|him|them|it)|messag(?:e|ed|ing) (?:her|him|them)|forward\w*|call(?:s|ed|ing)? (?:her|him|them|the)|print(?:s|ed|ing)?|calendar|remind(?:er|ers|ed)?|hand (?:this|it) over|pass(?:ed)? (?:this|it) on|notif(?:y|ied|ies)|told|tell (?:her|him|them|your)|let (?:\w+ ){1,2}know|(?:will|can|could) see (?:it|this|that|your)|written (?:it )?down|wrote (?:it|this|that)(?: down)?|write (?:it|this|that) down for)\b/i;
 /** Saving to the person's notes, phrases or scripts. */
 const SAVE = /\b(?:sav(?:e|es|ed|ing)|stor(?:e|ed|ing)|(?:added|adding|add) (?:this |it |that )?to your|kept|keep (?:this|it) (?:for|in)|noted (?:that|down)|in your (?:notes|scripts|phrases))\b/i;
 /** Saying it already happened. */
-const DONE = /\b(?:shared|sent|emailed|e-mailed|texted|messaged|forwarded|called|printed|reminded|notified|told|saved|stored|added|kept|noted|done|already|have (?:shared|sent|saved)|has been|is now)\b/i;
+const DONE = /\b(?:shared|sent|emailed|e-mailed|texted|messaged|forwarded|called|printed|reminded|notified|told|saved|stored|added|kept|noted|written|wrote|done|already|have (?:shared|sent|saved)|has been|is now)\b/i;
 /** An offer the person can say yes or no to. */
 const OFFER = /^(?:do you want|would you like|shall i|should i|want me to|can i|may i|is it ok|is that ok|ok to)\b/i;
 

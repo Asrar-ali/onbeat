@@ -118,7 +118,7 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
                       className="mt-1 shrink-0 accent-ink"
                     />
                     <div className="flex min-w-0 flex-col gap-1">
-                      <label htmlFor={`${id}-n${i}`} className="flex min-h-12 cursor-pointer items-center text-body break-words">
+                      <label htmlFor={`${id}-n${i}`} style={{ minHeight: Math.max(48, adaptation.targetPx) }} className="flex cursor-pointer items-center text-body break-words">
                         {draftLabel(d)}
                       </label>
                       <p id={`${id}-n${i}-from`} className={hint}>

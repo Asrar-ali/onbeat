@@ -74,7 +74,7 @@ export function untrustedOrigin(args: unknown, trust: Trust): boolean {
   return false;
 }
 
-export const UNTRUSTED_WARNING = "Check this first: some of these words came from a document or another person, not from you.";
+export { UNTRUSTED_WARNING } from "./lines";
 
 /** What backs a line the person will say: their notes, what they typed, what the other person just said. */
 export interface SpokenSources {

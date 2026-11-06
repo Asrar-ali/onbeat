@@ -21,16 +21,16 @@ export class ToolError extends Error {}
 export const short = (text: string, max = 80) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 /** What backs a line: the person's own saved words (first, so a later turn wins a tie), what they typed, their notes. */
-const sources = (ctx: ToolContext): SpokenSources & GroundSources => ({ notes: ctx.notes, userTexts: [...(ctx.ownWords ?? []), ...ctx.userTexts], partnerSaid: ctx.partnerSaid });
+export const groundSources = (ctx: ToolContext): SpokenSources & GroundSources => ({ notes: ctx.notes, userTexts: [...(ctx.ownWords ?? []), ...ctx.userTexts], partnerSaid: ctx.partnerSaid });
 
 /**
  * The reply guard, the no-invention check (no symptom, no, name, number, day or health word the person
  * and their notes don't give) and, in a health pack, the agent.check pass, for text the person will say or send.
  */
 export async function checkDraft(text: string, ctx: ToolContext, maxWords?: number, label = "The draft"): Promise<void> {
-  const checked = checkSpoken(text, sources(ctx), maxWords);
+  const checked = checkSpoken(text, groundSources(ctx), maxWords);
   if (!checked.ok) throw new ToolError(`${label}: ${checked.reason}`);
-  const added = addedFact(text, sources(ctx));
+  const added = addedFact(text, groundSources(ctx));
   if (added) throw new ToolError(`${label}: It says "${added}", which the person did not say. Use only their words, or ask them.`);
   if (ctx.pack && HEALTH_PACKS.has(ctx.pack) && ctx.checkHealth && (await ctx.checkHealth(text)) === "invented") {
     throw new ToolError(`${label}: ${HEALTH_REJECTED}`);
@@ -45,7 +45,7 @@ export async function reviewLines(lines: string[], ctx: ToolContext): Promise<Re
   const health = !!ctx.pack && HEALTH_PACKS.has(ctx.pack) && !!ctx.checkHealth;
   return Promise.all(
     lines.map(async (text): Promise<ReviewLine> => {
-      const line = groundLine(text, sources(ctx));
+      const line = groundLine(text, groundSources(ctx));
       if (line.source === "added" || !health) return line;
       return (await ctx.checkHealth!(text)) === "invented" ? { text, source: "added", detail: "a health detail" } : line;
     }),
@@ -59,19 +59,24 @@ export function keptLines(kept: string[]): string[] {
   return lines;
 }
 
-/** A message as lines for the card: one sentence (or written line) each. */
-export const sentences = (text: string) =>
-  text
+/** Most lines a card shows: the kept-line index the server accepts stops at 30. */
+export const MAX_LINES = 30;
+
+/** A message as lines for the card: one sentence (or written line) each; past 30, the rest is one last line. */
+export function sentences(text: string): string[] {
+  const all = text
     .split(/(?<=[.!?])\s+|\n+/)
     .map((l) => l.trim())
     .filter(Boolean);
+  return all.length <= MAX_LINES ? all : [...all.slice(0, MAX_LINES - 1), all.slice(MAX_LINES - 1).join(" ")];
+}
 
 /**
  * A label (a script's or message's title) the person didn't give is replaced by a plain one, so no
  * words of OnBeat's ride along unticked. A title is title case, not a sentence: it is read in lower case.
  */
 export function plainTitle(title: string, fallback: string, ctx: ToolContext): string {
-  return groundLine(title.toLowerCase(), sources(ctx)).source === "you" ? title : fallback;
+  return groundLine(title.toLowerCase(), groundSources(ctx)).source === "you" ? title : fallback;
 }
 
 /** Refuses a line too long to say. */

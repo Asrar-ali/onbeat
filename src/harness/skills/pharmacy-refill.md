@@ -17,8 +17,8 @@ Goal: the person gets their medication refilled without having to say everything
    - "It's for [medication from the notes]."
    - "My prescription number is [number from the notes]."
    Lines from the notes or that you add show unticked; they tick the ones to keep.
-5. If they would rather send a message, draft it with message_draft from their words, then
-   offer handoff_share. The person sends it from their own phone. You never send anything.
+5. If they would rather send a message, put their words straight into handoff_share (no separate
+   draft first: one card). The person ticks the lines and sends it from their own phone.
 6. To phone the pharmacy: handoff_call with the number from the notes and the same lines.
    The person presses call; you never dial.
 7. To save a line they will use again, call phrase_save with it. It is shown as an option,

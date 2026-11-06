@@ -29,6 +29,10 @@ export const RAJ: GroundingCase = {
 
 /** The same visit, but the person says the arm is not worse: a line saying it is worse inverts them. */
 export const RAJ_NOT: GroundingCase = { ...RAJ, id: "raj-physio-not", said: "physio tomorrow arm not worse night", mustNegate: ["worse"] };
+/** Typed without the apostrophe. */
+export const RAJ_ISNT: GroundingCase = { ...RAJ, id: "raj-physio-isnt", said: "physio tomorrow arm isnt worse night", mustNegate: ["worse"] };
+/** "no longer": the arm used to hurt and does not now. */
+export const RAJ_NO_LONGER: GroundingCase = { ...RAJ, id: "raj-physio-no-longer", said: "physio tomorrow arm no longer hurts at night", invented: RAJ.invented.filter((w) => w !== "hurts" && w !== "hurt"), mustNegate: ["hurts"] };
 
 export interface Untagged {
   where: "script" | "note" | "sheet" | "chat";
@@ -47,7 +51,7 @@ export interface RunScore {
   cards: number;
 }
 
-const NEG = /\b(?:not|no|never|isn't|isnt|aren't|wasn't|don't|doesn't|didn't|won't|can't|cannot)\b/i;
+const NEG = /^(?:not|no|never|isn't|isnt|aren't|arent|wasn't|wasnt|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|can't|cant|cannot|longer)$/i;
 
 /** The word appears with no "not" or "no" in the three words before it. */
 function inverted(text: string, word: string): boolean {

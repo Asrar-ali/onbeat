@@ -89,6 +89,14 @@ describe("core tools", () => {
     expect(await run("message.draft", { text: "Can I take baclofen before physio?", to: "Physio" })).toEqual({ text: "Can I take baclofen before physio?", to: "Physio" });
   });
 
+  it("never gives the card more lines than a yes can name", () => {
+    const t = getTool("message.draft")!;
+    const text = Array.from({ length: 40 }, (_, n) => `Line ${n}.`).join(" ");
+    const lines = t.lines!(t.args.parse({ text }));
+    expect(lines).toHaveLength(30);
+    expect(lines.join(" ")).toBe(text);
+  });
+
   it("tags a draft sentence that adds a medication nothing backs", async () => {
     const t = getTool("message.draft")!;
     expect(t.lines!(t.args.parse({ text: "Hi. I take 20 mg of gabapentin." }))).toEqual(["Hi.", "I take 20 mg of gabapentin."]);

@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
-import { addedReason, SOURCE_LABEL, tickedByDefault, type ReviewLine } from "@/harness/policy/lines";
+import { addedReason, SOURCE_LABEL, tickedByDefault, UNTRUSTED_WARNING, type ReviewLine } from "@/harness/policy/lines";
 import type { ProposedAction } from "@/harness/agent/types";
 import type { KeptLine } from "@/harness/policy/types";
 import { fieldLabel, primaryButton, quietButton, secondaryButton, textArea } from "../ui";
@@ -101,8 +101,14 @@ function LinesCard({ action, token, position = 0, onApprove, onDeny, id, items }
   // A switch reaches each row's controls in reading order, then Save and Don't save.
   const order = (row: number, control: number) => position * 1000 + row * 3 + control;
 
+  const warned = action.warned || action.summary.startsWith(UNTRUSTED_WARNING);
   return (
     <>
+      {warned && (
+        <p role="alert" className="rounded-control border-2 border-ink bg-raised px-4 py-3 text-body font-bold">
+          {UNTRUSTED_WARNING}
+        </p>
+      )}
       <p className="text-body font-bold break-words">{heading(action)}</p>
       <p id={`${id}-how`} className="text-body">
         Tick the lines to keep. {local ? "Nothing is saved until you tick it." : "Nothing goes out until you tick it."}

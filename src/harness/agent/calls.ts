@@ -2,7 +2,8 @@ import { gate } from "@/harness/policy/gate";
 import { tickedByDefault, type ReviewLine } from "@/harness/policy/lines";
 import type { Trust } from "@/harness/policy/hooks";
 import type { UsedTokens } from "@/harness/policy/used-tokens";
-import { reviewLines, ToolError } from "@/harness/tools/core";
+import { groundLine } from "@/harness/policy/grounding";
+import { groundSources, reviewLines, ToolError } from "@/harness/tools/core";
 import { getTool } from "@/harness/tools/registry";
 import type { PastCall } from "./history";
 import type { KeptLine } from "@/harness/policy/types";
@@ -166,6 +167,9 @@ export async function* resolvePending(p: PastCall, state: TurnState): AsyncGener
   const grant = state.req.approvals.find((a) => a.actionId === p.id);
   if (grant) return yield* handleCall(p, state, { grant, fresh: false });
 
-  const neededYes = def.tier === "external" || state.req.policy[def.tier] === "ask";
+  // The policy that was in force: a line that wasn't the person's own forced a card even under "auto".
+  const parsed = def.args.safeParse(p.args);
+  const forced = parsed.success && (def.lines?.(parsed.data) ?? []).some((l) => groundLine(l, groundSources(state.ctx)).source !== "you");
+  const neededYes = def.tier === "external" || state.req.policy[def.tier] === "ask" || forced;
   return yield* done(p.id, { ok: false, error: neededYes ? NOT_APPROVED : NOT_RUN });
 }

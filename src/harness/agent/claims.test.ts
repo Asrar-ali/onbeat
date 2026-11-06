@@ -15,6 +15,8 @@ ${NOTHING_SENT}`);
     expect(scrubClaims("I told Maria.", none)).toBe(NOTHING_SENT);
     expect(scrubClaims("I'll let Maria know.", none)).toBe(NOTHING_SENT);
     expect(scrubClaims("Your physio will see it before the visit.", none)).toBe(NOTHING_SENT);
+    expect(scrubClaims("I've written it down for your physio.", none)).toBe(NOTHING_SENT);
+    expect(scrubClaims("I wrote it down for you.", none)).toBe(NOTHING_SENT);
   });
 
   it("replaces a claim to save that nothing backs", () => {
