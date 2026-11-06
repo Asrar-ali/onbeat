@@ -44,7 +44,10 @@ export const AgentTurnRequestSchema = z.object({
         actionId: Id,
         token: z.string().max(200),
         // The lines the person kept on the card, as they left them.
-        kept: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
+        kept: z
+          .array(z.object({ i: z.number().int().min(0).max(29), text: z.string().trim().min(1).max(500).optional() }))
+          .max(30)
+          .optional(),
       }),
     )
     .max(16),

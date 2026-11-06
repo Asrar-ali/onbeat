@@ -5,7 +5,8 @@ import { extractClaims, claimSupported } from "@/lib/suggest/validate";
 import { dayInWords, parseLocal, whenInWords } from "@/lib/local-time";
 import { normalize, tokenize } from "@/lib/text";
 import type { ReviewLine } from "@/harness/policy/lines";
-import { checkDraft, PHONE, reviewLines, short, ToolError } from "./core";
+import { groundLine } from "@/harness/policy/grounding";
+import { checkDraft, checkWords, keptLines, PHONE, plainTitle, reviewLines, short, ToolError } from "./core";
 import { registerTool } from "./registry";
 
 /**
@@ -260,11 +261,14 @@ const reminderIcs: ToolDef<z.infer<typeof ReminderIcsArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: ReminderIcsArgs,
+  // A title the person didn't give is "Appointment"; a note they didn't give is left off.
+  normalize(a, ctx) {
+    const keepNotes = !!a.notes && groundLine(a.notes, { userTexts: ctx.userTexts, notes: ctx.notes, partnerSaid: ctx.partnerSaid }).source === "you";
+    return { ...a, title: plainTitle(a.title, "Appointment", ctx), notes: keepNotes ? a.notes : undefined };
+  },
   async precheck(args, ctx) {
     checkAhead(parseStart(args.start), ctx);
-    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
     if (args.location) await checkDraft(args.location, ctx, undefined, "The place");
-    if (args.notes) await checkDraft(args.notes, ctx, undefined, "The note");
   },
   preview(a) {
     const start = parseStart(a.start);
@@ -297,11 +301,14 @@ const handoffCall: ToolDef<z.infer<typeof HandoffCallArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: HandoffCallArgs,
+  // The lines are tagged on the card and only ticked ones are kept; a title the person didn't give is "Phone call".
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Phone call", ctx) }),
   async precheck(args, ctx) {
     if (!PHONE.test(args.to)) throw new ToolError("That needs a phone number. Ask the person for it.");
-    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
-    for (const [i, line] of args.script.entries()) await checkDraft(line, ctx, ctx.maxReplyWords, `Line ${i + 1}`);
+    checkWords(args.script, ctx.maxReplyWords);
   },
+  lines: (a) => a.script,
+  withLines: (a, kept) => ({ ...a, script: keptLines(kept) }),
   preview: (a) => [`Call ${a.to}`, `Title: ${a.title}`, "", "What you can say:", numbered(a.script)].join("\n"),
   summary: (a) => `Call ${a.to} from your phone. Your lines are ready.`,
   async run(args) {

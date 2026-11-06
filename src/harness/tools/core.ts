@@ -52,10 +52,33 @@ export async function reviewLines(lines: string[], ctx: ToolContext): Promise<Re
 }
 
 /** The lines the person kept. None kept is nothing to save. */
-function keptLines(kept: string[]): string[] {
+export function keptLines(kept: string[]): string[] {
   const lines = kept.map((l) => l.trim()).filter(Boolean);
   if (!lines.length) throw new ToolError("The person kept none of these lines, so nothing was saved.");
   return lines;
+}
+
+/** A message as lines for the card: one sentence (or written line) each. */
+export const sentences = (text: string) =>
+  text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/**
+ * A label (a script's or message's title) the person didn't give is replaced by a plain one, so no
+ * words of OnBeat's ride along unticked. A title is title case, not a sentence: it is read in lower case.
+ */
+export function plainTitle(title: string, fallback: string, ctx: ToolContext): string {
+  return groundLine(title.toLowerCase(), sources(ctx)).source === "you" ? title : fallback;
+}
+
+/** Refuses a line too long to say. */
+export function checkWords(lines: string[], max: number): void {
+  for (const [i, line] of lines.entries()) {
+    const words = line.split(/\s+/).filter(Boolean).length;
+    if (words > max) throw new ToolError(`Line ${i + 1}: It is ${words} words long. Keep each line to ${max} words or fewer.`);
+  }
 }
 
 function inBrowser(name: string) {
@@ -80,8 +103,8 @@ const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
   tier: "local",
   where: "client",
   args: NotesProposeArgs,
-  review: (a, ctx) => reviewLines([a.text], ctx),
-  choose: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
+  lines: (a) => [a.text],
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   run: inBrowser("notes.propose"),
   summary: (a) => `Add a note: "${short(a.text)}"`,
   preview: (a) => a.text,
@@ -89,10 +112,13 @@ const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
 
 const phraseSave: ToolDef<z.infer<typeof PhraseSaveArgs>, never> = {
   name: "phrase.save",
-  description: "Save a line to the person's quick phrases so it is one tap away next time.",
+  description:
+    "Save a line to the person's quick phrases so it is one tap away next time. A phrase with words they did not give is marked Added by OnBeat and is not saved unless they tick it.",
   tier: "local",
   where: "client",
   args: PhraseSaveArgs,
+  lines: (a) => [a.text],
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   run: inBrowser("phrase.save"),
   summary: (a) => `Save "${short(a.text)}" to your phrases.`,
   preview: (a) => a.text,
@@ -113,12 +139,14 @@ const skillLoad: ToolDef<z.infer<typeof SkillLoadArgs>, { name: string; text: st
 
 const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to?: string }> = {
   name: "message.draft",
-  description: "Draft a message or a written answer for the person to check. It is not sent.",
+  description:
+    "Draft a message or a written answer for the person to check, from their own words. It is not sent. Sentences they did not give are marked Added by OnBeat and are left out unless they tick them.",
   tier: "draft",
   where: "server",
   args: MessageDraftArgs,
-  async run(args, ctx) {
-    await checkDraft(args.text, ctx);
+  lines: (a) => sentences(a.text),
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
+  async run(args) {
     return args.to ? { text: args.text, to: args.to } : { text: args.text };
   },
 };
@@ -130,15 +158,14 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   tier: "local",
   where: "client",
   args: ScriptPrepareArgs,
-  // A line too long to say is refused; the rest are tagged, never silently saved.
+  // A title the person didn't give becomes "My script".
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "My script", ctx) }),
+  // A line too long to say is refused (again after the person edits it); the rest are tagged, never silently saved.
   async precheck(args, ctx) {
-    for (const [i, line] of args.lines.entries()) {
-      const words = line.split(/\s+/).filter(Boolean).length;
-      if (words > ctx.maxReplyWords) throw new ToolError(`Line ${i + 1}: It is ${words} words long. Keep each line to ${ctx.maxReplyWords} words or fewer.`);
-    }
+    checkWords(args.lines, ctx.maxReplyWords);
   },
-  review: (a, ctx) => reviewLines(a.lines, ctx),
-  choose: (a, kept) => ({ ...a, lines: keptLines(kept) }),
+  lines: (a) => a.lines,
+  withLines: (a, kept) => ({ ...a, lines: keptLines(kept) }),
   run: inBrowser("script.prepare"),
   summary: (a) => `Save the script "${short(a.title, 40)}" (${a.lines.length} ${a.lines.length === 1 ? "line" : "lines"}) to your scripts.`,
   preview: (a) => [a.title, "", ...a.lines.map((l, i) => `${i + 1}. ${l}`)].join("\n"),
@@ -175,14 +202,13 @@ const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: HandoffShareArgs,
-  // The words leave the device, so they get the same checks as words the person says (no word limit).
-  async precheck(args, ctx) {
-    // A title is a label in title case, not a sentence, so its capitals aren't read as names;
-    // medications, doses and body parts in it are still checked.
-    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
-    await checkDraft(args.text, ctx, undefined, "The message");
+  // The words leave the device: each sentence is tagged on the card, and only ticked ones go. A title they didn't give is "Message".
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Message", ctx) }),
+  async precheck(args) {
     handoffHref(args);
   },
+  lines: (a) => sentences(a.text),
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   preview(a) {
     const to = { sms: "Text message to", email: "Email to", call: "Call", share: "", print: "" }[a.kind];
     const lines = [`Title: ${a.title}`, "", a.text];

@@ -20,21 +20,28 @@ const utc = (y: number, m: number, d: number): Date | null => {
 };
 const monthIndex = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase());
 
-/** The latest date the document gives (a discharge date, not a birth date), or null. */
-export function documentDate(text: string): Date | null {
+/** The latest date the document gives that is not after today (a discharge date, not a birth date or a future visit), or null. */
+export function documentDate(text: string, today: Date = new Date()): Date | null {
   const found: Date[] = [];
   const push = (d: Date | null) => d && found.push(d);
   for (const m of text.matchAll(new RegExp(`\\b(\\d{1,2}) ${MONTH}\\.? (\\d{4})\\b`, "gi"))) push(utc(+m[3], monthIndex(m[2]), +m[1]));
   for (const m of text.matchAll(new RegExp(`\\b${MONTH}\\.? (\\d{1,2}),? (\\d{4})\\b`, "gi"))) push(utc(+m[3], monthIndex(m[1]), +m[2]));
   for (const m of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) push(utc(+m[1], +m[2] - 1, +m[3]));
-  return found.length ? found.reduce((a, b) => (b > a ? b : a)) : null;
+  const past = found.filter((d) => d.getTime() <= today.getTime());
+  return past.length ? past.reduce((a, b) => (b > a ? b : a)) : null;
 }
 
 /** "23 Sep 2026": the same in every browser and locale. */
 export const dayText = (d: Date) => `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
-/** How often a medicine is taken. When in the day ("with breakfast") is not how often. */
-const FREQUENCY = /\b(?:once|twice|three times|four times|daily|nightly|hourly|weekly|a day|per day|a week|per week|every|as needed|when needed)\b/i;
+/**
+ * How often a medicine is taken, as whole phrases ("once a day", "every 4 hours"). When in the day
+ * ("with breakfast") is not how often.
+ */
+const FREQUENCY =
+  /\b(?:(?:once|twice|three times|four times|1 time|2 times|3 times|4 times)(?: (?:a|per|each) (?:day|week|night|month))?|daily|nightly|hourly|weekly|every (?:other )?(?:\d+ |one |two |three |four |six |eight |twelve )?(?:hours?|days?|nights?|weeks?|morning|evening|night|day)|(?:a|per) (?:day|week)|as needed|when needed)\b/gi;
+const frequencies = (text: string) => [...normalize(text).matchAll(FREQUENCY)].map((m) => m[0]);
+const DATED = /^\s*on \d{1,2} \w+ \d{4}\b|\bsaid:/i;
 const FIRST_PERSON_MEDICINE = /^\s*(?:i take|i'm on|i am on|i use|i have to take|my medicines? (?:is|are))\s+/i;
 
 const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -72,11 +79,17 @@ function checkOne(note: DraftNote, doc: string, date: Date | null): Checked {
 
   const medicines = medicinesIn(text);
   if (medicines.length && !/allerg/i.test(text)) {
+    if (!medicines.every((m) => claimSupported(m, doc))) return { ok: false };
+    // The dose and how often must be what the document says next to that medicine, not anywhere in it.
+    const near = doc.split(/\n+/).filter((line) => medicines.some((m) => claimSupported(m, line))).join("\n");
     const doses = doseClaims(text);
-    if (!doses.length || !FREQUENCY.test(text)) return { ok: false };
-    if (!doses.every((d) => doseSupported(d, doc)) || !medicines.every((m) => claimSupported(m, doc))) return { ok: false };
-    // Written as the person's own current fact: say instead what the document said, and when.
-    if (FIRST_PERSON_MEDICINE.test(text)) {
+    const often = frequencies(text);
+    if (!doses.length || !often.length) return { ok: false };
+    if (!doses.every((d) => doseSupported(d, near))) return { ok: false };
+    const nearText = normalize(near);
+    if (!often.every((f) => nearText.includes(f))) return { ok: false };
+    // Not the person's own current fact: what the document said, and when.
+    if (!DATED.test(text)) {
       const what = text.replace(FIRST_PERSON_MEDICINE, "").replace(/[.\s]+$/, "");
       text = `${date ? `On ${dayText(date)} the document said` : "The document said"}: ${what}. Check with the pharmacist.`;
     }
@@ -85,8 +98,8 @@ function checkOne(note: DraftNote, doc: string, date: Date | null): Checked {
 }
 
 /** The notes that pass, changed where they must be, and how many were left out. */
-export function checkDocumentNotes(notes: DraftNote[], doc: string): { notes: DraftNote[]; dropped: number } {
-  const date = documentDate(doc);
+export function checkDocumentNotes(notes: DraftNote[], doc: string, today: Date = new Date()): { notes: DraftNote[]; dropped: number } {
+  const date = documentDate(doc, today);
   const kept: DraftNote[] = [];
   for (const n of notes) {
     const r = checkOne(n, doc, date);

@@ -14,6 +14,11 @@ Follow-up
 - Family doctor visit in two weeks to check blood pressure.`;
 
 describe("documentDate", () => {
+  it("is never a date after today", () => {
+    const today = new Date(Date.UTC(2026, 10, 5));
+    expect(documentDate("Seen 23 September 2026. Next visit 14 January 2027.", today)?.toISOString().slice(0, 10)).toBe("2026-09-23");
+  });
+
   it("is the latest date the document gives, not a birth date", () => {
     expect(documentDate(DOC)?.toISOString().slice(0, 10)).toBe("2026-09-23");
     expect(documentDate("No dates here.")).toBeNull();
@@ -36,6 +41,20 @@ describe("checkDocumentNotes (UX-19)", () => {
       DOC,
     );
     expect(r).toEqual({ notes: [], dropped: 2 });
+  });
+
+  it("drops a medicine note whose how-often the document doesn't give for that medicine (review I6)", () => {
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg twice a day." }], DOC).dropped).toBe(1);
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg every 4 hours." }], DOC).dropped).toBe(1);
+    // "twice a week" is in the document, but for physiotherapy, not for aspirin.
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg twice a week." }], `${DOC}\n- Physiotherapy twice a week.`).dropped).toBe(1);
+    // A dose the document gives for another medicine is not this one's.
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 40 mg once a day." }], DOC).dropped).toBe(1);
+  });
+
+  it("dates a medicine note that is not in the first person too", () => {
+    const r = checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg once a day with breakfast." }], DOC);
+    expect(r.notes[0].text).toBe("On 23 Sep 2026 the document said: Aspirin 81 mg once a day with breakfast. Check with the pharmacist.");
   });
 
   it("drops a medicine note whose dose the document doesn't give", () => {

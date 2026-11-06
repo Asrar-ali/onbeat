@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { groundLine } from "@/harness/policy/grounding";
+import { reviewLines } from "./core";
 import { describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "@/harness/agent/types";
 import { registerCoreTools, ToolError } from "./core";
@@ -87,23 +89,25 @@ describe("core tools", () => {
     expect(await run("message.draft", { text: "Can I take baclofen before physio?", to: "Physio" })).toEqual({ text: "Can I take baclofen before physio?", to: "Physio" });
   });
 
-  it("refuses a draft that adds a medication nothing backs", async () => {
-    await expect(run("message.draft", { text: "I take 20 mg of gabapentin." })).rejects.toThrow(/not in the notes/);
+  it("tags a draft sentence that adds a medication nothing backs", async () => {
+    const t = getTool("message.draft")!;
+    expect(t.lines!(t.args.parse({ text: "Hi. I take 20 mg of gabapentin." }))).toEqual(["Hi.", "I take 20 mg of gabapentin."]);
+    expect((await reviewLines(["I take 20 mg of gabapentin."], ctx()))[0].source).toBe("added");
   });
 
-  it("refuses a draft that answers a health question with nothing behind it", async () => {
+  it("tags a draft that answers a health question with nothing behind it", async () => {
     const c = ctx({ notes: [], partnerSaid: "Are you allergic to anything?" });
-    await expect(run("message.draft", { text: "No, nothing at all." }, c)).rejects.toThrow(/Ask the person first/);
+    expect((await reviewLines(["No, nothing at all."], c))[0].source).toBe("added");
   });
 
-  it("asks the checker about health facts in a health pack", async () => {
+  it("asks the checker about health facts in a health pack, only for lines that pass the rest", async () => {
     const checkHealth = vi.fn().mockResolvedValueOnce("invented").mockResolvedValueOnce("ok");
-    const c = ctx({ pack: "physio", checkHealth });
-    await expect(run("message.draft", { text: "My leg feels much worse." }, c)).rejects.toThrow(/health detail/);
-    expect(await run("message.draft", { text: "My leg feels much worse." }, c)).toMatchObject({ text: "My leg feels much worse." });
+    const c = ctx({ pack: "physio", checkHealth, userTexts: ["leg feels much worse"] });
+    expect((await reviewLines(["My leg feels much worse."], c))[0]).toMatchObject({ source: "added", detail: "a health detail" });
+    expect((await reviewLines(["My leg feels much worse."], c))[0].source).toBe("you");
     // Outside a health pack the checker isn't asked.
     const other = vi.fn();
-    await run("message.draft", { text: "Can we talk after lunch?" }, ctx({ pack: "cafe", checkHealth: other }));
+    await reviewLines(["Can we talk after lunch?"], ctx({ pack: "cafe", checkHealth: other }));
     expect(other).not.toHaveBeenCalled();
   });
 
@@ -115,14 +119,14 @@ describe("core tools", () => {
     await expect(t.precheck!(long, ctx())).rejects.toThrow(/Line 1:.*12 words or fewer/);
     const invented = t.args.parse({ title: "Physio", lines: ["I take 20 mg of gabapentin."] });
     await expect(t.precheck!(invented, ctx())).resolves.toBeUndefined();
-    expect((await t.review!(invented, ctx()))[0]).toMatchObject({ source: "added" });
+    expect(groundLine(t.lines!(invented)[0], ctx()).source).toBe("added");
   });
 
   it("keeps only the lines the person kept, and refuses to save none", () => {
     const t = getTool("script.prepare")!;
     const args = t.args.parse({ title: "Physio", lines: ["A.", "B."] });
-    expect(t.choose!(args, ["B.", "C, edited."])).toEqual({ title: "Physio", lines: ["B.", "C, edited."] });
-    expect(() => t.choose!(args, [])).toThrow(/none/);
+    expect(t.withLines!(args, ["B.", "C, edited."])).toEqual({ title: "Physio", lines: ["B.", "C, edited."] });
+    expect(() => t.withLines!(args, [])).toThrow(/none/);
   });
 
   it("accepts exactly what the script store accepts: 80-character title, 30 lines of 300 characters", () => {

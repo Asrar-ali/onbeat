@@ -32,6 +32,12 @@ export interface ProposedAction {
 export interface ApprovalGrant {
   actionId: string;
   token: string;
-  /** For an action with items: the lines the person kept, in order, as they left them (edited or not). */
-  kept?: string[];
+  /** For an action with items: the lines the person kept, in order, by their place in `items`, with the new words if they edited one. */
+  kept?: KeptLine[];
+}
+
+/** A line the person kept on the card: which proposed line (0-based), and its words if they changed them. */
+export interface KeptLine {
+  i: number;
+  text?: string;
 }

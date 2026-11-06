@@ -21,6 +21,7 @@ Goal: the person gets their medication refilled without having to say everything
    offer handoff_share. The person sends it from their own phone. You never send anything.
 6. To phone the pharmacy: handoff_call with the number from the notes and the same lines.
    The person presses call; you never dial.
-7. Offer to save a line they will use again with phrase_save.
+7. To save a line they will use again, call phrase_save with it. It is shown as an option,
+   unticked unless they typed it, and saved only if they tick it.
 
 Never add a medication, dose or allergy the person or their notes did not give you.

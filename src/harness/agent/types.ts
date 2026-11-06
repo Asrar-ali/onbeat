@@ -2,7 +2,6 @@ import type { z } from "zod";
 import type { CapacityMode } from "@/harness/ability/types";
 import type { ClaimVerdict } from "@/lib/server/claim-check";
 import type { ApprovalGrant, ProposedAction, RiskTier, StandingPolicy } from "@/harness/policy/types";
-import type { ReviewLine } from "@/harness/policy/lines";
 
 export type { ApprovalGrant, ProposedAction, RiskTier, StandingPolicy } from "@/harness/policy/types";
 
@@ -53,12 +52,14 @@ export interface ToolDef<A, R> {
   /** A pre-hook run before the gate: throws a ToolError for something that must never be put to the person. */
   precheck?(args: A, ctx: ToolContext): Promise<void>;
   /**
-   * For words the person will save or say: each line and where it came from (the no-invention gate).
-   * A tool with lines that are not all the person's own always asks, whatever the standing policy.
+   * Words the person will save, say or send, as lines (the no-invention gate tags each one). A tool
+   * with lines that are not all the person's own always asks, whatever the standing policy.
    */
-  review?(args: A, ctx: ToolContext): Promise<ReviewLine[]>;
+  lines?(args: A): string[];
   /** The arguments with only the lines the person kept. Throws a ToolError when nothing usable is left. */
-  choose?(args: A, kept: string[]): A;
+  withLines?(args: A, kept: string[]): A;
+  /** Run first, on every turn: replaces what must never ride along unchecked (a title the person didn't give). Must give the same result twice. */
+  normalize?(args: A, ctx: ToolContext): A;
 }
 
 export type StopReason = "done" | "needs_approval" | "client_tool" | "max_steps" | "budget" | "error" | "aborted";

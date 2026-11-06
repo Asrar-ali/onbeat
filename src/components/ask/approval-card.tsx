@@ -5,6 +5,7 @@ import { useCapacity } from "@/harness/ability/capacity-context";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
 import { addedReason, SOURCE_LABEL, tickedByDefault, type ReviewLine } from "@/harness/policy/lines";
 import type { ProposedAction } from "@/harness/agent/types";
+import type { KeptLine } from "@/harness/policy/types";
 import { fieldLabel, primaryButton, quietButton, secondaryButton, textArea } from "../ui";
 
 const WHAT_HAPPENS: Record<ProposedAction["tier"], string> = {
@@ -19,8 +20,8 @@ interface Props {
   token: string;
   /** Which card this is when several wait, so a switch goes through them in order. */
   position?: number;
-  /** `kept`: for a card with lines, the lines the person kept, in order, as they left them. */
-  onApprove: (a: ProposedAction, token: string, kept?: string[]) => void;
+  /** `kept`: for a card with lines, the lines the person kept, in order, with their new words if changed. */
+  onApprove: (a: ProposedAction, token: string, kept?: KeptLine[]) => void;
   onDeny: (id: string) => void;
 }
 
@@ -77,12 +78,16 @@ interface Row extends ReviewLine {
   edited: boolean;
 }
 
-/** What the lines are for, in a few words: a script's title, or "A note". */
+/** What the lines are for, in a few words: a script's title, "A note", or where a message goes. */
 function heading(action: ProposedAction): string {
   const title = (action.args as { title?: unknown } | null)?.title;
   if (action.tool === "script.prepare" && typeof title === "string") return `Script: ${title}`;
   if (action.tool === "notes.propose") return "A note to keep";
-  return action.summary;
+  if (action.tool === "phrase.save") return "A phrase to keep";
+  if (action.tool === "message.draft") return "A message for you to check";
+  // A handoff: the preview's first lines say who it goes to and its title, never the words themselves.
+  const head = action.preview.split("\n").filter((l) => /^(?:Text message to|Email to|Call|Title:) /.test(l));
+  return head.length ? head.join(". ") : "Words to hand over";
 }
 
 function LinesCard({ action, token, position = 0, onApprove, onDeny, id, items }: Props & { id: string; items: ReviewLine[] }) {
@@ -159,7 +164,7 @@ function LinesCard({ action, token, position = 0, onApprove, onDeny, id, items }
           style={size}
           className={primaryButton}
           disabled={!ticked.length || !!editing}
-          onSelect={() => onApprove(action, token, ticked.map((r) => r.text))}
+          onSelect={() => onApprove(action, token, ticked.map((r) => (r.edited ? { i: r.key, text: r.text } : { i: r.key })))}
         >
           {local ? "Save on this phone" : "Do it"}
         </Selectable>

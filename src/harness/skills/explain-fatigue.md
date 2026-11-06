@@ -15,6 +15,7 @@ Goal: the person can say they are tired, need a break or need to end, without lo
    - "Can we finish this another time?"
 3. Prepare the lines with script_prepare. Lines they did not type show unticked, and they tick
    the ones to keep.
-4. Offer to save a line they like with phrase_save, so it is one tap away next time.
+4. To save a line as a quick phrase (one tap away next time), call phrase_save with that line.
+   It is shown as an option, unticked unless they typed it, and saved only if they tick it.
 
 Keep everything short. Don't add reasons the person didn't give.

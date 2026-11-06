@@ -2,9 +2,10 @@ import { gate } from "@/harness/policy/gate";
 import { tickedByDefault, type ReviewLine } from "@/harness/policy/lines";
 import type { Trust } from "@/harness/policy/hooks";
 import type { UsedTokens } from "@/harness/policy/used-tokens";
-import { ToolError } from "@/harness/tools/core";
+import { reviewLines, ToolError } from "@/harness/tools/core";
 import { getTool } from "@/harness/tools/registry";
 import type { PastCall } from "./history";
+import type { KeptLine } from "@/harness/policy/types";
 import type { AgentEvent, AgentTurnRequest, ApprovalGrant, Handoff, ToolContext, ToolDef } from "./types";
 
 /** What a turn knows while it handles calls. */
@@ -25,12 +26,26 @@ const FAILED = "That didn't work, so nothing was done.";
 const NOT_RUN = "This wasn't done.";
 export const NOT_APPROVED = "The person didn't approve this, so nothing was done.";
 export const NOTHING_KEPT = "The person kept none of these lines, so nothing was saved.";
+const KEPT_MISMATCH = "Those lines don't match what was proposed, so nothing was done.";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyTool = ToolDef<any, any>;
 
 const summaryOf = (def: AnyTool, args: unknown) => def.summary?.(args) ?? `Use ${def.name}.`;
 const previewOf = (def: AnyTool, args: unknown) => def.preview?.(args) ?? JSON.stringify(args, null, 2);
+
+/**
+ * The words of the lines the person kept. Each names one of the proposed lines, once; its words are
+ * the proposed ones unless the person changed them on the card. Anything else is refused.
+ */
+function keptText(kept: KeptLine[], proposed: string[]): string[] {
+  const seen = new Set<number>();
+  return kept.map((k) => {
+    if (!Number.isInteger(k.i) || k.i < 0 || k.i >= proposed.length || seen.has(k.i)) throw new ToolError(KEPT_MISMATCH);
+    seen.add(k.i);
+    return (k.text ?? proposed[k.i]).trim();
+  });
+}
 
 /** The post-hook: a receipt for anything that changed the person's data or left for their apps. */
 function receipt(def: AnyTool, id: string, args: unknown, result: unknown, at: number): AgentEvent | null {
@@ -53,7 +68,13 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   const def = getTool(call.tool);
   const parsed = def?.args.safeParse(call.args);
   if (!def || !parsed?.success) return yield* done(call.id, { ok: false, error: BAD_ARGS });
-  const args = parsed.data;
+  let args = parsed.data;
+  // A title the person didn't give, and the like, is replaced before anything else sees the call.
+  if (def.normalize) {
+    const normal = def.args.safeParse(def.normalize(args, state.ctx));
+    if (!normal.success) return yield* done(call.id, { ok: false, error: BAD_ARGS });
+    args = normal.data;
+  }
 
   // Pre-hooks (the reply guard, the health check): what fails them is never put to the person.
   if (def.precheck) {
@@ -67,10 +88,11 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   // The no-invention gate: every line is tagged by where it came from. Needed to ask, and for a yes
   // that doesn't say which lines the person kept (then only their own lines are used).
   const kept = opts.grant?.kept;
+  const proposed = def.lines?.(args) ?? [];
   let items: ReviewLine[] | undefined;
-  if (def.review && !kept) {
+  if (proposed.length && !kept) {
     try {
-      items = await def.review(args, state.ctx);
+      items = await reviewLines(proposed, state.ctx);
     } catch (err) {
       return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : FAILED });
     }
@@ -90,12 +112,14 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   }
 
   let chosen = args;
-  if (def.choose && (kept || items)) {
-    const lines = kept ?? items!.filter(tickedByDefault).map((i) => i.text);
+  if (def.withLines && proposed.length && (kept || items)) {
     try {
-      const parsed = def.args.safeParse(def.choose(args, lines));
+      const lines = kept ? keptText(kept, proposed) : items!.filter(tickedByDefault).map((i) => i.text);
+      const parsed = def.args.safeParse(def.withLines(args, lines));
       if (!parsed.success) throw new ToolError(NOTHING_KEPT);
       chosen = parsed.data;
+      // What the person kept, edits included, gets the same checks as the proposal (a line too long to say).
+      await def.precheck?.(chosen, state.ctx);
     } catch (err) {
       return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : NOTHING_KEPT });
     }

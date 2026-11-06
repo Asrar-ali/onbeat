@@ -6,6 +6,7 @@ import { useCapacity } from "@/harness/ability/capacity-context";
 import { ScanRegion } from "@/harness/input/selectable";
 import type { AgentSessionApi } from "@/harness/client/agent-client";
 import type { ProposedAction } from "@/harness/agent/types";
+import type { KeptLine } from "@/harness/policy/types";
 import { ApprovalCard } from "./approval-card";
 import { handoffSaid, openHandoff } from "./handoff";
 import { conversationContext, pendingApprovals, toItems } from "./model";
@@ -115,7 +116,7 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
   };
 
   const answer = (id: string) => setAnswered((s) => new Set(s).add(id));
-  const onApprove = (a: ProposedAction, token: string, kept?: string[]) => {
+  const onApprove = (a: ProposedAction, token: string, kept?: KeptLine[]) => {
     answer(a.id);
     approve(a, token, kept);
   };

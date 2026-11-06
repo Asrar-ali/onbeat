@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Handoff, ProposedAction } from "@/harness/agent/types";
 import { useAgentSession, type AgentSessionApi, type AgentSessionDeps } from "@/harness/client/agent-client";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
+import type { KeptLine } from "@/harness/policy/types";
 import type { EpisodeLine } from "@/harness/memory/episodes";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { KeyValue } from "@/lib/profiles/kv";
@@ -73,9 +74,10 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
 
   const { approve: approveInSession } = session;
   const approve = useCallback(
-    (a: ProposedAction, token: string, kept?: string[]) => {
+    (a: ProposedAction, token: string, kept?: KeptLine[]) => {
       // Whether it goes in the record, and which lines, is decided now, when the person said yes.
-      approved.current.set(a.id, { action: a, offTheRecord: latest.current.offTheRecord, kept });
+      const words = kept?.map((k) => k.text ?? a.items?.[k.i]?.text ?? "");
+      approved.current.set(a.id, { action: a, offTheRecord: latest.current.offTheRecord, kept: words });
       approveInSession(a, token, kept);
     },
     [approveInSession],

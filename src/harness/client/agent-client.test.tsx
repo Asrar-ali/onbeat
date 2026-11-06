@@ -448,9 +448,9 @@ describe("useAgentSession: a request that takes too long, and the lines the pers
     await waitFor(() => expect(result.current.status).toBe("idle"));
     act(() => result.current.send("physio tomorrow arm worse night"));
     await waitFor(() => expect(result.current.status).toBe("waiting_approval"));
-    act(() => result.current.approve(script, "tok", ["My arm is worse at night."]));
+    act(() => result.current.approve(script, "tok", [{ i: 0 }]));
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
-    expect(bodies[1].approvals).toEqual([{ actionId: "c1", token: "tok", kept: ["My arm is worse at night."] }]);
+    expect(bodies[1].approvals).toEqual([{ actionId: "c1", token: "tok", kept: [{ i: 0 }] }]);
     const record = bodies[2].messages.find((m) => m.role === "tool" && m.toolCallId === "c1");
     expect(JSON.parse(record!.content).args).toEqual({ title: "Physio", lines: ["My arm is worse at night."] });
   });

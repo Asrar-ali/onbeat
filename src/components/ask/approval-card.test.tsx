@@ -49,7 +49,7 @@ describe("ApprovalCard with lines (UX-01, UX-09)", () => {
   it("saves only the ticked lines", async () => {
     const { card, onApprove } = show();
     await userEvent.click(within(card).getByRole("button", { name: "Save on this phone" }));
-    expect(onApprove).toHaveBeenCalledWith(script, "tok", ["My arm is worse at night."]);
+    expect(onApprove).toHaveBeenCalledWith(script, "tok", [{ i: 0 }]);
   });
 
   it("can't save with nothing ticked, and Don't save saves nothing", async () => {
@@ -73,7 +73,7 @@ describe("ApprovalCard with lines (UX-01, UX-09)", () => {
     // An edited line is the person's own, so it is ticked.
     expect(within(card).getByRole("checkbox", { name: /Please give me a moment/ })).toBeChecked();
     await userEvent.click(within(card).getByRole("button", { name: "Save on this phone" }));
-    expect(onApprove).toHaveBeenCalledWith(script, "tok", ["Please give me a moment."]);
+    expect(onApprove).toHaveBeenCalledWith(script, "tok", [{ i: 2, text: "Please give me a moment." }]);
   });
 
   it("keeps the old card, with the whole preview, for an action with no lines", () => {

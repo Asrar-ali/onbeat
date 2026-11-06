@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { readEvents } from "@/harness/agent/events";
 import { AGENT_LIMITS, CUT_NOTE, FAILED_MESSAGE, MESSAGE_MAX_CHARS, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
+import type { KeptLine } from "@/harness/policy/types";
 import { DEFAULT_POLICY } from "@/harness/policy/types";
 import { localNowText } from "@/lib/local-time";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
@@ -60,7 +61,7 @@ export interface AgentSessionApi {
    */
   send(text: string, opts?: SendOptions): void;
   /** `kept`: for a card with lines, the lines the person kept, in order, as they left them. */
-  approve(a: ProposedAction, token: string, kept?: string[]): void;
+  approve(a: ProposedAction, token: string, kept?: KeptLine[]): void;
   deny(actionId: string): void;
   stop(): void;
   /** Forgets the conversation: what is kept on this device and any pending approvals. */
@@ -179,7 +180,7 @@ export class AgentSession {
     void this.turn();
   };
 
-  approve = (a: ProposedAction, token: string, kept?: string[]): void => {
+  approve = (a: ProposedAction, token: string, kept?: KeptLine[]): void => {
     if (!this.pending.delete(a.id)) return;
     this.grants.push({ actionId: a.id, token, ...(kept ? { kept } : {}) });
     if (!this.pending.size) void this.turn();

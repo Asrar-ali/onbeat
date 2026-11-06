@@ -27,5 +27,7 @@ export const tickedByDefault = (line: ReviewLine) => line.source === "you";
 /** The words on the card under an added line. */
 export function addedReason(line: ReviewLine): string {
   if (line.source !== "added") return "";
+  if (line.detail === "dropped no") return "It leaves out your \"no\" or \"not\".";
+  if (line.detail === "no or not") return "It says \"no\" or \"not\" where you didn't.";
   return line.detail ? `It says "${line.detail}". You didn't say that.` : "OnBeat wrote this. You didn't say it.";
 }

@@ -263,11 +263,13 @@ describe("reminder.ics", () => {
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: day(-5) }), c)).rejects.toBeInstanceOf(ToolError);
   });
 
-  it("checks its words like words the person says", async () => {
+  it("checks its place, and keeps only a title and note the person gave", async () => {
     const t = getTool("reminder.ics")!;
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", location: "12 Elm Street" }), ctx())).rejects.toBeInstanceOf(ToolError);
-    await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", notes: "Take warfarin." }), ctx())).rejects.toBeInstanceOf(ToolError);
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", location: "The clinic" }), ctx())).resolves.toBeUndefined();
+    const c = ctx({ userTexts: ["physio tuesday, bring the shoes"] });
+    expect(t.normalize!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", notes: "Take warfarin." }), c)).toMatchObject({ title: "Physio", notes: undefined });
+    expect(t.normalize!(t.args.parse({ title: "Stroke rehab review", start: "2026-11-03T14:30", notes: "Bring the shoes." }), c)).toMatchObject({ title: "Appointment", notes: "Bring the shoes." });
   });
 
   it("is external, and its card says when in plain words", () => {
@@ -303,11 +305,12 @@ describe("handoff.call", () => {
     await expect(run("handoff.call", { ...args, to: "" })).rejects.toThrow();
   });
 
-  it("checks each script line before the person is asked", async () => {
+  it("refuses a line too long to say, and puts every line on the card to be ticked", async () => {
     const t = getTool("handoff.call")!;
-    await expect(t.precheck!(t.args.parse({ ...args, script: ["It is for warfarin."] }), ctx())).rejects.toBeInstanceOf(ToolError);
     await expect(t.precheck!(t.args.parse({ ...args, script: ["One two three four five six seven eight nine ten eleven twelve thirteen."] }), ctx())).rejects.toBeInstanceOf(ToolError);
     await expect(t.precheck!(t.args.parse(args), ctx())).resolves.toBeUndefined();
+    expect(t.lines!(t.args.parse({ ...args, script: ["It is for warfarin."] }))).toEqual(["It is for warfarin."]);
+    expect(t.withLines!(t.args.parse(args), ["Hello."])).toMatchObject({ script: ["Hello."] });
   });
 
   it("is external, and its card shows the number and every line", () => {
