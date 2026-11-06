@@ -207,6 +207,11 @@ function ownValues(note: string, topic: Identity): string[] {
   return out;
 }
 
+/** The date, number or street a note gives as the person's own, as the note writes it. */
+export function ownIdentityValues(topic: Identity, note: string): string[] {
+  return ownValues(note, topic);
+}
+
 const PHONE_ANY = new RegExp(PHONE_VALUE.source, "g");
 const DATE_ANY = new RegExp(DATE_VALUE.source, "gi");
 const ADDRESS_ANY = new RegExp(/(?:(\d+[a-z]?)[\s-]+(?:\p{L}+[\s-]+){0,2})?(\p{L}+)\s+/u.source + STREET_TYPE.source, "giu");

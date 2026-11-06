@@ -373,6 +373,28 @@ describe("ConversationScreen", () => {
     expect(h.voice.stop).toHaveBeenCalled();
   });
 
+  it("says one line, once, that notes won't be saved, and hides it by itself", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(browserMemory, "getBrowserRegistry").mockRejectedValueOnce(new Error("indexeddb boom"));
+    render(<ConversationScreen />);
+    await screen.findByText("Profiles and notes won't be saved in this window.");
+    await waitFor(() => expect(within(screen.getByRole("main")).queryByText("Profiles and notes won't be saved in this window.")).toBeNull(), { timeout: 10_000 });
+    errorSpy.mockRestore();
+  }, 15_000);
+
+  it("after importing a profile says it by name and does not ask the energy question", async () => {
+    h.firstDay.today = true;
+    render(<ConversationScreen />);
+    const file = new File(
+      [JSON.stringify({ format: "onbeat-profile", version: 1, exportedAt: new Date().toISOString(), profile: { name: "Raj" }, notes: [], phrases: [], suggestions: [] })],
+      "raj.json",
+      { type: "application/json" },
+    );
+    await userEvent.upload(await screen.findByLabelText("Have an OnBeat export? Import it"), file);
+    await screen.findByText("Imported Raj's profile.");
+    expect(screen.queryByText("How is your energy today?")).toBeNull();
+  });
+
   it("keeps profiles for this visit when loading them fails, instead of staying blank", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(browserMemory, "getBrowserRegistry").mockRejectedValueOnce(new Error("indexeddb boom"));

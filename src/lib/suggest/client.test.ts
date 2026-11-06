@@ -412,3 +412,25 @@ describe("SuggestClient with a situation pack", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("SuggestClient replies shaped for the screen (UX-06, UX-07, UX-32)", () => {
+  const ask = async (lines: string[], partnerSaid: string) => {
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: vi.fn(async () => streamResponse(lines)) });
+    return client.request({ ...input, partnerSaid }, () => {});
+  };
+
+  it("a model that only stalls still gives Yes and No for a yes or no question", async () => {
+    const final = await ask(['{"reply": "One moment, please.", "notes": []}', '{"reply": "Please wait.", "notes": []}', '{"reply": "Just a second.", "notes": []}'], "Do you want soup?");
+    expect(final?.replies.map((r) => r.text)).toEqual(["Yes.", "No.", "Not sure."]);
+  });
+
+  it("puts Yes, No, then a detail", async () => {
+    const final = await ask(['{"reply": "Soup is fine.", "notes": []}', '{"reply": "No, thanks.", "notes": []}', '{"reply": "Yes, please.", "notes": []}'], "Do you want soup?");
+    expect(final?.replies.map((r) => r.text)).toEqual(["Yes, please.", "No, thanks.", "Soup is fine."]);
+  });
+
+  it("drops replies that invent a history, and offers Not sure and Let me type that when none is left", async () => {
+    const final = await ask(['{"reply": "It is my first time.", "notes": []}', '{"reply": "I have been on it for a while.", "notes": []}'], "How long have you been on it?");
+    expect(final?.replies.map((r) => r.text)).toEqual(["Not sure.", "Let me type that."]);
+  });
+});

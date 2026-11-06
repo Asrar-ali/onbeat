@@ -255,3 +255,93 @@ describe("correcting a heard line with the cloud's text", () => {
     expect(r(live, { type: "restore", turns, placeId: "p" })).toBe(live);
   });
 });
+
+describe("stale replies (UX-05)", () => {
+  const withReplies = r(s0, { type: "suggestions", replies: [reply("A"), reply("B")], reactions: [], done: true, hold: false, askedAt: 1 });
+
+  it("a new partner line marks the replies stale and the status thinking, keeping the same list", () => {
+    const s = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    expect(withReplies.status).toBe("ready");
+    expect(s.stale).toBe(true);
+    expect(s.status).toBe("thinking");
+    expect(s.replies).toEqual(withReplies.replies);
+  });
+
+  it("a line that carries on a heard line also makes them stale", () => {
+    const heard = r(withReplies, { type: "partnerSaid", id: "1", text: "Hello", at: 1, heard: { startedAt: 0, endedAt: 1000 }, join: true });
+    const fresh = r(heard, { type: "suggestions", replies: [reply("C")], reactions: [], done: true, hold: false, fresh: true });
+    expect(fresh.stale).toBe(false);
+    const grown = r(fresh, { type: "partnerSaid", id: "2", text: "there", at: 2, heard: { startedAt: 1500, endedAt: 2000 }, join: true });
+    expect(grown.stale).toBe(true);
+  });
+
+  it("with no replies on screen nothing is stale", () => {
+    const s = r(s0, { type: "partnerSaid", id: "1", text: "Hi", at: 1 });
+    expect(s.stale).toBe(false);
+    expect(s.status).toBe("idle");
+  });
+
+  it("only replies for the current line end the staleness", () => {
+    const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    const old = r(stale, { type: "suggestions", replies: [reply("Old")], reactions: [], done: true, hold: false, fresh: false });
+    expect(old).toBe(stale);
+    const now = r(stale, { type: "suggestions", replies: [reply("New")], reactions: [], done: true, hold: false, fresh: true, askedAt: 9 });
+    expect(now).toMatchObject({ stale: false, status: "ready", heldReplies: null });
+    expect(now.replies).toEqual([reply("New")]);
+  });
+
+  it("with the pointer over the list the new replies wait, still unchosen, and show when it leaves", () => {
+    const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    const held = r(stale, { type: "suggestions", replies: [reply("New")], reactions: [], done: true, hold: true, fresh: true, askedAt: 9 });
+    expect(held).toMatchObject({ stale: true, status: "thinking" });
+    expect(held.replies).toEqual(withReplies.replies);
+    const released = r(held, { type: "releaseHeld" });
+    expect(released).toMatchObject({ stale: false, status: "ready" });
+    expect(released.replies).toEqual([reply("New")]);
+  });
+
+  it("a release does not show held replies made for an earlier line", () => {
+    const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    const held = r(stale, { type: "suggestions", replies: [reply("Earlier")], reactions: [], done: true, hold: true, fresh: false });
+    // Replies for another line never even wait: they are dropped while stale.
+    expect(held).toBe(stale);
+  });
+
+  it("stays thinking when a cancel or empty partial update arrives", () => {
+    const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    expect(r(stale, { type: "cancelled" }).status).toBe("thinking");
+    expect(r(stale, { type: "thinking" }).status).toBe("thinking");
+    expect(r(stale, { type: "suggestions", replies: [], reactions: [], done: false, hold: false })).toBe(stale);
+  });
+
+  it("drops stale replies when nothing arrives for the new line", () => {
+    const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    expect(r(stale, { type: "unavailable" })).toMatchObject({ replies: [], stale: false, status: "paused" });
+    expect(r(stale, { type: "suggestions", replies: [], reactions: [], done: true, hold: false })).toMatchObject({ replies: [], stale: false, status: "idle" });
+  });
+});
+
+describe("stale from the partner's first words, and sets for another line (WP2 fix round 1)", () => {
+  const withReplies = r(s0, { type: "suggestions", replies: [reply("A"), reply("B")], reactions: [], done: true, hold: false });
+
+  it("the first words of a new turn make the replies stale; the turn ending with nothing makes them current again", () => {
+    const talking = r(withReplies, { type: "partnerPartial", text: "So I was" });
+    expect(talking).toMatchObject({ stale: true, status: "thinking" });
+    expect(r(talking, { type: "partnerPartial", text: "" })).toMatchObject({ stale: false, status: "ready" });
+  });
+
+  it("a caption revision makes them stale", () => {
+    const heard = r(withReplies, { type: "partnerSaid", id: "1", text: "Do you take beta", at: 1 });
+    const fresh = r(heard, { type: "suggestions", replies: [reply("C")], reactions: [], done: true, hold: false });
+    expect(r(fresh, { type: "partnerRevised", from: "beta", to: "better" }).stale).toBe(true);
+  });
+
+  it("a set made for another line is ignored even when nothing is waiting", () => {
+    expect(r(withReplies, { type: "suggestions", replies: [reply("Old")], reactions: [], done: true, hold: false, fresh: false })).toBe(withReplies);
+  });
+
+  it("a smaller set still arriving does not replace stale replies", () => {
+    const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
+    expect(r(stale, { type: "suggestions", replies: [reply("C")], reactions: [], done: false, hold: false })).toBe(stale);
+  });
+});

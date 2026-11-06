@@ -1,7 +1,7 @@
 "use client";
 
 import { Stop } from "@phosphor-icons/react";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import type { SuggestStatus } from "@/lib/conversation/reducer";
@@ -20,6 +20,11 @@ interface Props {
   reserve?: boolean;
   speaking: string | null;
   status: SuggestStatus;
+  /**
+   * The replies were made for an earlier line and new ones are on their way: shown dimmed, in place and
+   * at the same height, but they can't be chosen (UX-05).
+   */
+  stale?: boolean;
   onSpeak: (text: string) => void;
   onStop: () => void;
   /** A pointer or the keyboard reached a reply: its voice clip can be made ahead of the tap. */
@@ -34,15 +39,45 @@ interface Props {
   targetPx?: number;
 }
 
-export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, onSpeak, onStop, onPrefetch, aside, below, slots = SLOTS, targetPx = 44 }, ref) {
+export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, below, slots = SLOTS, targetPx = 44 }, ref) {
   const rowPx = targetPx + ROW_PADDING;
   // The usual size is left to the classes, so the layout is exactly what it was.
   const sized = slots !== SLOTS || targetPx !== 44;
   const rowStyle = targetPx !== 44 ? { minHeight: rowPx } : undefined;
   // One hand: the replies are in the half of the screen that hand reaches.
   const hand = useCapacity().adaptation.oneHand;
+  // A reply that has focus when it goes stale becomes disabled and the browser drops focus: keep it on the list instead, so a keyboard user is not sent back to the top of the page.
+  const own = useRef<HTMLElement | null>(null);
+  const hadFocus = useRef(false);
+  const setRef = useCallback(
+    (node: HTMLElement | null) => {
+      own.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    const dropped = active === null || active === document.body || (active instanceof HTMLButtonElement && active.disabled);
+    if (stale && hadFocus.current && dropped) own.current?.focus({ preventScroll: true });
+    if (!stale) hadFocus.current = false;
+  }, [stale]);
   return (
-    <section ref={ref} id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3 outline-none">
+    <section
+      ref={setRef}
+      onFocusCapture={(e) => {
+        hadFocus.current = e.target instanceof HTMLElement && e.target.closest("ol") !== null;
+      }}
+      onBlurCapture={(e) => {
+        // Focus moved on to something else (not dropped by a button being disabled).
+        if (e.relatedTarget !== null) hadFocus.current = false;
+      }}
+      id="replies"
+      tabIndex={-1}
+      aria-labelledby="replies-heading"
+      className="flex flex-col gap-3 outline-none"
+    >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3">
         <h2 id="replies-heading" className="sr-only">
           Replies
@@ -59,9 +94,14 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
       </ScanRegion>
       {replies.length === 0 ? (
         // min-h: three 4rem slots and the gaps between them.
-        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem]" : ""}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
+        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem] sm:min-h-[15rem]" : ""}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
       ) : (
-        <ol data-one-hand={hand ?? undefined} className={`flex flex-col gap-3 ${hand ? `w-1/2 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}>
+        <ol
+          data-one-hand={hand ?? undefined}
+          aria-busy={stale || undefined}
+          data-stale={stale || undefined}
+          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-1/2 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
+        >
           {replies.map((reply, i) => {
             const isSpeaking = speaking === reply.text;
             return (
@@ -70,14 +110,17 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   group="replies"
                   order={i}
                   label={reply.text}
-                  aria-keyshortcuts={String(i + 1)}
+                  aria-keyshortcuts={stale ? undefined : String(i + 1)}
                   aria-label={isSpeaking ? `Stop saying: ${reply.text}` : undefined}
+                  // Disabled (so a switch or dwell skips it too) until replies for the current line arrive.
+                  disabled={stale}
+                  aria-disabled={stale || undefined}
                   onSelect={() => (isSpeaking ? onStop() : onSpeak(reply.text))}
                   // A touch also comes first as a pointer, a moment before the tap.
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}
                   style={rowStyle}
-                  className={`reply-in flex min-h-16 w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-2xl border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
+                  className={`reply-in flex min-h-16 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-2xl border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}
                 >
@@ -89,17 +132,19 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   >
                     {isSpeaking ? <Stop weight="fill" size={16} /> : i + 1}
                   </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-reply font-semibold break-words max-sm:text-body">{reply.text}</span>
-                    {reply.source === "phrase" && !isSpeaking && <span className="text-label text-muted">From your phrases</span>}
-                    {isSpeaking && <span className="text-label font-bold">Speaking. Tap to stop.</span>}
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-[1.375rem] leading-8 font-semibold break-words max-sm:text-body">{reply.text}</span>
+                    {reply.source === "phrase" && <span className="text-label text-muted">From your phrases</span>}
+                    {reply.source === "notes" && <span className="text-label text-muted">From your notes</span>}
                   </span>
+                  {/* Read out, not shown: the card is exactly the same height while it speaks, so the replies below never move (UX-20). The stop icon and colour show it. */}
+                  {isSpeaking && <span className="sr-only">Speaking. Tap to stop.</span>}
                 </Selectable>
               </li>
             );
           })}
           {Array.from({ length: Math.max(0, slots - replies.length) }, (_, i) => (
-            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16" style={rowStyle} />
+            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 sm:min-h-[4.5rem]" style={rowStyle} />
           ))}
         </ol>
       )}

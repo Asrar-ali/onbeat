@@ -63,7 +63,7 @@ test("the floor bar is on screen before anyone has spoken, and Settings changes 
   await expect(bar(page).getByRole("button")).toHaveText(CASUAL);
 });
 
-test("on a phone the floor bar is one row that stays while typing, with every item reachable by keyboard", async ({ page }) => {
+test("on a phone the floor bar wraps to at most two rows that stay while typing, with every item on screen and reachable by keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await prepare(page);
   await startWithMaya(page);
@@ -72,7 +72,9 @@ test("on a phone the floor bar is one row that stays while typing, with every it
   // The reactions and phrases step aside while typing; the floor bar is what you need then.
   await expect(bar(page)).toBeVisible();
   const boxes = await Promise.all((await bar(page).getByRole("button").all()).map((b) => b.boundingBox()));
-  expect(new Set(boxes.map((b) => Math.round(b!.y))).size, "one row").toBe(1);
+  // Wrapped (UX-18), never a row that scrolls sideways: at most two rows, all inside the width.
+  expect(new Set(boxes.map((b) => Math.round(b!.y))).size, "two rows at most").toBeLessThanOrEqual(2);
+  for (const b of boxes) expect(b!.x >= 0 && b!.x + b!.width <= 390).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   // The last item scrolls into view when it takes focus.
   await page.getByRole("button", { name: "Going back to what you said." }).focus();

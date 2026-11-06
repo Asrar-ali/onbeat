@@ -8,6 +8,8 @@ import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequest
 import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
 import { fetchWithSession } from "@/lib/session-client";
 import { guardReactions, guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
+import { notSureReplies } from "./local-answers";
+import { shapeReplies } from "./shape";
 import { isNearDuplicate, knownNoteIds, validateReply, type ValidationSources } from "./validate";
 
 export interface SuggestInput extends RequestInput {
@@ -170,6 +172,7 @@ export class SuggestClient {
     let replies: Reply[] = [];
     let reactions: Reaction[] = [];
     let invalid = 0;
+    let dropped = 0;
 
     const handle = (parsed: ParsedLine) => {
       if (parsed.kind === "invalid") {
@@ -180,9 +183,12 @@ export class SuggestClient {
         // On a health, identity or consent question, no chip answers yes, no or agree.
         reactions = guardReactions(parsed.ids.map((id) => reactionsById.get(id)).filter((r): r is Reaction => !!r), sources.partnerSaid, this.deps.pack).slice(0, 2);
       } else {
-        if (replies.length >= 3) return;
+        if (accepted.length >= 3) return;
         const valid = validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok;
-        if (!valid && !sensitive) return;
+        if (!valid && !sensitive) {
+          dropped++;
+          return;
+        }
         // Ids the model made up are dropped from what the reply cites.
         const noteIds = valid ? knownNoteIds(parsed.noteIds, sources) : [];
         const noteTexts = Object.fromEntries(noteIds.map((id) => [id, sources.notes.get(id) ?? ""]));
@@ -190,7 +196,7 @@ export class SuggestClient {
         if (accepted.some((r) => isNearDuplicate(r.text, reply.text))) return;
         accepted.push(reply);
         // Unbacked answers to such a question become "One moment, let me type that.", shown once.
-        replies = guardReplies(accepted, sources).slice(0, 3);
+        replies = shapeReplies(guardReplies(accepted, sources).slice(0, 3), sources.partnerSaid);
       }
       if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
     };
@@ -232,6 +238,11 @@ export class SuggestClient {
       }
     }
     if (complete) splitter.flush();
+    // Everything the model offered was dropped (an unbacked detail, or only stall lines): say so, don't show nothing.
+    if (complete && replies.length === 0 && sources.partnerSaid.trim() && (dropped > 0 || accepted.length > 0)) {
+      replies = notSureReplies();
+      if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
+    }
     return { replies, reactions, invalid, provider: res.headers.get("x-onbeat-provider") ?? undefined, complete };
   }
 }

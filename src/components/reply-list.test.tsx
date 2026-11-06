@@ -62,3 +62,44 @@ describe("ReplyList capacity sizes", () => {
     expect(screen.getByText(/Replies show up here/)).toHaveStyle({ minHeight: "196px" });
   });
 });
+
+describe("ReplyList stale replies (UX-05)", () => {
+  it("keeps them in place but cannot be chosen, and says it is thinking", async () => {
+    const onSpeak = vi.fn();
+    const { container } = render(<ReplyList replies={replies} stale speaking={null} status="thinking" onSpeak={onSpeak} onStop={vi.fn()} />);
+    const first = screen.getByRole("button", { name: "Large, please." });
+    expect(first).toBeDisabled();
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    expect(container.querySelectorAll("ol > li")).toHaveLength(3);
+    expect(container.querySelector("ol")).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(first);
+    expect(onSpeak).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Thinking about replies…").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Replies ready")).toBeNull();
+  });
+
+  it("is chosen as usual once they are current", async () => {
+    const onSpeak = vi.fn();
+    render(<ReplyList replies={replies} speaking={null} status="ready" onSpeak={onSpeak} onStop={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+    expect(onSpeak).toHaveBeenCalledWith("Large, please.");
+  });
+});
+
+describe("ReplyList stale details (fix round 1)", () => {
+  it("keeps keyboard focus on the list when the focused reply goes stale, and drops the number shortcuts", async () => {
+    const { rerender } = render(<ReplyList replies={replies} speaking={null} status="ready" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Medium, please." })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Medium, please." })).toHaveAttribute("aria-keyshortcuts", "2");
+    rerender(<ReplyList replies={replies} stale speaking={null} status="thinking" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(document.getElementById("replies")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Medium, please." })).not.toHaveAttribute("aria-keyshortcuts");
+  });
+
+  it("labels replies worded from the notes", () => {
+    render(<ReplyList replies={[{ text: "My date of birth is March 2nd, 1960.", noteIds: ["n"], source: "notes" }]} speaking={null} status="ready" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.getByText("From your notes")).toBeInTheDocument();
+  });
+});

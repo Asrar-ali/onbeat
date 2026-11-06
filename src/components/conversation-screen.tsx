@@ -18,6 +18,8 @@ import { conversationReducer, initialConversation } from "@/lib/conversation/red
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { clearSession } from "@/lib/conversation/restore";
 import { useSessionRestore } from "@/lib/conversation/use-session-restore";
+import { NO_INTERNET_NOTICE, useOnline } from "@/lib/conversation/use-online";
+import { ledgerHow, useSpokenLedger } from "@/lib/conversation/use-ledger";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
@@ -77,14 +79,14 @@ import { DemoChip } from "./demo-chip";
 import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
-import { Notice } from "./notice-banner";
+import { importedNotice, Notice } from "./notice-banner";
 import { PackPhrases } from "./pack-picker";
 import { OFF_THE_RECORD_ON } from "./privacy-copy";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
 import { MoreMenu, type MenuAction } from "./more-menu";
-import { PartnerShareSheet, SHARE_LABEL, SHARING_LABEL } from "./partner-share";
+import { PartnerShareSheet, SharingBar, SHARE_LABEL, SHARING_LABEL } from "./partner-share";
 import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
 import { ProfilePicker } from "./profile-picker";
@@ -102,7 +104,7 @@ import { ErrorBoundary } from "./error-boundary";
 import { ReadFillScreen } from "./read-fill/read-fill-screen";
 import { ScriptEditor } from "./scripts/script-editor";
 import { ScriptRunner } from "./scripts/script-runner";
-import { Tray } from "./tray";
+import { Tray, TrayComposer } from "./tray";
 import { VoiceStatus } from "./voice-status";
 
 // Ask OnBeat is only loaded when someone opens it, so it adds nothing to a first visit.
@@ -133,6 +135,8 @@ export function ConversationScreen() {
 type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "read-fill" | "scripts" | "conversation";
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
+/** The "won't be saved" notice is one line that hides itself after this long (UX-25). */
+const UNSAVED_NOTICE_MS = 8000;
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
 const VOICE_BACKUP = "Said in the backup voice: yours wasn't ready in time.";
 const VOICE_FALLBACK = "Said in your device's voice: yours wasn't ready in time.";
@@ -155,6 +159,7 @@ function Screen() {
   const [voiceWaiting, setVoiceWaiting] = useState(false);
   const [state, dispatch] = useReducer(conversationReducer, initialConversation);
   const wide = useMedia(WIDE);
+  const online = useOnline();
   /** Room at each side of the conversation column: the emergency button and the situation sit there. */
   const gutter = useMedia(GUTTER);
   /** The top bar has room for the chips, Listen, Ask and More in its one row; narrower, Listen goes under it beside Where and who. */
@@ -177,8 +182,8 @@ function Screen() {
     refocusComposer.current = false;
     document.getElementById("composer")?.focus();
   }, [theySaidOpen]);
-  const closeTheySaid = () => {
-    refocusComposer.current = true;
+  const closeTheySaid = (refocus = true) => {
+    refocusComposer.current = refocus;
     setTheySaidOpen(false);
   };
   /** The "won't be saved in this window" notice, once read and dismissed. */
@@ -401,6 +406,9 @@ function Screen() {
   useEffect(() => {
     if (replyService === "offline") announce(OFFLINE_NOTICE);
   }, [replyService, announce]);
+  useEffect(() => {
+    if (!online) announce(NO_INTERNET_NOTICE);
+  }, [online, announce]);
 
   useEffect(() => {
     if (!voice) return;
@@ -455,8 +463,9 @@ function Screen() {
     if (state.notice) announce(state.notice);
   }, [state.notice, announce]);
 
+  const recordSpoken = useSpokenLedger({ profileId: activeProfileId, offTheRecord: settings.offTheRecord });
   const speak = useCallback(
-    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean }): boolean => {
+    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean; ledgered?: boolean }): boolean => {
       const t = text.trim();
       // Whether the line is being said, for callers that record it.
       if (!t || !voice) return false;
@@ -468,6 +477,10 @@ function Screen() {
       }
       overTheirTalk.current = opts?.isReaction ? t : null;
       void voice.speak(t);
+      // Every spoken line goes in the ledger: when, how it was chosen, and whether the AI drafted it. The words
+      // only with "keep my words" (the ledger drops them otherwise). Not off the record, and not twice for a
+      // line the words composer or the script runner has already recorded.
+      if (!opts?.ledgered) recordSpoken(t, ledgerHow(opts, t, state.replies));
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
       if (opts?.isReaction) return true;
@@ -483,7 +496,7 @@ function Screen() {
       });
       return true;
     },
-    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown],
+    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown, recordSpoken],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
   useEffect(() => {
@@ -548,6 +561,8 @@ function Screen() {
     typed: state.typed,
     offTheRecord: settings.offTheRecord,
     partnerName: pickedPartner,
+    // Who is sharing: the open profile's name, so the other person's page can say it.
+    ownerName: (!demo && registry?.active()?.name) || undefined,
     ownerKey: memoryOwner,
     onTyped: (text, label) => {
       dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now(), via: label });
@@ -606,7 +621,7 @@ function Screen() {
   useReplyShortcuts({
     enabled: !conversationHidden && !settingsOpen,
     digitKeys: settings.digitKeys,
-    replyCount: replies.length,
+    replyCount: state.stale ? 0 : replies.length,
     reactionCount: reactions.length,
     onReply: (i) => speak(replies[i]?.text ?? ""),
     onReaction: (i) => speak(reactions[i]?.text ?? "", { isReaction: true }),
@@ -851,7 +866,7 @@ function Screen() {
     setDemo(null);
     bumpProfiles();
     showMemory(store, profileId);
-    dispatch({ type: "notice", text: `Imported ${name}.` });
+    dispatch({ type: "notice", text: importedNotice(name) });
   };
 
   const deleteActive = async () => {
@@ -1015,6 +1030,15 @@ function Screen() {
           <SituationChip packId={packId} onPack={contextProps.onPack} compact />
         </div>
       )}
+      {/* While a room is live, sharing is always in sight, with Pause (the off-the-record switch) and Stop. */}
+      {inConversation && sharing && (
+        <SharingBar
+          name={pickedPartner}
+          paused={settings.offTheRecord}
+          onPause={() => contextProps.onOffTheRecord(!settings.offTheRecord)}
+          onStop={() => void partnerRoom.stop()}
+        />
+      )}
       <main
         id="main"
         className={
@@ -1052,10 +1076,12 @@ function Screen() {
               onSkip={capacity.skipCheckIn}
             />
           )}
-          {unsavedNotice && <Notice text={unsavedNotice} onDismiss={() => setUnsavedDismissed(true)} />}
+          {unsavedNotice && <Notice text={unsavedNotice} autoHideMs={UNSAVED_NOTICE_MS} onDismiss={() => setUnsavedDismissed(true)} />}
           {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
-          {replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
+          {/* Offline, one banner names what still works; the replies-offline notice is for a service that is down while you are online. */}
+          {!online && <Notice text={NO_INTERNET_NOTICE} />}
+          {online && replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
         </div>
         {view === "setup" && (
           <ProfileSetup
@@ -1213,7 +1239,7 @@ function Screen() {
               profileId={activeProfileId}
               record={!settings.offTheRecord}
               // Script steps are the person's own prepared words: not learned from, and not saved as phrases.
-              onSay={(text) => speak(text, { quick: true, savePhrase: false })}
+              onSay={(text) => speak(text, { quick: true, savePhrase: false, ledgered: true })}
               onStop={stop}
               speaking={state.speaking !== null}
               partnerLineId={lastPartnerTurn?.id ?? null}
@@ -1226,7 +1252,8 @@ function Screen() {
             />
           </div>
         )}
-        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:pb-4" hidden={conversationHidden || (runningScript !== null && scriptStepping)}>
+        {/* From 1024 px two columns: the thread on the left (about 60%), the reply tray on the right (40%, at most 520 px). Below, one column with the tray docked to the bottom. */}
+        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:max-w-[80rem] lg:flex-row lg:gap-6 lg:pb-4 min-[72rem]:max-w-[min(80rem,calc(100%-9rem))]" hidden={conversationHidden || (runningScript !== null && scriptStepping)}>
           <Thread
             turns={state.turns}
             partnerName={partnerName}
@@ -1247,6 +1274,7 @@ function Screen() {
               reserve={conversationStarted}
               speaking={state.speaking}
               status={state.status}
+              stale={state.stale}
               onSpeak={speak}
               onStop={stop}
               onPrefetch={(text) => voice?.prepareReply(text)}
@@ -1259,12 +1287,23 @@ function Screen() {
               }
             />
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
+            <TrayComposer>
             {theySaidOpen && (
-              <TheySaidForm onSubmit={(text) => {
+              <TheySaidForm
+                onSubmit={(text) => {
                   dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now() });
                   shown.reset();
                   logEvent({ type: "partner_turn_end", at: Date.now() });
-                }} onClose={closeTheySaid} />
+                }}
+                onClose={(added) => {
+                  if (added) {
+                    // Added: the keyboard goes away and focus is not sent to the reply box, so the next tap
+                    // lands on a reply instead of being spent closing the keyboard (UX-20).
+                    (document.activeElement as HTMLElement | null)?.blur();
+                    closeTheySaid(false);
+                  } else closeTheySaid();
+                }}
+              />
             )}
             <div hidden={theySaidOpen}>
               <Composer
@@ -1280,6 +1319,7 @@ function Screen() {
                 }
               />
             </div>
+            </TrayComposer>
             <KeywordsComposer
               open={words.open}
               onToggle={wordsBesideTyping ? undefined : words.toggle}
@@ -1287,7 +1327,7 @@ function Screen() {
               record={!settings.offTheRecord}
               notes={notes}
               lastPartnerLine={heldPartnerTurn?.text}
-              onSpeak={(text) => speak(text, { quick: true, savePhrase: false })}
+              onSpeak={(text) => speak(text, { quick: true, savePhrase: false, ledgered: true })}
             />
             <div className="typing-hide">
               <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />

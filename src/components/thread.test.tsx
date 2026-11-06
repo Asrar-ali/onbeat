@@ -236,3 +236,22 @@ describe("Thread", () => {
     });
   });
 });
+
+describe("Thread typed-line banner (UX-12)", () => {
+  const typed: Turn[] = [{ id: "3", speaker: "partner", text: "Does it hurt?", at: 3, via: "Typed on their phone", untrusted: true }];
+
+  it("pins a line typed on their phone above the thread until Got it", async () => {
+    render(<Thread turns={[...turns, ...typed]} partnerName="Maria" />);
+    expect(screen.getByText("Maria typed:")).toBeInTheDocument();
+    expect(document.querySelector("[data-typed-banner]")).toHaveTextContent("Does it hurt?");
+    await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(document.querySelector("[data-typed-banner]")).toBeNull();
+  });
+
+  it("is not shown for heard lines, or once you have spoken since", () => {
+    const { rerender } = render(<Thread turns={turns.slice(0, 1)} partnerName="Maria" />);
+    expect(document.querySelector("[data-typed-banner]")).toBeNull();
+    rerender(<Thread turns={[...typed, { id: "4", speaker: "user", text: "No.", at: 4 }]} partnerName="Maria" />);
+    expect(document.querySelector("[data-typed-banner]")).toBeNull();
+  });
+});

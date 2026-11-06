@@ -28,7 +28,7 @@ export function TheySaidButton({ onOpen, compact = false }: { onOpen: () => void
  * One line for what the other person said. It has the same shape as the type row (a label above
  * one row), so opening it doesn't move the replies. Enter adds the line; Escape or Cancel closes it.
  */
-export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) => void; onClose: () => void }) {
+export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) => void; onClose: (added?: boolean) => void }) {
   const [value, setValue] = useState("");
   const { register, size } = useSelectable<HTMLInputElement>({ group: "composer", order: 0 });
   return (
@@ -38,7 +38,8 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
         e.preventDefault();
         if (!value.trim()) return;
         onSubmit(value);
-        onClose();
+        // `added`: closed because the line was added, so focus need not return to the reply box (UX-20).
+        onClose(true);
       }}
       onKeyDown={(e) => {
         // Handled here, so the screen's own Escape (stop speaking, clear the reply box) doesn't run too.
@@ -68,7 +69,7 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
         <Selectable group="composer" order={1} type="submit" className="min-h-14 rounded-control border-2 border-partner bg-partner px-5 text-body font-bold text-ground">
           Add
         </Selectable>
-        <Selectable group="composer" order={2} onSelect={onClose} className="min-h-14 rounded-control border-2 border-edge bg-raised px-5 text-body font-bold">
+        <Selectable group="composer" order={2} onSelect={() => onClose()} className="min-h-14 rounded-control border-2 border-edge bg-raised px-5 text-body font-bold">
           Cancel
         </Selectable>
       </div>

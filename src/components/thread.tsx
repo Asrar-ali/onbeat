@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Selectable, useScanRegion } from "@/harness/input/selectable";
 import { CAPTION_SCALE, type CaptionSize } from "@/lib/settings";
 import type { Turn } from "@/lib/types";
+import { useAnnounce } from "./announcer";
 import { primaryButton, quietButton, secondaryButton } from "./ui";
 
 /** How close to the end of the list still counts as following the newest line. */
@@ -52,6 +53,16 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
   // Where following last scrolled to, so that scroll isn't mistaken for you scrolling back.
   const followedTo = useRef<number | null>(null);
   const [behind, setBehind] = useState(false);
+  // A line typed on the other person's phone is pinned above the thread until it is seen: it must not wait out of sight.
+  const announce = useAnnounce();
+  const [gotIt, setGotIt] = useState<string | null>(null);
+  const newest = turns.at(-1);
+  const typedBanner = newest && newest.speaker === "partner" && newest.via !== undefined && newest.id !== gotIt ? newest : null;
+  const bannerId = typedBanner?.id;
+  const bannerText = typedBanner?.text;
+  useEffect(() => {
+    if (bannerId !== undefined && bannerText !== undefined) announce(`${partnerName} typed: ${bannerText}`, "typed-line");
+  }, [bannerId, bannerText, partnerName, announce]);
   const onScroll = () => {
     const el = list.current;
     if (!el) return;
@@ -120,7 +131,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       aria-labelledby="conversation-heading"
       // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
-      className="-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5"
+      className="-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0"
     >
       {/* On phones only the heading is kept, for screen readers: New conversation is in the menu there. */}
       <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only">
@@ -172,6 +183,16 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       ) : (
         <>
           <div className="relative flex min-h-0 flex-1 flex-col">
+            {typedBanner && (
+              <div data-typed-banner className="mb-2 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-control border-2 border-partner bg-raised px-4 py-3">
+                <p className="min-w-0 flex-1 text-body font-bold [overflow-wrap:anywhere]">
+                  <span className="text-partner">{partnerName} typed:</span> {typedBanner.text}
+                </p>
+                <Selectable group="top" order={2} className={`${secondaryButton} shrink-0`} onSelect={() => setGotIt(typedBanner.id)}>
+                  Got it
+                </Selectable>
+              </div>
+            )}
             <ol
               ref={list}
               onScroll={onScroll}
