@@ -1,11 +1,24 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 const COUNT_KEY = "onbeat:sessions";
 const SEEN_KEY = "onbeat:session-counted";
 
-/** How many sessions have been opened on this device, counting this one once however often the page is reloaded. Storage can be blocked: then it is 0. */
+/**
+ * How many sessions this device has opened, this one included, without writing anything: a session already counted
+ * (this tab's session storage says so) is not added again. Storage can be blocked: then it is 0.
+ */
+export function peekSessions(): number {
+  try {
+    const before = Number(localStorage.getItem(COUNT_KEY)) || 0;
+    return sessionStorage.getItem(SEEN_KEY) ? before : before + 1;
+  } catch {
+    return 0;
+  }
+}
+
+/** Counts this session, once however often the page is reloaded in it. Returns the same number `peekSessions` gave before. */
 export function countThisSession(): number {
   try {
     const before = Number(localStorage.getItem(COUNT_KEY)) || 0;
@@ -18,17 +31,24 @@ export function countThisSession(): number {
   }
 }
 
-let counted: number | null = null;
 const subscribe = () => () => {};
 
-/** True during a person's first `n` sessions on this device: for a label that teaches an icon, then steps aside. False on the server and until the page has hydrated. */
-export function useFirstSessions(n: number): boolean {
-  return useSyncExternalStore(
+/**
+ * Whether this is one of a person's first `n` sessions on this device: for a label that teaches an icon, then steps aside.
+ * `null` on the server and until the page has hydrated (the label's room is kept meanwhile, so nothing shifts); then true or false.
+ * The count is read without writing, and written once, in an effect.
+ */
+export function useFirstSessions(n: number): boolean | null {
+  const first = useSyncExternalStore(
     subscribe,
     () => {
-      counted ??= countThisSession();
-      return counted > 0 && counted <= n;
+      const seen = peekSessions();
+      return seen > 0 && seen <= n;
     },
-    () => false,
+    () => null,
   );
+  useEffect(() => {
+    countThisSession();
+  }, []);
+  return first;
 }

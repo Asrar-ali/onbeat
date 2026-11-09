@@ -220,7 +220,7 @@ export function ProfileMenu(props: Props) {
         open && (
           <div
             id={`${id}-panel`}
-            className="absolute top-full right-0 z-20 mt-2 flex max-h-[calc(100dvh-5.5rem)] w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto rounded-card border border-edge bg-surface p-4 shadow-tray"
+            className="absolute top-full right-0 z-20 mt-2 flex popover-scroll w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 rounded-card border border-edge bg-surface p-4 shadow-tray"
           >
             {panel()}
           </div>
@@ -360,65 +360,67 @@ export function ProfileMenu(props: Props) {
                 )}
               </Group>
             )}
-            <Group title="Settings">
-              {props.onSettings && (
-                <Row icon={<GearSix size={ICON} />} onClick={() => act(props.onSettings!)}>
-                  Settings
-                </Row>
-              )}
-              {!demoName && active && showResearch && (
-                <Row icon={<Flask size={ICON} />} onClick={() => act(props.onResearch!)}>
-                  Research study
-                </Row>
-              )}
-              {others.map((p) => (
-                <Row key={p.id} icon={<UserSwitch size={ICON} />} onClick={() => act(() => props.onSwitch(p.id))}>
-                  Switch to {p.name}
-                </Row>
-              ))}
-              {!demoName && active && (
-                <>
-                  <Row icon={<UserPlus size={ICON} />} onClick={() => act(props.onNew)}>
-                    New profile
+            {(props.onSettings || others.length > 0 || (!demoName && active)) && (
+              <Group title="Settings">
+                {props.onSettings && (
+                  <Row icon={<GearSix size={ICON} />} onClick={() => act(props.onSettings!)}>
+                    Settings
                   </Row>
-                  <Row
-                    ref={renameButton}
-                    icon={<PencilSimple size={ICON} />}
-                    onClick={() => {
-                      setDraftName(active.name);
-                      setMode("rename");
-                    }}
-                  >
-                    Rename
+                )}
+                {!demoName && active && showResearch && (
+                  <Row icon={<Flask size={ICON} />} onClick={() => act(props.onResearch!)}>
+                    Research study
                   </Row>
-                  <Row icon={<DownloadSimple size={ICON} />} onClick={() => act(props.onExport)} aria-describedby={`${id}-export-hint`}>
-                    Export this profile
+                )}
+                {others.map((p) => (
+                  <Row key={p.id} icon={<UserSwitch size={ICON} />} onClick={() => act(() => props.onSwitch(p.id))}>
+                    Switch to {p.name}
                   </Row>
-                  <label htmlFor={`${id}-import`} className={`${row} cursor-pointer has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue`}>
-                    <UploadSimple aria-hidden="true" size={ICON} className="shrink-0" />
-                    <span className="min-w-0 flex-1">Import a profile</span>
-                    <input
-                      id={`${id}-import`}
-                      type="file"
-                      accept=".json,application/json"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        close();
-                        props.onImport(file);
+                ))}
+                {!demoName && active && (
+                  <>
+                    <Row icon={<UserPlus size={ICON} />} onClick={() => act(props.onNew)}>
+                      New profile
+                    </Row>
+                    <Row
+                      ref={renameButton}
+                      icon={<PencilSimple size={ICON} />}
+                      onClick={() => {
+                        setDraftName(active.name);
+                        setMode("rename");
                       }}
-                      className="absolute inset-0 size-full cursor-pointer opacity-0"
-                    />
-                  </label>
-                  <Row icon={<ArrowsClockwise size={ICON} />} onClick={() => act(props.onDemo)}>
-                    Try a demo
-                  </Row>
-                  <Row ref={deleteButton} icon={<Trash size={ICON} />} onClick={() => setMode("delete")}>
-                    Delete this profile
-                  </Row>
-                </>
-              )}
-            </Group>
+                    >
+                      Rename
+                    </Row>
+                    <Row icon={<DownloadSimple size={ICON} />} onClick={() => act(props.onExport)} aria-describedby={`${id}-export-hint`}>
+                      Export this profile
+                    </Row>
+                    <label htmlFor={`${id}-import`} className={`${row} cursor-pointer has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue`}>
+                      <UploadSimple aria-hidden="true" size={ICON} className="shrink-0" />
+                      <span className="min-w-0 flex-1">Import a profile</span>
+                      <input
+                        id={`${id}-import`}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          close();
+                          props.onImport(file);
+                        }}
+                        className="absolute inset-0 size-full cursor-pointer opacity-0"
+                      />
+                    </label>
+                    <Row icon={<ArrowsClockwise size={ICON} />} onClick={() => act(props.onDemo)}>
+                      Try a demo
+                    </Row>
+                    <Row ref={deleteButton} icon={<Trash size={ICON} />} onClick={() => setMode("delete")}>
+                      Delete this profile
+                    </Row>
+                  </>
+                )}
+              </Group>
+            )}
             {!demoName && active && (
               <p id={`${id}-export-hint`} className={hint}>
                 Export saves a file you can import later or on another device.

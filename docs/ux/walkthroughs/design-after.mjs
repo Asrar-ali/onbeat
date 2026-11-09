@@ -1,4 +1,5 @@
-// Design review capture: main screens at phone/desktop x light/dark -> shots/design-review/
+// After-WP6 capture: the same screens as design-review.mjs (setup, conversation, settings, menus, share, site pages) at phone/desktop x light/dark -> shots/design-after/.
+// Point it at a running build with ONBEAT_URL=http://localhost:3136 node design-after.mjs. The setup walk loops Next until the people step, so it survives setup changes.
 import * as K from "./kit.mjs";
 import path from "node:path";
 import { mkdirSync } from "node:fs";

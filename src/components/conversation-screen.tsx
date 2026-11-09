@@ -21,6 +21,7 @@ import { useSessionRestore } from "@/lib/conversation/use-session-restore";
 import { NO_INTERNET_NOTICE, useOnline } from "@/lib/conversation/use-online";
 import { ledgerHow, useSpokenLedger } from "@/lib/conversation/use-ledger";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
+import { focusWhenPresent } from "@/lib/focus-when-present";
 import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
 import { currentLine, OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
@@ -951,14 +952,10 @@ function Screen() {
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
   );
   const openTheySaid = () => setTheySaidOpen(true);
-  /** Settings, scrolled to the Research study section (it is mounted once the panel has opened). */
+  /** Settings, scrolled to the Research study section (it is there a frame after the panel opens). */
   const openResearch = () => {
     setSettingsOpen(true);
-    window.setTimeout(() => {
-      const heading = document.getElementById("research-heading");
-      heading?.scrollIntoView({ block: "start" });
-      heading?.focus({ preventScroll: true });
-    }, 60);
+    focusWhenPresent("research-heading");
   };
 
   return (

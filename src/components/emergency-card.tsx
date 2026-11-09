@@ -33,8 +33,9 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
   const lang = locale ?? deviceLocale();
   const number = emergencyNumber(lang);
   const deviceCanSpeak = canSpeak();
-  // The siren is named in words for the first few sessions, then it is the siren alone.
-  const showWord = useFirstSessions(3) && labelled;
+  // The siren is named in words for the first few sessions, then it is the siren alone. Until the page has hydrated the word's room is kept (unseen), so the bar does not shift.
+  const first = useFirstSessions(3);
+  const showWord = labelled && first !== false;
 
   const say = () => {
     onBeforeSpeak?.();
@@ -60,7 +61,7 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
       >
         {/* The top bar has to stay one row, so the button is the siren alone; its name is there for everyone who reads it. */}
         <Siren aria-hidden="true" size={24} weight="fill" />
-        <span className={showWord ? "text-label font-bold max-[24rem]:sr-only max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only" : "sr-only"}>Emergency</span>
+        <span className={showWord ? `text-label font-bold max-[24rem]:sr-only max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only ${first === null ? "text-transparent" : ""}` : "sr-only"}>Emergency</span>
       </Selectable>
       <Sheet
         open={open}

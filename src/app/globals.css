@@ -120,10 +120,18 @@
   --radius-control: 14px;
   --radius-card: 1rem;
   --radius-sheet: 1.5rem;
+  /* The widest a place or person chip grows before its name wraps. */
+  --container-chip: 20rem;
   --text-caption: 2rem;
   --text-caption--line-height: 2.5rem;
   --text-reply: 1.5rem;
   --text-reply--line-height: 2rem;
+  --text-title: 2rem;
+  --text-title--line-height: 2.5rem;
+  --text-section: 1.375rem;
+  --text-section--line-height: 2rem;
+  --text-card: 1.375rem;
+  --text-card--line-height: 2rem;
   --text-body: 1.25rem;
   --text-body--line-height: 1.875rem;
   --text-label: 1rem;
@@ -196,6 +204,12 @@ body {
   border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow: var(--elev-tray);
+}
+
+/* A menu that drops from the top bar: it never runs past the bottom of the window, and scrolls inside itself. */
+.popover-scroll {
+  max-height: calc(100dvh - 5.5rem);
+  overflow-y: auto;
 }
 
 .sheet {

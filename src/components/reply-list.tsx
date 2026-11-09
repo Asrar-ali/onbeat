@@ -100,7 +100,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
           data-one-hand={hand ?? undefined}
           aria-busy={stale || undefined}
           data-stale={stale || undefined}
-          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-1/2 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
+          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-3/4 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
         >
           {replies.map((reply, i) => {
             const isSpeaking = speaking === reply.text;
@@ -133,7 +133,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                     {isSpeaking ? <Stop weight="fill" size={16} /> : i + 1}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[1.375rem] leading-8 font-semibold break-words">{reply.text}</span>
+                    <span className="text-card font-semibold break-words">{reply.text}</span>
                     {reply.source === "phrase" && <span className="text-label text-muted">From your phrases</span>}
                     {reply.source === "notes" && <span className="text-label text-muted">From your notes</span>}
                   </span>

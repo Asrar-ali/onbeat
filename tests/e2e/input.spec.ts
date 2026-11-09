@@ -145,7 +145,17 @@ test.describe("dwell", () => {
 });
 
 test.describe("one hand and big targets", () => {
-  test("the right hand: Speak and the replies are in the right half at 375 px", async ({ page }) => {
+  /** A long but ordinary reply, and how many lines its text takes (the card's text is 32 px a line). */
+const LONG_REPLY = "Yes, I would like the medium size, please.";
+const answerWith = (page: import("@playwright/test").Page, text: string) =>
+  page.route("**/api/suggest", (route) =>
+    route.fulfill({ status: 200, contentType: "text/plain", headers: { "x-onbeat-provider": "groq" }, body: `{"reply": ${JSON.stringify(text)}, "notes": []}
+{"reactions": ["mm-hmm", "thanks"]}` }),
+  );
+const linesOf = async (page: import("@playwright/test").Page, text: string) =>
+  Math.round((await page.getByRole("button", { name: text }).getByText(text).evaluate((el) => el.getBoundingClientRect().height)) / 32);
+
+test("the right hand: Speak is in the right half and the replies are in the right 75% at 375 px", async ({ page }) => {
     await prepare(page);
     await page.setViewportSize({ width: 375, height: 812 });
     await setUpWith(page, ["Right hand only"]);
@@ -155,24 +165,39 @@ test.describe("one hand and big targets", () => {
     // The right half of the page, which is a little narrower than the window where a scroll bar keeps its room.
     const tray = (await page.locator(".tray").boundingBox())!;
     const middle = tray.x + tray.width / 2;
-    for (const box of [await reply.boundingBox(), await page.getByRole("button", { name: "Speak", exact: true }).boundingBox()]) {
-      expect(box && box.x >= middle - 1 && box.x + box.width <= tray.x + tray.width, JSON.stringify({ box, tray })).toBe(true);
-    }
+    const speak = await page.getByRole("button", { name: "Speak", exact: true }).boundingBox();
+    expect(speak && speak.x >= middle - 1 && speak.x + speak.width <= tray.x + tray.width, JSON.stringify({ speak, tray })).toBe(true);
+    // The reply cards take three quarters of the width, on the side of the hand.
+    const box = await reply.boundingBox();
+    expect(box && box.x >= tray.x + tray.width / 4 - 1 && box.x + box.width <= tray.x + tray.width + 1, JSON.stringify({ box, tray })).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   });
 
-  test("the left hand mirrors it", async ({ page }) => {
+  test("the left hand mirrors it, and a long reply takes at most 3 lines at 390 px", async ({ page }) => {
     await prepare(page);
-    await page.setViewportSize({ width: 375, height: 812 });
+    await answerWith(page, LONG_REPLY);
+    await page.setViewportSize({ width: 390, height: 844 });
     await setUpWith(page, ["Left hand only"]);
     await theySaid(page, "What size?");
-    const reply = page.getByRole("button", { name: "Large, please." });
+    const reply = page.getByRole("button", { name: LONG_REPLY });
     await expect(reply).toBeVisible();
     const tray = (await page.locator(".tray").boundingBox())!;
-    for (const box of [await reply.boundingBox(), await page.getByRole("button", { name: "Speak", exact: true }).boundingBox()]) {
-      expect(box && box.x >= tray.x && box.x + box.width <= tray.x + tray.width / 2 + 1, JSON.stringify({ box, tray })).toBe(true);
-    }
+    const speak = await page.getByRole("button", { name: "Speak", exact: true }).boundingBox();
+    expect(speak && speak.x >= tray.x && speak.x + speak.width <= tray.x + tray.width / 2 + 1, JSON.stringify({ speak, tray })).toBe(true);
+    const box = await reply.boundingBox();
+    expect(box && box.x >= tray.x && box.x + box.width <= tray.x + (tray.width * 3) / 4 + 1, JSON.stringify({ box, tray })).toBe(true);
+    expect(await linesOf(page, LONG_REPLY)).toBeLessThanOrEqual(3);
+  });
+
+  test("with two hands a long reply takes at most 2 lines at 390 px", async ({ page }) => {
+    await prepare(page);
+    await answerWith(page, LONG_REPLY);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setUpWith(page, []);
+    await theySaid(page, "What size?");
+    await expect(page.getByRole("button", { name: LONG_REPLY })).toBeVisible();
+    expect(await linesOf(page, LONG_REPLY)).toBeLessThanOrEqual(2);
   });
 
   test("two hands and touch keep the usual layout and sizes", async ({ page }) => {

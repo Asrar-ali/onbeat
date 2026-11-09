@@ -29,7 +29,7 @@ export function SitePage({ title, children }: { title: string; children: ReactNo
         <p className="rounded-card border-2 border-cue bg-surface px-4 py-3 text-body">
           <strong>{DRAFT_BANNER}.</strong> This page says what OnBeat does today. It has not been checked by a lawyer yet.
         </p>
-        <h1 className="text-[2rem] leading-10 font-bold text-balance">{title}</h1>
+        <h1 className="text-title font-bold text-balance">{title}</h1>
         <p className="text-label text-muted">
           Last updated <time dateTime={LAST_UPDATED_ISO}>{LAST_UPDATED_TEXT}</time>
         </p>
@@ -44,7 +44,7 @@ export function SitePage({ title, children }: { title: string; children: ReactNo
 export function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-heading`} className="mt-2 flex flex-col gap-3">
-      <h2 id={`${id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-heading`} className="text-[1.375rem] leading-8 font-bold text-balance">
+      <h2 id={`${id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-heading`} className="text-section font-bold text-balance">
         {title}
       </h2>
       {children}

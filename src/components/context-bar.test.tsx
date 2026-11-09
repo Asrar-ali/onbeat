@@ -64,3 +64,36 @@ describe("ContextButton", () => {
     expect(onOffTheRecord).toHaveBeenCalledWith(true);
   });
 });
+
+describe("long names are never cut (UX-21)", () => {
+  const long = "Riverside Community Rehabilitation Centre, East Wing";
+  const note = (id: string, name: string) => ({ id, kind: "place", text: name, entities: [name] }) as never;
+  const longProps = () => props({ places: [note("pl1", long)], people: [note("pe1", "Dr Alexandra Konstantinopoulos-Smythe")], placeId: "pl1", partnerId: "pe1" });
+
+  it("wide bar: the chip shows the whole name, wrapping to at most two lines, with the full name in its title and in the select", () => {
+    render(<ContextChips {...longProps()} />);
+    const text = screen.getAllByText(long, { selector: "[data-chip-name]" });
+    expect(text).toHaveLength(1);
+    expect(text[0].className).toContain("line-clamp-2");
+    expect(text[0].className).not.toContain("truncate");
+    expect(text[0].closest("label")).toHaveAttribute("title", `Place: ${long}`);
+    expect(screen.getByText("Dr Alexandra Konstantinopoulos-Smythe", { selector: "[data-chip-name]" })).toBeInTheDocument();
+    // The real select is still there to be tapped, keyed or scanned.
+    expect(screen.getByRole("combobox", { name: "Place" })).toHaveValue("pl1");
+  });
+
+  it("says No place set when none is picked", () => {
+    render(<ContextChips {...props()} />);
+    expect(screen.getByText("No place set", { selector: "[data-chip-name]" })).toBeInTheDocument();
+    expect(screen.getByText("Someone new", { selector: "[data-chip-name]" })).toBeInTheDocument();
+  });
+
+  it("phone chip: each name wraps to at most two lines and is not truncated; the name has all of it", () => {
+    render(<ContextButton {...longProps()} />);
+    const button = screen.getByRole("button", { name: `Where and who: ${long}, Dr Alexandra Konstantinopoulos-Smythe` });
+    for (const el of within(button).getAllByText(/Riverside|Konstantinopoulos/)) {
+      expect(el.className).toContain("line-clamp-2");
+      expect(el.className).not.toContain("truncate");
+    }
+  });
+});
