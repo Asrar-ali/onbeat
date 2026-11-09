@@ -179,7 +179,8 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
   return (
     <main id="main" className="mx-auto flex w-full max-w-[44rem] flex-col gap-6 px-4 py-6 pb-[calc(env(safe-area-inset-bottom)+2rem)]">
       <header className="flex flex-col gap-2">
-        <p className="text-label font-bold text-muted" translate="no">
+        <p className="flex items-center gap-2 text-xl font-extrabold tracking-tight" translate="no">
+          <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)]" />
           OnBeat
         </p>
         <h1 className="text-reply font-bold">{unclear ? "Live conversation" : copy.heading(effective === "ended")}</h1>
@@ -189,7 +190,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
         </p>
       </header>
 
-      <section aria-labelledby="captions-heading" className="flex flex-col gap-2 border-l-4 border-partner pl-4">
+      <section aria-labelledby="captions-heading" className="flex flex-col gap-2 rounded-card border border-l-4 border-edge border-l-partner bg-surface p-4 shadow-lift">
         <h2 id="captions-heading" className="text-label font-bold text-partner">
           {copy.capturesHeading}
         </h2>
@@ -250,11 +251,11 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
               className="min-h-28 w-full rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted"
             />
             <p className={hint}>{copy.typeHint}</p>
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" className={primaryButton} disabled={sendState === "sending"}>
+            <div className="flex flex-col gap-3">
+              <button type="submit" className={`${primaryButton} min-h-14 w-full`} disabled={sendState === "sending"}>
                 Send
               </button>
-              <p role="status" className={hint}>
+              <p role="status" className={`${hint} min-h-6`}>
                 {sendState === "sent" ? copy.sent : null}
               </p>
               {sendState === "failed" || sendState === "slow" || sendState === "paused" ? (
@@ -268,7 +269,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
       )}
 
       {over ? null : (
-      <section aria-labelledby="tips-heading" className="flex flex-col gap-2 rounded-control border-2 border-edge bg-surface p-4">
+      <section aria-labelledby="tips-heading" className="flex flex-col gap-2 rounded-card border border-edge bg-surface p-4">
         <h2 id="tips-heading" className="text-label font-bold">
           {copy.tipsHeading}
         </h2>

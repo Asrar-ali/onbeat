@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { SiteFooter } from "./site-footer";
 
@@ -17,12 +18,18 @@ export const CONTACT_PLACEHOLDER = "[Operator contact — to be filled in before
  */
 export function SitePage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-[46rem] flex-col px-4 py-6 sm:py-10">
+    <div className="mx-auto flex w-full max-w-[46rem] flex-col px-4 py-6 sm:py-8">
+      <header className="mb-6 flex items-center gap-4 border-b border-edge pb-4">
+        <Link href="/" className="flex min-h-12 items-center gap-2 text-2xl font-extrabold tracking-tight" translate="no">
+          <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)]" />
+          OnBeat
+        </Link>
+      </header>
       <main id="replies" tabIndex={-1} className="flex flex-col gap-6 outline-none">
-        <p className="rounded-control border-2 border-cue bg-surface px-4 py-3 text-body">
+        <p className="rounded-card border-2 border-cue bg-surface px-4 py-3 text-body">
           <strong>{DRAFT_BANNER}.</strong> This page says what OnBeat does today. It has not been checked by a lawyer yet.
         </p>
-        <h1 className="text-caption font-bold text-balance">{title}</h1>
+        <h1 className="text-title font-bold text-balance">{title}</h1>
         <p className="text-label text-muted">
           Last updated <time dateTime={LAST_UPDATED_ISO}>{LAST_UPDATED_TEXT}</time>
         </p>
@@ -36,8 +43,8 @@ export function SitePage({ title, children }: { title: string; children: ReactNo
 /** A titled part of a page. */
 export function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-heading`} className="flex flex-col gap-3">
-      <h2 id={`${id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-heading`} className="text-reply font-bold text-balance">
+    <section id={id} aria-labelledby={`${id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-heading`} className="mt-2 flex flex-col gap-3">
+      <h2 id={`${id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-heading`} className="text-section font-bold text-balance">
         {title}
       </h2>
       {children}
@@ -47,12 +54,12 @@ export function Section({ title, id, children }: { title: string; id?: string; c
 
 /** Body text, kept to a readable line length. */
 export function P({ children }: { children: ReactNode }) {
-  return <p className="max-w-[60ch] text-body">{children}</p>;
+  return <p className="max-w-[65ch] text-body">{children}</p>;
 }
 
 /** A short list. */
 export function Ul({ children }: { children: ReactNode }) {
-  return <ul className="flex max-w-[60ch] list-disc flex-col gap-2 pl-6 text-body">{children}</ul>;
+  return <ul className="flex max-w-[65ch] list-disc flex-col gap-2 pl-6 text-body">{children}</ul>;
 }
 
 export const inlineLink = "font-bold underline underline-offset-4";

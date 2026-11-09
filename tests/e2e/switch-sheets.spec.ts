@@ -26,12 +26,17 @@ async function setUp(page: Page) {
   });
   await page.goto("/");
   await page.getByLabel("What's your name?").fill("Lena");
-  await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("radio", { name: "A switch", exact: true }).check();
-  await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  // Setup has several screens (WP5 split them): choose the switch where it is asked, and go on until Finish.
+  for (let i = 0; i < 10; i++) {
+    const choice = page.getByRole("radio", { name: "A switch", exact: true });
+    if (await choice.isVisible()) await choice.check();
+    const finish = page.getByRole("button", { name: "Finish" });
+    if (await finish.isVisible()) {
+      await finish.click();
+      break;
+    }
+    await page.getByRole("button", { name: "Next" }).click();
+  }
   await expect(page.getByLabel("Type a reply")).toBeVisible();
   const question = page.getByRole("group", { name: "How is your energy today?" });
   if (await question.isVisible()) await question.getByRole("button", { name: "Skip" }).click();

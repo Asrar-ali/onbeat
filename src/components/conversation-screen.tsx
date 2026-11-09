@@ -21,6 +21,7 @@ import { useSessionRestore } from "@/lib/conversation/use-session-restore";
 import { NO_INTERNET_NOTICE, useOnline } from "@/lib/conversation/use-online";
 import { ledgerHow, useSpokenLedger } from "@/lib/conversation/use-ledger";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
+import { focusWhenPresent } from "@/lib/focus-when-present";
 import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
 import { currentLine, OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
@@ -917,7 +918,7 @@ function Screen() {
   const showMenu = view !== "loading" && (profiles.length > 0 || demo !== null);
   /** The Emergency button is on every main screen once a profile (or a demo) is open, never on setup or the demo picker. */
   const showEmergency = memory !== null && view !== "loading" && view !== "setup" && view !== "demo-picker";
-  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2" /> : null;
+  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2" labelled /> : null;
   // Setup and the demo picker can go back only to something that is open.
   const back = memory ? () => setView("conversation") : undefined;
 
@@ -951,6 +952,11 @@ function Screen() {
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
   );
   const openTheySaid = () => setTheySaidOpen(true);
+  /** Settings, scrolled to the Research study section (it is there a frame after the panel opens). */
+  const openResearch = () => {
+    setSettingsOpen(true);
+    focusWhenPresent("research-heading");
+  };
 
   return (
     <CapacityProvider value={capacityValue}>
@@ -1001,6 +1007,7 @@ function Screen() {
                 onRecord={demo ? undefined : () => goTo("record")}
                 compact={!roomy}
                 onSettings={roomy ? undefined : () => setSettingsOpen(true)}
+                onResearch={demo ? undefined : openResearch}
                 onNewConversation={!roomy && inConversation && conversationStarted ? newConversation : undefined}
                 extras={roomy ? undefined : [...(askAction ? [askAction] : []), ...moreActions]}
                 note={!roomy && sharing ? "sharing on their phone" : undefined}

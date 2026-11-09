@@ -6,6 +6,7 @@ import { emergencyNumber } from "@/harness/emergency/numbers";
 import { canSpeak, speakEmergency, stopEmergency } from "@/harness/emergency/speak";
 import { telHref, type EmergencyCard } from "@/harness/emergency/store";
 import { Selectable } from "@/harness/input/selectable";
+import { useFirstSessions } from "@/lib/first-sessions";
 import { Sheet } from "./sheet";
 import { primaryButton, secondaryButton } from "./ui";
 
@@ -27,11 +28,14 @@ function deviceLocale(): string {
  * scan it needs a second press (see use-scanning.tsx); in step scan one press is enough. It is not a "stop"
  * control, which would make the Stop button in the Select bar press it.
  */
-export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, className = "" }: { card: EmergencyCard; locale?: string; ready?: boolean; onBeforeSpeak?: () => void; className?: string }) {
+export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, className = "", labelled = false }: { card: EmergencyCard; locale?: string; ready?: boolean; onBeforeSpeak?: () => void; className?: string; labelled?: boolean }) {
   const [open, setOpen] = useState(false);
   const lang = locale ?? deviceLocale();
   const number = emergencyNumber(lang);
   const deviceCanSpeak = canSpeak();
+  // The siren is named in words for the first few sessions, then it is the siren alone. Until the page has hydrated the word's room is kept (unseen), so the bar does not shift.
+  const first = useFirstSessions(3);
+  const showWord = labelled && first !== false;
 
   const say = () => {
     onBeforeSpeak?.();
@@ -53,11 +57,11 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
           say();
         }}
         title="Emergency"
-        className={`grid size-12 shrink-0 place-items-center rounded-full border-2 border-ink bg-cue text-on-cue shadow-lift active:translate-y-px disabled:opacity-60 ${className}`}
+        className={`flex h-12 shrink-0 items-center justify-center gap-2 rounded-full border-2 border-ink bg-cue ${showWord ? "min-w-12 px-4 max-sm:group-has-[[data-scan-priority=stop]]/row:size-12 max-sm:group-has-[[data-scan-priority=stop]]/row:px-0" : "size-12"} text-on-cue shadow-lift active:translate-y-px disabled:opacity-60 ${className}`}
       >
         {/* The top bar has to stay one row, so the button is the siren alone; its name is there for everyone who reads it. */}
         <Siren aria-hidden="true" size={24} weight="fill" />
-        <span className="sr-only">Emergency</span>
+        <span className={showWord ? `text-label font-bold max-[24rem]:sr-only max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only ${first === null ? "text-transparent" : ""}` : "sr-only"}>Emergency</span>
       </Selectable>
       <Sheet
         open={open}

@@ -170,7 +170,7 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
     `flex items-center gap-2 rounded-control border-2 px-4 text-body font-bold transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
       on ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink hover:border-ink"
     }`;
-  const lineClass = "flex w-full items-center gap-3 rounded-2xl border-2 border-edge bg-raised px-4 py-3 text-left text-reply font-semibold text-ink shadow-lift hover:border-ink/50 max-sm:text-body";
+  const lineClass = "flex w-full items-center gap-3 rounded-card border-2 border-edge bg-raised px-4 py-3 text-left text-reply font-semibold text-ink shadow-lift hover:border-ink/50 max-sm:text-body";
 
   return (
     // After the type box and Speak (composer 1 and 2); the controls keep the page order among themselves.

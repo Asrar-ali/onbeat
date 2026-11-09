@@ -100,7 +100,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
           data-one-hand={hand ?? undefined}
           aria-busy={stale || undefined}
           data-stale={stale || undefined}
-          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-1/2 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
+          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-3/4 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
         >
           {replies.map((reply, i) => {
             const isSpeaking = speaking === reply.text;
@@ -120,20 +120,20 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}
                   style={rowStyle}
-                  className={`reply-in flex min-h-16 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-2xl border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
+                  className={`reply-in flex min-h-16 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-card border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}
                 >
                   <span
                     aria-hidden="true"
                     className={`grid size-9 shrink-0 place-items-center rounded-full border-2 text-label font-bold ${
-                      isSpeaking ? "border-on-cue" : "border-transparent bg-ground text-ink"
+                      isSpeaking ? "border-on-cue" : "border-muted bg-ground text-ink"
                     }`}
                   >
                     {isSpeaking ? <Stop weight="fill" size={16} /> : i + 1}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[1.375rem] leading-8 font-semibold break-words max-sm:text-body">{reply.text}</span>
+                    <span className="text-card font-semibold break-words">{reply.text}</span>
                     {reply.source === "phrase" && <span className="text-label text-muted">From your phrases</span>}
                     {reply.source === "notes" && <span className="text-label text-muted">From your notes</span>}
                   </span>

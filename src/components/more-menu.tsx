@@ -84,7 +84,7 @@ export function MoreMenu({ actions, note }: { actions: MenuAction[]; note?: stri
         <DotsThree aria-hidden="true" size={26} weight="bold" />
       </button>
       {open && (
-        <div id={`${id}-panel`} className="absolute top-full right-0 z-20 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-control border-2 border-edge bg-surface p-3 shadow-tray">
+        <div id={`${id}-panel`} className="absolute top-full right-0 z-20 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray">
           <MenuActions
             actions={actions}
             onPick={() => {

@@ -119,7 +119,7 @@ export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, sp
 
   if (phase === "step") {
     return (
-      <section aria-label={`Script: ${script.title}`} className="flex flex-col gap-4 rounded-2xl border-2 border-edge bg-raised p-5 shadow-lift">
+      <section aria-label={`Script: ${script.title}`} className="flex flex-col gap-4 rounded-card border border-edge bg-raised p-5 shadow-lift">
         <div className="flex items-baseline justify-between gap-3">
           <h2 ref={headingRef} tabIndex={-1} className="text-label font-bold text-muted">
             {script.title}
@@ -148,7 +148,7 @@ export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, sp
 
   if (phase === "paused") {
     return (
-      <section aria-label={`Script: ${script.title}`} className="flex flex-col gap-3 rounded-2xl border-2 border-edge bg-raised p-4 shadow-lift">
+      <section aria-label={`Script: ${script.title}`} className="flex flex-col gap-3 rounded-card border border-edge bg-raised p-4 shadow-lift">
         <p className="text-body font-bold">{`Your script "${script.title}" is paused at step ${index + 1} of ${total}.`}</p>
         <div className="flex flex-wrap gap-3">
           <Selectable
@@ -172,7 +172,7 @@ export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, sp
   }
 
   return (
-    <section aria-label={`Script: ${script.title}`} className="flex flex-col gap-3 rounded-2xl border-2 border-edge bg-raised p-4 shadow-lift">
+    <section aria-label={`Script: ${script.title}`} className="flex flex-col gap-3 rounded-card border border-edge bg-raised p-4 shadow-lift">
       <h2 ref={headingRef} tabIndex={-1} className="text-body font-bold">
         {script.title}
       </h2>

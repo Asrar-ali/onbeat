@@ -43,7 +43,7 @@ export default function AboutPage() {
           {ABILITIES.map(([name, text]) => (
             <li key={name} className="flex flex-col gap-1">
               <h3 className="text-body font-bold">{name}</h3>
-              <p className="max-w-[60ch] text-body">{text}</p>
+              <p className="max-w-[65ch] text-body">{text}</p>
             </li>
           ))}
         </ul>

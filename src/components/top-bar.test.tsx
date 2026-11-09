@@ -44,7 +44,7 @@ describe("ContextButton", () => {
 
   it("gives the selects in the sheet an outline that meets 3:1", async () => {
     render(<ContextButton places={places} people={people} onChange={vi.fn()} offTheRecord={false} onOffTheRecord={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Where and who: No place, Someone new" }));
+    await userEvent.click(screen.getByRole("button", { name: "Where and who: No place set, Someone new" }));
     expect(screen.getByLabelText("Place")).toHaveClass("border-muted");
     expect(screen.getByLabelText("Talking with")).toHaveClass("border-muted");
   });
