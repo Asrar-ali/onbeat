@@ -22,7 +22,7 @@ export function Notice({ text, onDismiss, autoHideMs }: { text: string; onDismis
     return () => clearTimeout(timer);
   }, [text, autoHideMs, dismissible]);
   return (
-    <div className="flex items-center gap-3 rounded-control border-2 border-edge bg-surface py-2 pr-2 pl-4 text-body shadow-lift">
+    <div className="flex items-center gap-3 rounded-card border border-edge bg-surface py-2 pr-2 pl-4 text-body shadow-lift">
       <Info aria-hidden="true" size={20} className="shrink-0 text-muted" />
       <p className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">{text}</p>
       {onDismiss && (

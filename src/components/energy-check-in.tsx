@@ -21,7 +21,7 @@ export function EnergyCheckIn({ onPick, onSkip }: Props) {
   // A question like any other: a switch reaches it in the Questions group.
   const region = useScanRegion<HTMLDivElement>("cards");
   return (
-    <div ref={region} role="group" aria-labelledby="energy-heading" className="flex flex-col gap-3 rounded-2xl border-2 border-edge bg-raised p-4 shadow-lift">
+    <div ref={region} role="group" aria-labelledby="energy-heading" className="flex flex-col gap-3 rounded-card border border-edge bg-surface p-4 shadow-lift">
       <p id="energy-heading" className="text-reply font-bold">
         How is your energy today?
       </p>
@@ -31,7 +31,7 @@ export function EnergyCheckIn({ onPick, onSkip }: Props) {
             key={energy}
             type="button"
             onClick={() => onPick(energy)}
-            className="min-h-[4.5rem] rounded-2xl border-2 border-ink bg-surface px-3 text-reply font-bold shadow-lift transition-[transform] duration-150 active:translate-y-px"
+            className="min-h-[4.5rem] rounded-card border-2 border-ink bg-raised px-3 text-reply font-bold shadow-lift transition-[transform] duration-150 active:translate-y-px"
           >
             {label}
           </button>

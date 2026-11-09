@@ -1735,7 +1735,8 @@ describe("ConversationScreen off the record", () => {
   it("is never saved: a new visit starts on the record", async () => {
     await startWithMaya();
     await userEvent.click(toggle());
-    expect(localStorage.length).toBe(1);
+    // The only other thing kept is how many sessions this device has opened (it fades the Emergency button's word), not anything about the page.
+    expect(Object.keys(localStorage).filter((k) => k !== "onbeat:sessions")).toEqual(["onbeat:privacy-asked"]);
     expect(localStorage.getItem("onbeat:privacy-asked")).toBe("yes");
   });
 

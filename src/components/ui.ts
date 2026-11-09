@@ -10,7 +10,7 @@ export const textArea = "min-h-28 w-full rounded-control border-2 border-muted b
 export const hint = "text-label text-muted";
 /** The lifted card each non-conversation screen sits on. Edge to edge on phones, so narrow screens keep their width. */
 export const screenCard =
-  "mx-auto w-full rounded-[1.375rem] border-2 border-edge bg-surface p-5 shadow-tray max-sm:-mx-4 max-sm:w-auto max-sm:rounded-none max-sm:border-x-0 max-sm:px-4 sm:p-8";
+  "mx-auto w-full rounded-card border border-edge bg-surface p-5 shadow-tray max-sm:-mx-4 max-sm:w-auto max-sm:rounded-none max-sm:border-x-0 max-sm:px-4 sm:p-8";
 
 /** A low-key action that shouldn't compete with the replies, such as New conversation. */
 export const quietButton =

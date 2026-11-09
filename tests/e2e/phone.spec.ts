@@ -125,12 +125,12 @@ test("on a phone New conversation is in the menu, and asks first", async ({ page
   await expect(page.getByRole("button", { name: "Demo: Maya" })).toBeFocused();
 });
 
-test("on a phone the replies are 20 px", async ({ page }) => {
+test("on a phone the replies are 22 px", async ({ page }) => {
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
   const size = await page.getByRole("button", { name: "Large, please." }).getByText("Large, please.").evaluate((el) => getComputedStyle(el).fontSize);
-  expect(size).toBe("20px");
+  expect(size).toBe("22px");
 });
 
 for (const width of [390, 320]) {

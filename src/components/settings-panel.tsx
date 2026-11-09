@@ -1,7 +1,8 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { AbilityProfile } from "@/harness/ability/types";
-import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import { FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
 import type { EmergencyCard } from "@/harness/emergency/store";
 import { InputSettings } from "@/harness/input/input-settings";
 import { AbilityFields } from "./ability-setup";
@@ -43,6 +44,46 @@ const SHORTCUTS: [string, string][] = [
   ["Up arrow", "Move from the text box to the replies"],
   ["Esc", "Stop speaking, or clear the text box"],
 ];
+
+/** A short choice shown as joined segments. They are still radio buttons: arrow keys, names and the screen reader's "1 of 4" all work. */
+function Segmented<T extends string>({
+  legend,
+  name,
+  value,
+  options,
+  onChange,
+  describedBy,
+  children,
+}: {
+  legend: string;
+  name: string;
+  value: T;
+  options: Record<T, string>;
+  onChange: (next: T) => void;
+  describedBy?: string;
+  children?: ReactNode;
+}) {
+  const keys = Object.keys(options) as T[];
+  return (
+    <div>
+    <fieldset className="flex flex-col gap-2" aria-describedby={describedBy}>
+      <legend className="mb-2 text-label font-bold">{legend}</legend>
+      <div className="grid grid-cols-4 gap-1 rounded-card border border-edge bg-ground p-1">
+        {keys.map((k) => (
+          <label
+            key={k}
+            className="relative grid min-h-14 cursor-pointer place-items-center rounded-control px-1 text-center text-label leading-5 font-bold has-[:checked]:bg-ink has-[:checked]:text-ground has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue"
+          >
+            <input type="radio" name={name} value={k} checked={value === k} onChange={() => onChange(k)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+            {options[k]}
+          </label>
+        ))}
+      </div>
+      {children}
+    </fieldset>
+    </div>
+  );
+}
 
 interface Props {
   theme: ThemeChoice;
@@ -124,45 +165,14 @@ export function SettingsPanel({
   onClearStats,
 }: Props) {
   return (
-    <div className="flex flex-col gap-6">
-      <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-label font-bold">Theme</legend>
-        {(Object.keys(THEME_LABELS) as ThemeChoice[]).map((t) => (
-          <label
-            key={t}
-            className="flex min-h-12 cursor-pointer items-center gap-3 text-body"
-          >
-            <input
-              type="radio"
-              name="theme"
-              value={t}
-              checked={theme === t}
-              onChange={() => onTheme(t)}
-              className="size-6 shrink-0 accent-ink"
-            />
-            {THEME_LABELS[t]}
-          </label>
-        ))}
-      </fieldset>
-      <fieldset className="flex flex-col gap-1" aria-describedby="caption-size-hint">
-        <legend className="mb-1 text-label font-bold">Caption size</legend>
-        {CAPTION_SIZES.map((size) => (
-          <label key={size} className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-            <input
-              type="radio"
-              name="caption-size"
-              value={size}
-              checked={captionSize === size}
-              onChange={() => onCaptionSize(size)}
-              className="size-6 shrink-0 accent-ink"
-            />
-            {SIZE_LABELS[size]}
-          </label>
-        ))}
+    // Hairlines between the groups, and one rhythm: 24 px above and below each.
+    <div className="flex flex-col divide-y divide-edge [&>*]:py-6 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+      <Segmented legend="Theme" name="theme" value={theme} options={THEME_LABELS} onChange={onTheme} />
+      <Segmented legend="Caption size" name="caption-size" value={captionSize} options={SIZE_LABELS} onChange={onCaptionSize} describedBy="caption-size-hint">
         <p id="caption-size-hint" className="text-label text-muted">
           Changes the other person&apos;s captions and the lines in the conversation.
         </p>
-      </fieldset>
+      </Segmented>
       {onVoice && (
         <div className="flex flex-col gap-1">
           <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2">
@@ -191,6 +201,7 @@ export function SettingsPanel({
           </p>
         </div>
       )}
+      <div>
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 text-label font-bold">Tone of the quick lines</legend>
         {FLOOR_TONES.map((tone) => (
@@ -213,6 +224,7 @@ export function SettingsPanel({
           </div>
         ))}
       </fieldset>
+      </div>
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input

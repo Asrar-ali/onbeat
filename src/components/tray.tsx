@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
  */
 export function Tray({ children }: { children: ReactNode }) {
   return (
-    <div className="tray flex shrink-0 flex-col lg:max-h-full lg:w-2/5 lg:max-w-[32.5rem] lg:self-start lg:overflow-y-auto gap-3 rounded-[1.375rem] border-2 border-edge bg-surface p-3 shadow-tray sm:p-4 max-lg:-mx-4 max-lg:rounded-t-3xl max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-[calc(env(safe-area-inset-bottom)+0.75rem)] max-lg:max-h-[66dvh] max-lg:min-h-0 max-lg:shrink max-lg:overflow-y-auto short:max-h-[60dvh] short:min-h-0 short:shrink short:overflow-y-auto">
+    <div className="tray flex shrink-0 flex-col lg:max-h-full lg:w-2/5 lg:max-w-[32.5rem] lg:self-start lg:overflow-y-auto gap-3 rounded-card border border-edge bg-surface p-3 shadow-tray sm:p-4 max-lg:-mx-4 max-lg:rounded-t-sheet max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-[calc(env(safe-area-inset-bottom)+0.75rem)] max-lg:max-h-[66dvh] max-lg:min-h-0 max-lg:shrink max-lg:overflow-y-auto short:max-h-[60dvh] short:min-h-0 short:shrink short:overflow-y-auto">
       {children}
     </div>
   );

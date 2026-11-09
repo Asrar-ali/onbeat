@@ -47,7 +47,7 @@ export function ResearchSection({ profileId, kv, ability, saveFile, config = get
 
   return (
     <section aria-labelledby="research-heading" className="flex flex-col gap-3">
-      <h2 id="research-heading" className="text-label font-bold">
+      <h2 id="research-heading" tabIndex={-1} className="text-label font-bold outline-none">
         Research study
       </h2>
       {!study && step !== "joining" && (

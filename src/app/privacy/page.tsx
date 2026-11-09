@@ -21,7 +21,7 @@ export default function PrivacyPage() {
 
       <Section title="What leaves this device" id="leaves-device">
         <P>These are all the ways words or sound leave your device. Each one happens only for the feature named.</P>
-        <dl className="flex max-w-[60ch] flex-col gap-4 text-body">
+        <dl className="flex max-w-[65ch] flex-col gap-4 text-body">
           {leavesDeviceItems("server").map(([feature, sentence]) => (
             <div key={feature}>
               <dt className="font-bold">{feature}</dt>

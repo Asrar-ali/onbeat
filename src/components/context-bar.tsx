@@ -24,13 +24,13 @@ interface Props {
 }
 
 const nameOf = (n: Note) => n.entities[0] ?? n.text;
-const chip = "min-h-12 w-full min-w-0 max-w-[16rem] truncate rounded-full border-2 border-edge bg-raised pr-3 pl-10 text-body font-semibold text-ink shadow-lift";
+const chip = "min-h-12 w-full min-w-0 max-w-[20rem] truncate rounded-full border-2 border-edge bg-raised pr-3 pl-10 text-body font-semibold text-ink shadow-lift";
 const field = "min-h-12 w-full rounded-control border-2 border-muted bg-raised px-3 text-body text-ink";
 
 function PlaceSelect({ places, placeId, partnerId, onChange, className }: Props & { className: string }) {
   return (
     <select className={className} value={placeId ?? ""} onChange={(e) => onChange(e.target.value || undefined, partnerId)}>
-      <option value="">Not set</option>
+      <option value="">No place set</option>
       {places.map((p) => (
         <option key={p.id} value={p.id}>
           {nameOf(p)}
@@ -128,7 +128,7 @@ export function ContextButton(props: Props) {
   const [open, setOpen] = useState(false);
   const place = props.places.find((p) => p.id === props.placeId);
   const person = props.people.find((p) => p.id === props.partnerId);
-  const placeName = place ? nameOf(place) : "No place";
+  const placeName = place ? nameOf(place) : "No place set";
   const personName = person ? nameOf(person) : "Someone new";
   const packLabel = packById(props.packId)?.label;
   return (
@@ -137,23 +137,22 @@ export function ContextButton(props: Props) {
         type="button"
         aria-label={`Where and who: ${placeName}, ${personName}${packLabel ? `, ${packLabel}` : ""}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full items-center gap-2 rounded-control border-2 border-edge bg-raised px-4 text-left text-body font-semibold shadow-lift"
+        className="flex min-h-12 w-full items-center gap-x-3 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body"
       >
-        <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted" />
-        <span className="truncate">{placeName}</span>
-        <span aria-hidden="true" className="text-muted">
-          ·
+        {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
+        <span className="flex min-w-0 items-start gap-1.5">
+          <MapPin aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{placeName}</span>
         </span>
-        <User aria-hidden="true" size={20} className="shrink-0 text-muted" />
-        <span className="truncate">{personName}</span>
+        <span className="flex min-w-0 items-start gap-1.5">
+          <User aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{personName}</span>
+        </span>
         {packLabel && (
-          <>
-            <span aria-hidden="true" className="text-muted">
-              ·
-            </span>
-            <Stethoscope aria-hidden="true" size={20} className="shrink-0 text-muted" />
-            <span className="truncate">{packLabel}</span>
-          </>
+          <span className="flex min-w-0 items-start gap-1.5">
+            <Stethoscope aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
+            <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{packLabel}</span>
+          </span>
         )}
       </button>
       {props.offTheRecord && (

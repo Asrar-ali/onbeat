@@ -27,7 +27,7 @@ export function labelOf(entry: ScanEntry): string {
   const said = el.getAttribute("data-scan-label");
   if (said) return said;
   // The button that opens the menu is named for the profile ("Lena"); a switch user needs to hear what it does.
-  if (entry.group === "top" && el.hasAttribute("aria-expanded") && el.hasAttribute("aria-controls") && !/^more/i.test(el.getAttribute("aria-label") ?? "")) return "Menu";
+  if (entry.group === "top" && el.hasAttribute("aria-expanded") && el.hasAttribute("aria-controls") && !/^more\b/i.test(el.getAttribute("aria-label") ?? "")) return "Menu";
   const named = el.getAttribute("aria-label") ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent : null);
   return (named ?? visibleText(el)).replace(/\s+/g, " ").trim() || "Control";
 }

@@ -917,7 +917,7 @@ function Screen() {
   const showMenu = view !== "loading" && (profiles.length > 0 || demo !== null);
   /** The Emergency button is on every main screen once a profile (or a demo) is open, never on setup or the demo picker. */
   const showEmergency = memory !== null && view !== "loading" && view !== "setup" && view !== "demo-picker";
-  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2" /> : null;
+  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2" labelled /> : null;
   // Setup and the demo picker can go back only to something that is open.
   const back = memory ? () => setView("conversation") : undefined;
 
@@ -951,6 +951,15 @@ function Screen() {
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
   );
   const openTheySaid = () => setTheySaidOpen(true);
+  /** Settings, scrolled to the Research study section (it is mounted once the panel has opened). */
+  const openResearch = () => {
+    setSettingsOpen(true);
+    window.setTimeout(() => {
+      const heading = document.getElementById("research-heading");
+      heading?.scrollIntoView({ block: "start" });
+      heading?.focus({ preventScroll: true });
+    }, 60);
+  };
 
   return (
     <CapacityProvider value={capacityValue}>
@@ -1001,6 +1010,7 @@ function Screen() {
                 onRecord={demo ? undefined : () => goTo("record")}
                 compact={!roomy}
                 onSettings={roomy ? undefined : () => setSettingsOpen(true)}
+                onResearch={demo ? undefined : openResearch}
                 onNewConversation={!roomy && inConversation && conversationStarted ? newConversation : undefined}
                 extras={roomy ? undefined : [...(askAction ? [askAction] : []), ...moreActions]}
                 note={!roomy && sharing ? "sharing on their phone" : undefined}
