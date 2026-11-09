@@ -371,7 +371,8 @@ describe("runAgentTurn", () => {
 });
 
 describe("the no-invention gate (UX-01)", () => {
-  const raj = () => request({ messages: [{ role: "user", content: "physio tomorrow arm worse night" }], notes: [] });
+  // The person's line in its own clause: "My arm is worse at night." says the same thing as "arm worse at night".
+  const raj = () => request({ messages: [{ role: "user", content: "physio tomorrow, arm worse at night" }], notes: [] });
   const script = { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] };
 
   async function asked(req: AgentTurnRequest) {
@@ -399,15 +400,14 @@ describe("the no-invention gate (UX-01)", () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask);
-    // "Physio" alone leaves out the clause's "worse", so under the conservative rule it is not the person's title either.
-    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "My script", lines: ["My arm is worse at night."] } });
+    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "Physio", lines: ["My arm is worse at night."] } });
   });
 
   it("saves exactly the lines the person kept, edits included", async () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask, [{ i: 0 }, { i: 1, text: "My arm aches at night." }]);
-    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "My script", lines: ["My arm is worse at night.", "My arm aches at night."] } });
+    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "Physio", lines: ["My arm is worse at night.", "My arm aches at night."] } });
   });
 
   it("refuses kept lines that are not among those proposed (review: kept is a subset)", async () => {
@@ -431,7 +431,7 @@ describe("the no-invention gate (UX-01)", () => {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", { title: "Raj's stroke recovery", lines: ["My arm is worse at night."] }), finish("tool-calls")]]) });
     const ask = (await collect(raj())).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.args).toEqual({ title: "My script", lines: ["My arm is worse at night."] });
+    expect(ask.action.args).toEqual({ title: expect.stringMatching(/^My script, \d{1,2} [A-Z][a-z]{2}$/), lines: ["My arm is worse at night."] });
   });
 
   it("asks even when saving is set to happen without asking, if a line was added", async () => {

@@ -98,6 +98,8 @@ function checkOne(note: DraftNote, doc: string, date: Date | null): Checked {
   }
 
   const medicines = medicinesIn(text);
+  // One note per medicine (the prompt asks for that): a note naming two can swap their doses unseen.
+  if (new Set(medicines.map((m) => medicineTerm(m))).size > 1) return { ok: false };
   if (medicines.length && !/allerg/i.test(text)) {
     if (!medicines.every((m) => claimSupported(m, doc))) return { ok: false };
     // The dose and how often must be exactly what the document says about that medicine: not anywhere

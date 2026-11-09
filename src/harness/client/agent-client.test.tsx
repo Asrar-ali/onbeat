@@ -449,6 +449,22 @@ describe("useAgentSession: a request that takes too long, and the lines the pers
     expect(bodies[1].messages.filter((m) => m.role === "user")).toEqual([{ role: "user", content: "physio tomorrow" }]);
   });
 
+  it("sends the person's saved words as their own, but not in private mode (round 3)", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const ownWords = async () => ["I need help. Call Maria."];
+    const open = renderHook(() => useAgentSession("p1", { ...d, ownWords }));
+    await waitFor(() => expect(open.result.current.status).toBe("idle"));
+    act(() => open.result.current.send("help"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    expect(bodies[0].ownWords).toEqual(["I need help. Call Maria."]);
+    const quiet = renderHook(() => useAgentSession("p2", { ...d, ownWords, privateMode: true }));
+    await waitFor(() => expect(quiet.result.current.status).toBe("idle"));
+    act(() => quiet.result.current.send("help"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[1].ownWords).toBeUndefined();
+  });
+
   it("sends the kept lines with the yes, and records what the browser was really given to save", async () => {
     const script: ProposedAction = { id: "c1", tool: "script.prepare", tier: "local", args: { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] }, summary: "s", preview: "p" };
     replies = [

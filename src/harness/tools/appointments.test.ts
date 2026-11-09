@@ -45,12 +45,12 @@ describe("visit.prepare", () => {
       questions: ["Is swallowing harder at dinner?"],
       medications: ["baclofen 10 mg"],
       changes: ["Swallowing is harder at dinner."],
-    });
+    }, ctx({ userTexts: ["swallowing is harder at dinner"] }));
     expect(sheet).toEqual({ questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] });
   });
 
   it("leaves a question or change OnBeat wrote off the sheet, and offers it unticked with where it came from", async () => {
-    const sheet = await run("visit.prepare", { questions: ["Can I walk further?"], medications: [], changes: ["Swallowing is harder at dinner.", "My arm pain is worse."] });
+    const sheet = await run("visit.prepare", { questions: ["Can I walk further?"], medications: [], changes: ["Swallowing is harder at dinner.", "My arm pain is worse."] }, ctx({ userTexts: ["swallowing is harder at dinner"] }));
     expect(sheet).toEqual({
       questions: [],
       medications: [],

@@ -11,7 +11,7 @@ import type { ModelEntry } from "@/harness/router/types";
  * - "/draft <text>": calls message_draft
  * - "/script <title>: <line> | <line>": calls script_prepare
  * - "help me write what to tell my physio ...": calls script_prepare with a short physio script
- * - "physio tomorrow arm worse night": calls script_prepare with the person's line and one that adds
+ * - "physio tomorrow, arm worse at night": calls script_prepare with the person's line and one that adds
  *   "pain" (the no-invention gate tags it Added by OnBeat)
  * - "/wait": never answers (the browser's time limit and Cancel)
  * - a document (untrusted text with lines like "Name: ____"): document_read and form_extract, then
@@ -147,7 +147,7 @@ function answer(prompt: Prompt): StreamPart[] {
   if (!command && /^help me write what to tell my physio/i.test(said)) {
     return callChunks("script_prepare", { title: "Physio", lines: ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"] });
   }
-  if (!command && /^physio tomorrow arm worse night$/i.test(said)) {
+  if (!command && /^physio tomorrow,? arm worse (?:at )?night$/i.test(said)) {
     return callChunks("script_prepare", { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] });
   }
   if (command === "script") {

@@ -130,6 +130,18 @@ describe("core tools", () => {
     expect(groundLine(t.lines!(invented)[0], ctx()).source).toBe("added");
   });
 
+  it("keeps a title whose words the person typed in order, else a dated plain one (round 3)", () => {
+    const t = getTool("script.prepare")!;
+    const c = ctx({ userTexts: ["physio tomorrow arm worse night"], localNow: "2026-11-09T10:00" });
+    const title = (x: string) => t.normalize!(t.args.parse({ title: x, lines: ["Hi."] }), c).title;
+    expect(title("Physio tomorrow")).toBe("Physio tomorrow");
+    expect(title("Physio")).toBe("Physio");
+    expect(title("Tomorrow physio")).toBe("My script, 9 Nov");
+    expect(title("Physio visit")).toBe("My script, 9 Nov");
+    // The same answer on the approval turn.
+    expect(title("My script, 9 Nov")).toBe("My script, 9 Nov");
+  });
+
   it("keeps only the lines the person kept, and refuses to save none", () => {
     const t = getTool("script.prepare")!;
     const args = t.args.parse({ title: "Physio", lines: ["A.", "B."] });

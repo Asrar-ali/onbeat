@@ -99,4 +99,12 @@ describe("checkDocumentNotes: dose and how often exactly as given for that medic
     expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg twice daily." }], line).dropped).toBe(1);
     expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 40 mg once daily." }], line).dropped).toBe(1);
   });
+
+  it("drops a note that names more than one medicine, even with each dose right (round 3)", () => {
+    const doc = "Aspirin 81 mg once daily.\nAtorvastatin 40 mg twice daily.";
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg once daily and atorvastatin 40 mg twice daily." }], doc).dropped).toBe(1);
+    // Swapped between the two: still dropped.
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 40 mg twice daily and atorvastatin 81 mg once daily." }], doc).dropped).toBe(1);
+    expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg once daily." }], doc).dropped).toBe(0);
+  });
 });

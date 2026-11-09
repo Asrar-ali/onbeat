@@ -311,7 +311,8 @@ export class AgentSession {
     const lastUser = [...this.messages].reverse().find((m) => m.role === "user" && !m.untrusted)?.content ?? "";
     const notes = (await memory.searchNotes(lastUser, { now: new Date() }, AGENT_LIMITS.notes)).map((n) => ({ id: n.id, kind: n.kind, text: n.text.slice(0, 2000) }));
     const pack = typeof this.deps.pack === "function" ? this.deps.pack() : this.deps.pack;
-    const ownWords = (await this.deps.ownWords?.().catch(() => [])) ?? [];
+    // Not sent in private mode: there the conversation is all that goes.
+    const ownWords = this.deps.privateMode ? [] : ((await this.deps.ownWords?.().catch(() => [])) ?? []);
     const body: AgentTurnRequest = {
       sessionId: this.sessionId,
       messages: this.messages.slice(-AGENT_LIMITS.messages),
@@ -448,11 +449,12 @@ function browserDeps(profileId: string): AgentSessionDeps {
     },
     kv: idbKeyValue(),
     online: () => typeof navigator === "undefined" || navigator.onLine !== false,
-    // The emergency message, only once the person has saved one in Settings.
+    // The emergency message, only once the person has saved one of their own in Settings (not the default).
     async ownWords() {
-      const { emergencyKey } = await import("@/harness/emergency/store");
+      const { emergencyKey, DEFAULT_EMERGENCY_MESSAGE } = await import("@/harness/emergency/store");
       const card = await idbKeyValue().get<{ message?: unknown }>(emergencyKey(profileId));
-      return typeof card?.message === "string" && card.message.trim() ? [card.message.trim()] : [];
+      const message = typeof card?.message === "string" ? card.message.trim() : "";
+      return message && message !== DEFAULT_EMERGENCY_MESSAGE ? [message] : [];
     },
   };
 }

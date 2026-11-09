@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
-import { addedFact, groundLine, type GroundSources, type ReviewLine } from "@/harness/policy/grounding";
+import { addedFact, groundLine, titleFromPerson, type GroundSources, type ReviewLine } from "@/harness/policy/grounding";
 import { checkSpoken, HEALTH_PACKS, HEALTH_REJECTED, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
 import { PHONE } from "@/lib/phone";
@@ -71,12 +71,25 @@ export function sentences(text: string): string[] {
   return all.length <= MAX_LINES ? all : [...all.slice(0, MAX_LINES - 1), all.slice(MAX_LINES - 1).join(" ")];
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "My script, 9 Nov": a plain script title that still tells one script from another. On the person's clock. */
+export function datedScriptTitle(ctx: ToolContext): string {
+  const m = ctx.localNow ? /^\d{4}-(\d{2})-(\d{2})/.exec(ctx.localNow) : null;
+  const d = m ? { day: Number(m[2]), month: Number(m[1]) - 1 } : { day: new Date().getDate(), month: new Date().getMonth() };
+  return `My script, ${d.day} ${MONTHS[d.month]}`;
+}
+const DATED_SCRIPT = /^My script, \d{1,2} [A-Z][a-z]{2}$/;
+
 /**
- * A label (a script's or message's title) the person didn't give is replaced by a plain one, so no
- * words of OnBeat's ride along unticked. A title is title case, not a sentence: it is read in lower case.
+ * A label (a script's or message's title) is kept only if its words come, in order, from one thing
+ * the person typed (or their saved words); otherwise it is replaced by a plain one, so no words of
+ * OnBeat's ride along unticked. A title is a label, not a sentence: the meaning-word rule doesn't apply.
+ * Gives the same answer twice: a plain title stays as it is.
  */
 export function plainTitle(title: string, fallback: string, ctx: ToolContext): string {
-  return groundLine(title.toLowerCase(), groundSources(ctx)).source === "you" ? title : fallback;
+  if (title === fallback || DATED_SCRIPT.test(title)) return title;
+  return titleFromPerson(title, groundSources(ctx).userTexts) ? title : fallback;
 }
 
 /** Refuses a line too long to say. */
@@ -165,7 +178,7 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   where: "client",
   args: ScriptPrepareArgs,
   // A title the person didn't give becomes "My script".
-  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "My script", ctx) }),
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, datedScriptTitle(ctx), ctx) }),
   // A line too long to say is refused (again after the person edits it); the rest are tagged, never silently saved.
   async precheck(args, ctx) {
     checkWords(args.lines, ctx.maxReplyWords);

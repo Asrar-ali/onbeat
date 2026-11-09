@@ -39,16 +39,29 @@ const SYMPTOMS: [string, RegExp][] = [
   ["injury", /^(?:injur\w*|sprain\w*|fractur\w*|tremors?)$/],
 ];
 
-/** Words that carry no fact of their own, so a line may add them. Negation is judged by meaningGuard instead. */
+/**
+ * Words that say nothing of their own once contractions are expanded: articles, the first person
+ * (my, me and I are one person, so "arm worse" and "My arm is worse" match), the verbs to be, have
+ * and do, plain modals, courtesy words. Third persons ("my son") and "you" are words of substance.
+ * Words that change meaning (just, if, might, may, was) are not filler: they are counted below.
+ */
 const FILLER = new Set(
   (
-    "i me my mine myself you your yours we our us it its it's this that these those the a an and or but so if then than " +
-    "to of in on at by for with from about into over up out as is am are was were be been being do does did done " +
-    "have has had having will would can could should shall may might must just very really quite please thanks thank " +
-    "hi hello hey ok okay yes yeah sure feel feels feeling felt get gets got getting there here what when where who " +
-    "how why which also too some any let lets let's now i'm i've i'll i'd you're you've we're it'll that's there's " +
-    "not no don't doesn't didn't can't cannot won't isn't aren't wasn't weren't haven't hasn't never like"
+    "i me my mine myself it its this that these those the a an and or so then " +
+    "to of in on at by for with from about into over up out as is am are be been being do does did done " +
+    "have has having will would can could should shall must very please thanks thank " +
+    "hi hello hey ok okay yes yeah sure feel feels feeling felt get gets got getting there here " +
+    "also too some any let us now like actually well oh um uh"
   ).split(" "),
+);
+
+/**
+ * Words that change what a sentence says without being its subject: negations (the meaning guard's
+ * own list), limiters, hedges, conditions, modals of doubt and the past. A line is the person's only
+ * if it has exactly as many of each as the clause they typed.
+ */
+const MEANING = new Set(
+  "unable rarely seldom hardly barely stopped without less fewer only just almost mostly nearly really slightly bit if unless maybe might may think probably perhaps past usedto nolonger".split(" "),
 );
 
 /** One form for "nights" and "night", "hurting" and "hurts", "stiffness" and "stiff". */
@@ -69,104 +82,129 @@ export function symptomOf(word: string): string | undefined {
   return SYMPTOMS.find(([, re]) => re.test(w))?.[0];
 }
 
-const stems = (texts: string[]) => new Set(texts.flatMap((t) => tokenize(t)).map(stem));
+
+const EXPAND: Record<string, string[]> = {
+  "can't": ["can", "not"], cant: ["can", "not"], cannot: ["can", "not"], "won't": ["will", "not"], wont: ["will", "not"],
+  "ain't": ["is", "not"], aint: ["is", "not"], "i'm": ["i", "am"], im: ["i", "am"], "let's": ["let", "us"],
+};
+const NT_FREE = /^(is|are|was|were|do|does|did|have|has|had|could|would|should|must)nt$/;
 
 /**
- * Words that carry a line's meaning beyond its facts: the negations (the meaning guard's own list),
- * limiters and comparisons. A line is the person's only if it has exactly the same ones as the
- * clause it came from.
+ * The words of a text with every contraction written out ("isn't" and "isnt" are "is not", "I'll" is
+ * "I will"), "was"/"were"/"used to" marked as the past, and "no longer", "a bit" kept as one word.
  */
-const MEANING = new Set(
-  "unable rarely seldom hardly barely stopped without less fewer worse worst better best more most easier harder than before after always sometimes usually often never".split(" "),
-);
+function words(text: string): string[] {
+  const out: string[] = [];
+  for (const t of tokenize(text)) {
+    const fixed = EXPAND[t];
+    if (fixed) out.push(...fixed);
+    else if (/n't$/.test(t)) out.push(t.slice(0, -3), "not");
+    else if (NT_FREE.test(t)) out.push(t.slice(0, -2), "not");
+    else if (/'(ll|ve|d|re|s)$/.test(t)) {
+      const [, base, end] = /^(.*)'(ll|ve|d|re|s)$/.exec(t)!;
+      out.push(base, { ll: "will", ve: "have", d: "would", re: "are", s: "is" }[end]!);
+    } else out.push(t);
+  }
+  const joined: string[] = [];
+  for (let i = 0; i < out.length; i++) {
+    const [w, next] = [out[i], out[i + 1]];
+    const pair = w === "no" && next === "longer" ? "nolonger" : w === "used" && next === "to" ? "usedto" : w === "a" && next === "bit" ? "bit" : null;
+    if (pair) {
+      joined.push(pair);
+      i++;
+    } else joined.push(w === "was" || w === "were" ? "past" : w);
+  }
+  return joined;
+}
 
-/** The meaning words of a text: every form of not is "not"; "no longer" is one word. */
-function meaningWords(text: string): Set<string> {
-  const toks = tokenize(text);
-  const out = new Set<string>();
-  toks.forEach((t, i) => {
-    if (t === "longer" && toks[i - 1] === "no") return;
-    if (t === "no" && toks[i + 1] === "longer") {
-      out.add("no longer");
-      return;
-    }
-    const neg = negationWord(t);
-    if (neg) out.add(neg);
-    else if (MEANING.has(t)) out.add(t);
-  });
+/** The meaning words of a text, counted: every form of not is "not". */
+function meaningCount(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const w of words(text)) {
+    const m = negationWord(w) ?? (MEANING.has(w) ? w : null);
+    if (m) out.set(m, (out.get(m) ?? 0) + 1);
+  }
   return out;
 }
 
-/** Words of substance: not filler, not a negation, not a number. */
-const contentWords = (text: string) => tokenize(text).filter((w) => !FILLER.has(w) && !negationWord(w) && !/^\d/.test(w));
+const sameCount = (a: Map<string, number>, b: Map<string, number>) => a.size === b.size && [...a].every(([k, n]) => b.get(k) === n);
 
-/** A turn or note in clauses: split at , ; . ! ? and at "but", "and", "though". */
+/** Words of substance, stemmed: not filler, not a meaning word, not a number. */
+const content = (text: string) => words(text).filter((w) => !FILLER.has(w) && !negationWord(w) && !MEANING.has(w) && !/^\d/.test(w)).map(stem);
+
+/** A turn or note in clauses: split at , ; . ! ? and at "but" only ("and" and "or" keep a clause whole). */
 const clausesOf = (text: string) =>
   text
-    .split(/[,;.!?\n]+|\b(?:but|and|though|although)\b/i)
+    .split(/[,;.!?\n]+|\bbut\b/i)
     .map((c) => c.trim())
     .filter(Boolean);
 
-interface Clause {
-  text: string;
-  /** Which source (turn or note) it is from: later wins a tie, so a correction beats what it corrects. */
-  turn: number;
-  index: number;
-}
-
-/**
- * The clause a line was built from: the one sharing most of its words of substance (filler doesn't
- * count); on a tie the latest. With no word of substance in the line, any shared word decides.
- */
-function sourceClause(text: string, sources: string[]): Clause | undefined {
-  const content = new Set(contentWords(text).map(stem));
-  const any = new Set(tokenize(text).map(stem));
-  const mine = content.size ? content : any;
-  let best: { clause: Clause; shared: number } | undefined;
-  sources.forEach((src, turn) =>
-    clausesOf(src).forEach((c, index) => {
-      const shared = new Set(tokenize(c).map(stem).filter((w) => mine.has(w))).size;
-      if (shared > 0 && shared >= (best?.shared ?? 0)) best = { clause: { text: c, turn, index }, shared };
-    }),
-  );
-  return best?.clause;
-}
-
-const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
-
-/** "A worse than B" is not "B worse than A": the words of substance they share come in the same order. */
+/** "A worse than B" is not "B worse than A": the words of substance come in the same order. */
 function sameOrder(line: string, clause: string): boolean {
   if (!/\bthan\b/i.test(line) && !/\bthan\b/i.test(clause)) return true;
-  const theirs = contentWords(clause).map(stem);
-  const shared = contentWords(line)
-    .map(stem)
-    .filter((w) => theirs.includes(w));
-  const order = shared.map((w) => theirs.indexOf(w));
-  return order.every((v, i) => i === 0 || v >= order[i - 1]);
+  const a = content(line);
+  const b = content(clause);
+  return a.length === b.length && a.every((w, i) => w === b[i]);
+}
+
+/** Says the same thing: the same words of substance both ways, the same meaning words counted, comparisons the same way round. */
+function sameThing(line: string, clause: string): boolean {
+  const a = new Set(content(line));
+  const b = new Set(content(clause));
+  const both = a.size === b.size && [...a].every((w) => b.has(w));
+  // With no word of substance ("Yes."), every word must match, both ways.
+  const all = (x: string, y: string) => words(x).every((w) => words(y).includes(w));
+  const bare = a.size > 0 || (all(line, clause) && all(clause, line));
+  return both && bare && sameCount(meaningCount(line), meaningCount(clause)) && sameOrder(line, clause);
+}
+
+interface Clause {
+  text: string;
+  /** Which turn it is from: a later turn corrects an earlier one. */
+  turn: number;
+}
+
+const allClauses = (sources: string[]): Clause[] => sources.flatMap((src, turn) => clausesOf(src).map((text) => ({ text, turn })));
+
+/**
+ * The latest clause that says the same thing as the line, unless a later turn says something else
+ * about the same words (a correction: "actually arm not worse"). Undefined when there is none.
+ */
+function sameClause(line: string, sources: string[]): Clause | undefined {
+  const clauses = allClauses(sources);
+  const match = clauses.filter((c) => sameThing(line, c.text)).at(-1);
+  if (!match) return undefined;
+  const mine = new Set(content(line));
+  const corrected = clauses.some((c) => c.turn > match.turn && content(c.text).some((w) => mine.has(w)) && !sameCount(meaningCount(c.text), meaningCount(line)));
+  return corrected ? undefined : match;
 }
 
 /**
- * Whether the line changes the meaning of the clause it was built from: a "no" or "not" added or
- * dropped, a limiter or comparison added or dropped, or a comparison turned round. Null when it
- * keeps it (or nothing it shares words with exists, which the other checks judge).
+ * Why a line is not what the person said, when the reason is a meaning word: a "no" or "not" added
+ * or dropped, or a limiter, hedge, condition or the past changed, against the clause sharing most
+ * words with it (the latest on a tie). Null when no clause shares a word, or none of those changed.
  */
 export function meaningChange(text: string, sources: string[]): "no or not" | "dropped no" | "changed" | null {
-  const from = sourceClause(text, sources);
-  if (!from) return null;
-  const line = meaningWords(text);
-  const theirs = meaningWords(from.text);
-  const negs = (set: Set<string>) => [...set].filter((w) => negationWord(w) || w === "no longer");
-  if (negs(line).some((w) => !theirs.has(w))) return "no or not";
-  if (negs(theirs).some((w) => !line.has(w))) return "dropped no";
-  // A comparison or limiter the clause doesn't have, or one turned round. (One the line leaves out makes it not the person's, without a reason to show.)
-  if ([...line].some((w) => !theirs.has(w)) || !sameOrder(text, from.text)) return "changed";
+  const mine = new Set(content(text));
+  let best: { clause: Clause; shared: number } | undefined;
+  for (const c of allClauses(sources)) {
+    const shared = new Set(content(c.text).filter((w) => mine.has(w))).size;
+    if (shared > 0 && shared >= (best?.shared ?? 0)) best = { clause: c, shared };
+  }
+  if (!best) return null;
+  const line = meaningCount(text);
+  const theirs = meaningCount(best.clause.text);
+  const negs = (m: Map<string, number>) => [...m].filter(([w]) => negationWord(w) || w === "nolonger");
+  if (negs(line).some(([w, n]) => (theirs.get(w) ?? 0) < n)) return "no or not";
+  if (negs(theirs).some(([w, n]) => (line.get(w) ?? 0) < n)) return "dropped no";
+  if (!sameCount(line, theirs) || !sameOrder(text, best.clause.text)) return "changed";
   return null;
 }
 
 /**
- * The first fact the line adds that the person's words and notes do not back: a symptom, or (from
- * meaningGuard and the reply guard) a negation, number, name, health word or date. Null when it adds none.
- * Used to refuse a message or tag a line; it never rewrites one.
+ * The first fact the line adds that the person's words and notes do not back: a symptom, a change of
+ * meaning, or (from meaningGuard and the reply guard) a negation, number, name, health word or date.
+ * Null when it adds none. Used to refuse a message or tag a line; it never rewrites one.
  */
 export function addedFact(text: string, src: GroundSources): string | null {
   const notes = src.notes.map((n) => n.text);
@@ -189,26 +227,34 @@ export function addedFact(text: string, src: GroundSources): string | null {
 }
 
 /**
- * Where one line comes from, for the approval card: see LineSource. "You said this" is conservative:
- * every word of substance is in ONE clause of ONE thing the person typed (the clause sharing most;
- * the latest on a tie), with the same negations, limiters and comparisons, in the same order. When
- * in doubt a line is added, and unticked.
+ * Where one line comes from, for the approval card: see LineSource. "You said this" only when the
+ * line says the same thing as one clause the person typed, checked both ways: the same words of
+ * substance (contractions written out, my/me/I one person, simple endings ignored), the same
+ * negations, limiters, hedges, conditions and tense counted, comparisons the same way round, and no
+ * later turn saying otherwise. Anything else is added, and unticked.
  */
 export function groundLine(text: string, src: GroundSources): ReviewLine {
   const detail = addedFact(text, src);
   if (detail) return { text, source: "added", detail };
-  const content = contentWords(text);
-  const from = sourceClause(text, src.userTexts);
-  if (from) {
-    const theirs = stems([from.text]);
-    // With no word of substance ("Yes, I do."), every word must be one they typed in that clause.
-    const covered = content.length ? content.every((w) => theirs.has(stem(w))) : tokenize(text).every((w) => theirs.has(stem(w)));
-    const same = sameSet(meaningWords(text), meaningWords(from.text)) && sameOrder(text, from.text);
-    if (covered && same) return { text, source: "you" };
-  }
-  const known = stems([...src.userTexts, ...src.notes.map((n) => n.text)]);
-  const own = stems(src.userTexts);
-  const missing = content.filter((w) => !own.has(stem(w)));
-  if (content.length && missing.length && content.every((w) => known.has(stem(w)))) return { text, source: "notes" };
+  if (sameClause(text, src.userTexts)) return { text, source: "you" };
+  const words = content(text);
+  const own = new Set(src.userTexts.flatMap(content));
+  const known = new Set([...src.userTexts, ...src.notes.map((n) => n.text)].flatMap(content));
+  if (words.length && words.some((w) => !own.has(w)) && words.every((w) => known.has(w))) return { text, source: "notes" };
   return { text, source: "added" };
+}
+
+/**
+ * A title is a label, not a sentence: it is the person's if its words come, in order, from one thing
+ * they typed ("Physio tomorrow" from "physio tomorrow arm worse night"). No meaning-word rule.
+ */
+export function titleFromPerson(title: string, userTexts: string[]): boolean {
+  const want = words(title).map(stem);
+  if (!want.length) return false;
+  return userTexts.some((t) => {
+    const have = words(t).map(stem);
+    let i = 0;
+    for (const w of have) if (w === want[i]) i++;
+    return i === want.length;
+  });
 }

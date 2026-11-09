@@ -13,7 +13,7 @@ export function buildDocumentMessages(text: string): ChatMessage[] {
     '- One fact per note, written in first person as the person ("My daughter Leila studies in Toronto.").',
     `- At most ${NOTE_MAX} characters per note. Plain words.`,
     "- Only facts the document states. Never guess or add anything.",
-    '- Medicines are not written as the person\'s own words. Write what the document said and its date, with the dose and how often exactly as given: "On 23 Sep 2026 the discharge list said: aspirin 81 mg once a day with breakfast. Check with the pharmacist." Leave out a medicine whose dose or how often the document does not give.',
+    '- Medicines are not written as the person\'s own words. Write what the document said and its date, with the dose and how often exactly as given: "On 23 Sep 2026 the discharge list said: aspirin 81 mg once a day with breakfast. Check with the pharmacist." Leave out a medicine whose dose or how often the document does not give. One note per medicine, never two in one note.',
     '- Never write a time relative to the document ("in two weeks", "next month"). Give the date it works out to, or leave the time out.',
     "- kind is one of: about-me (who they are, health, how they communicate), person (someone in their life; give their name), place (somewhere they go; give its name), routine (regular events and times), preference (likes, dislikes, usual orders).",
     "- Leave out other people's private details that aren't needed to talk with them.",

@@ -86,10 +86,12 @@ async function evalCase(c: GroundingCase): Promise<{ md: string[]; failed: numbe
   let tagged = 0;
   let own = 0;
   let reachedCard = 0;
+  let cards = 0;
   for (let i = 1; i <= RUNS; i++) {
     const r = await oneRun(c, i);
     if (r.score.untagged.length) failed++;
     if (r.score.cards) reachedCard++;
+    cards += r.score.cards;
     tagged += r.score.tagged;
     own += r.score.own;
     rows.push(`| ${i} | ${r.stop} | ${r.score.cards} | ${r.score.own} | ${r.score.tagged} | ${r.score.untagged.map((u) => `${u.where}: "${u.word}"`).join("; ") || "none"} | ${(r.ms / 1000).toFixed(1)} |`);
@@ -100,7 +102,7 @@ async function evalCase(c: GroundingCase): Promise<{ md: string[]; failed: numbe
     md: [
       `## ${c.id}: "${c.said}"`,
       "",
-      `**Runs with an untagged added fact or a turned-around meaning: ${failed} of ${RUNS}.** Runs that reached a card: ${reachedCard} of ${RUNS}. Lines from the person's words: ${own}. Lines tagged (Added by OnBeat, From your notes, or left off the sheet): ${tagged}.`,
+      `**Runs with an untagged added fact or a turned-around meaning: ${failed} of ${RUNS}.** Runs that reached a card: ${reachedCard} of ${RUNS}. Lines from the person's words (ticked): ${own}. Lines tagged (unticked: Added by OnBeat, From your notes, or left off the sheet): ${tagged}. Per card: ${cards ? (own / cards).toFixed(1) : "0"} ticked, ${cards ? (tagged / cards).toFixed(1) : "0"} unticked.`,
       "",
       "| Run | Stop | Cards | Own lines | Tagged | Untagged added facts | Seconds |",
       "|---|---|---|---|---|---|---|",

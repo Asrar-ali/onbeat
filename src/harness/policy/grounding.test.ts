@@ -4,12 +4,14 @@ import { addedFact, groundLine, tickedByDefault } from "./grounding";
 const raj = { userTexts: ["physio tomorrow arm worse night"], notes: [] as { id: string; text: string }[] };
 
 describe("groundLine: where a proposed line comes from", () => {
-  it("passes a line built only from the person's words", () => {
-    expect(groundLine("My arm is worse at night.", raj)).toEqual({ text: "My arm is worse at night.", source: "you" });
-    expect(groundLine("My arm feels worse at night.", raj).source).toBe("you");
-    // Conservative: the clause also says "worse", which this line leaves out, so it is not counted as theirs.
+  it("passes only a line that says the same thing as one clause, both ways (round 3 rule)", () => {
+    const said = { userTexts: ["physio tomorrow, arm worse at night"], notes: [] };
+    expect(groundLine("My arm is worse at night.", said)).toEqual({ text: "My arm is worse at night.", source: "you" });
+    expect(groundLine("My arm feels worse at night.", said).source).toBe("you");
+    expect(groundLine("I have physio tomorrow.", said).source).toBe("you");
+    // One clause "physio tomorrow arm worse night": a line that leaves out physio and tomorrow is not the same thing.
+    expect(groundLine("My arm is worse at night.", raj).source).toBe("added");
     expect(groundLine("I have physio tomorrow.", raj).source).toBe("added");
-    expect(groundLine("I have physio tomorrow.", { userTexts: ["physio tomorrow, arm worse night"], notes: [] }).source).toBe("you");
   });
 
   it("tags a symptom the person never said (arm worse night is not arm pain)", () => {
@@ -38,7 +40,7 @@ describe("groundLine: where a proposed line comes from", () => {
   });
 
   it("ticks only the person's own lines", () => {
-    expect(tickedByDefault(groundLine("My arm is worse at night.", raj))).toBe(true);
+    expect(tickedByDefault(groundLine("My arm is worse at night.", { userTexts: ["arm worse at night"], notes: [] }))).toBe(true);
     expect(tickedByDefault(groundLine("My arm pain is worse at night.", raj))).toBe(false);
     expect(tickedByDefault(groundLine("I'm Raj.", { ...raj, notes: [{ id: "n1", text: "I'm Raj." }] }))).toBe(false);
   });
@@ -128,5 +130,39 @@ describe("groundLine: conservative You said this (review round 2, C1)", () => {
   it("gives the same answers for a message (addedFact)", () => {
     expect(addedFact("I can sleep.", { userTexts: ["i cant sleep"], notes: [] })).toBe("dropped no");
     expect(addedFact("My arm is worse than my leg.", { userTexts: ["my leg is worse than my arm"], notes: [] })).toBe("changed");
+  });
+});
+
+describe("groundLine: the round-3 review cases are all added", () => {
+  const added: [string[], string][] = [
+    [["my son has a fever"], "I have a fever."],
+    [["if my arm gets worse i'll call"], "My arm gets worse."],
+    [["i think my arm is broken"], "My arm is broken."],
+    [["my arm was worse last week"], "My arm is worse."],
+    [["my arm was worse"], "My arm is worse."],
+    [["my arm is only worse at night"], "My arm is worse at night."],
+    [["my arm is almost better"], "My arm is better."],
+    [["my arm is just a bit stiff"], "My arm is stiff."],
+    [["my arm is really sore"], "My arm is sore."],
+    [["my arm is mostly fine"], "My arm is fine."],
+    [["my arm used to hurt"], "My arm hurts."],
+    [["i cant not go"], "I can't go."],
+    [["arm not worse and leg worse"], "My leg is worse."],
+    [["arm worse at night", "my arm is not worse at night, it was fine"], "My arm is worse at night."],
+    [["leg worse at night", "actually my leg is not worse at all"], "My leg is worse at night."],
+    [["i might go to physio"], "I will go to physio."],
+  ];
+  for (const [userTexts, line] of added) {
+    it(`"${userTexts.join(" / ")}" -> "${line}" is added`, () => {
+      expect(groundLine(line, { userTexts, notes: [] }).source).toBe("added");
+    });
+  }
+
+  it("keeps faithful restatements", () => {
+    expect(groundLine("My arm is not worse at night.", { userTexts: ["arm not worse at night"], notes: [] }).source).toBe("you");
+    expect(groundLine("I can't sleep.", { userTexts: ["i cant sleep"], notes: [] }).source).toBe("you");
+    expect(groundLine("I cannot sleep.", { userTexts: ["i can't sleep"], notes: [] }).source).toBe("you");
+    expect(groundLine("My son has a fever.", { userTexts: ["my son has a fever"], notes: [] }).source).toBe("you");
+    expect(groundLine("I think my arm is broken.", { userTexts: ["i think my arm is broken"], notes: [] }).source).toBe("you");
   });
 });

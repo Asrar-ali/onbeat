@@ -180,7 +180,8 @@ test("says you're offline, and the rest of OnBeat still works", async ({ page, c
 
 test("arm worse night: a line that adds pain arrives tagged and unticked, and the saved script lacks it (UX-01)", async ({ page }) => {
   await setUp(page);
-  await say(page, "physio tomorrow arm worse night");
+  // "arm worse at night" is a clause of its own, so "My arm is worse at night." says the same thing and arrives ticked.
+  await say(page, "physio tomorrow, arm worse at night");
   const card = page.getByRole("region", { name: "Needs your OK" });
   const own = card.getByRole("checkbox", { name: "My arm is worse at night." });
   const added = card.getByRole("checkbox", { name: "My arm pain is worse at night." });
@@ -196,10 +197,10 @@ test("arm worse night: a line that adds pain arrives tagged and unticked, and th
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Scripts" }).click();
-  // "Physio" alone leaves out what the person said about the arm, so the title is a plain one.
-  await expect(page.getByText("My script", { exact: true })).toBeVisible();
+  // "Physio" is a word the person typed, so it stays the title.
+  await expect(page.getByText("Physio", { exact: true })).toBeVisible();
   await expect(page.getByText("1 step", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Run My script" }).click();
+  await page.getByRole("button", { name: "Run Physio" }).click();
   await expect(page.getByText("My arm is worse at night.")).toBeVisible();
   await expect(page.getByText(/arm pain/)).toHaveCount(0);
 });
