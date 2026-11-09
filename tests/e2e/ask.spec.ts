@@ -85,6 +85,9 @@ test("asks first, shares only after Do it, gives a receipt and adds to your reco
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
 
+  // "/share" is part of what was typed, so the line is not word for word theirs: it arrives unticked, and Do it waits for a tick.
+  await expect(card.getByRole("button", { name: "Do it" })).toBeDisabled();
+  await card.getByRole("checkbox", { name: "Can I walk further?" }).check();
   await card.getByRole("button", { name: "Do it" }).click();
   await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Share again" })).toBeVisible();
