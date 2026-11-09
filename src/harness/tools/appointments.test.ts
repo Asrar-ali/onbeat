@@ -45,7 +45,7 @@ describe("visit.prepare", () => {
       questions: ["Is swallowing harder at dinner?"],
       medications: ["baclofen 10 mg"],
       changes: ["Swallowing is harder at dinner."],
-    }, ctx({ userTexts: ["swallowing is harder at dinner"] }));
+    }, ctx({ userTexts: ["swallowing is harder at dinner. is swallowing harder at dinner?"] }));
     expect(sheet).toEqual({ questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] });
   });
 

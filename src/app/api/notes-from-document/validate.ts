@@ -1,5 +1,5 @@
 import type { DraftNote } from "@/lib/profiles/notes";
-import { ALLERGENS, BODY_PARTS, doseClaims, doseSupported, healthTerm } from "@/lib/suggest/health-terms";
+import { ALLERGENS, BODY_PARTS, DOSE, doseClaims, doseSupported, healthTerm } from "@/lib/suggest/health-terms";
 import { claimSupported } from "@/lib/suggest/validate";
 import { normalize, tokenize } from "@/lib/text";
 
@@ -65,21 +65,60 @@ function medicinesIn(text: string): string[] {
   return tokenize(text).filter((w) => !!medicineTerm(w));
 }
 
+/** Words that say a medicine is not one to take now: it was stopped, held, changed, or is an old dose. */
+const NOT_CURRENT = /\b(?:stop|stops|stopped|stopping|was|previously|discontinue|discontinued|discontinuing|hold|holding|held|changed from)\b/i;
+const SENTENCE_END = /\.(?=\s|$)|[;!?]/g;
+
 /**
- * The stretch of the document about one medicine: from where it is named to where the next medicine
- * on that line is named. A dose or a how-often there belongs to it; one after the next name does not.
+ * Where the document names one medicine. `own` runs from the name to the next medicine named or the
+ * end of its sentence, on its line: a dose or how-often there is that medicine's. When it gives no
+ * dose (a name on one line, its dose on the next), the next line is joined, up to the next medicine
+ * named there or the end of its sentence: for that medicine only. `context` is `own` plus what comes
+ * before the name in its sentence ("Stop aspirin"), for the words that say it is not current.
  */
-function aboutMedicine(doc: string, medicine: string): string[] {
+function aboutMedicine(doc: string, medicine: string): { own: string; context: string }[] {
   const want = medicineTerm(medicine);
-  const out: string[] = [];
-  for (const line of doc.split(/\n+/)) {
-    const names = [...line.matchAll(/[\p{L}][\p{L}\d-]*/gu)].filter((m) => !!medicineTerm(m[0]));
+  const lines = doc.split(/\n+/);
+  const namesOn = (line: string) => [...line.matchAll(/[\p{L}][\p{L}\d-]*/gu)].filter((m) => !!medicineTerm(m[0]));
+  const ends = (line: string) => [...line.matchAll(SENTENCE_END)].map((m) => m.index! + 1);
+  const out: { own: string; context: string }[] = [];
+  lines.forEach((line, n) => {
+    const names = namesOn(line);
     names.forEach((m, k) => {
       if (medicineTerm(m[0]) !== want) return;
-      out.push(line.slice(m.index, names[k + 1]?.index ?? line.length));
+      const start = m.index!;
+      const sentenceStart = Math.max(0, ...ends(line).filter((e) => e <= start));
+      const stop = Math.min(line.length, ...ends(line).filter((e) => e > start), names[k + 1]?.index ?? line.length);
+      let own = line.slice(start, stop);
+      const next = lines[n + 1];
+      if (!doseClaims(own).length && next !== undefined && stop === line.length) {
+        own += ` ${next.slice(0, Math.min(next.length, ...ends(next), namesOn(next)[0]?.index ?? next.length))}`;
+      }
+      out.push({ own, context: `${line.slice(sentenceStart, start)}${own}` });
     });
-  }
+  });
   return out;
+}
+
+/** The how-often phrase that starts `text` once spaces and punctuation are skipped, if any. */
+function oftenAt(text: string): string | undefined {
+  const rest = normalize(text).replace(/^[\s,:;()\-–]*/, "");
+  const m = new RegExp(FREQUENCY.source, "i").exec(rest);
+  return m && m.index === 0 ? m[0] : undefined;
+}
+
+/** The how-often phrase that ends `text` once spaces and punctuation are skipped, if any. */
+function oftenBefore(text: string): string | undefined {
+  const rest = normalize(text).replace(/[\s,:;()\-–]*$/, "");
+  return [...rest.matchAll(FREQUENCY)].find((m) => m.index! + m[0].length === rest.length)?.[0];
+}
+
+/** True when the stretch gives this dose with this how-often right next to it (after it, or just before it). */
+function doseWithOften(stretch: string, dose: string, often: string): boolean {
+  return [...stretch.matchAll(DOSE)].some((m) => {
+    if (!doseSupported(dose, m[0])) return false;
+    return oftenAt(stretch.slice(m.index! + m[0].length)) === often || oftenBefore(stretch.slice(0, m.index!)) === often;
+  });
 }
 
 type Checked = { ok: true; note: DraftNote } | { ok: false };
@@ -102,15 +141,15 @@ function checkOne(note: DraftNote, doc: string, date: Date | null): Checked {
   if (new Set(medicines.map((m) => medicineTerm(m))).size > 1) return { ok: false };
   if (medicines.length && !/allerg/i.test(text)) {
     if (!medicines.every((m) => claimSupported(m, doc))) return { ok: false };
-    // The dose and how often must be exactly what the document says about that medicine: not anywhere
-    // in it, not another medicine's on the same line, and "daily" is not "twice daily".
-    const about = medicines.flatMap((m) => aboutMedicine(doc, m));
+    // One dose and one how-often, exactly as the document gives them next to each other for that
+    // medicine (not another medicine's on the same line; "daily" is not "twice daily"), and nowhere
+    // does the document say that medicine was stopped, held or changed.
+    const about = aboutMedicine(doc, medicines[0]);
     const doses = doseClaims(text);
     const often = frequencies(text);
-    if (!about.length || !doses.length || !often.length) return { ok: false };
-    if (!doses.every((d) => about.some((a) => doseSupported(d, a)))) return { ok: false };
-    const given = new Set(about.flatMap(frequencies));
-    if (!often.every((f) => given.has(f))) return { ok: false };
+    if (!about.length || doses.length !== 1 || often.length !== 1) return { ok: false };
+    if (about.some((a) => NOT_CURRENT.test(a.context))) return { ok: false };
+    if (!about.some((a) => doseWithOften(a.own, doses[0], often[0]))) return { ok: false };
     // Not the person's own current fact: what the document said, and when.
     if (!DATED.test(text)) {
       const what = text.replace(FIRST_PERSON_MEDICINE, "").replace(/[.\s]+$/, "");

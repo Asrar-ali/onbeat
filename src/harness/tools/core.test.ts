@@ -110,7 +110,7 @@ describe("core tools", () => {
 
   it("asks the checker about health facts in a health pack, only for lines that pass the rest", async () => {
     const checkHealth = vi.fn().mockResolvedValueOnce("invented").mockResolvedValueOnce("ok");
-    const c = ctx({ pack: "physio", checkHealth, userTexts: ["leg feels much worse"] });
+    const c = ctx({ pack: "physio", checkHealth, userTexts: ["my leg feels much worse"] });
     expect((await reviewLines(["My leg feels much worse."], c))[0]).toMatchObject({ source: "added", detail: "a health detail" });
     expect((await reviewLines(["My leg feels much worse."], c))[0].source).toBe("you");
     // Outside a health pack the checker isn't asked.
@@ -140,6 +140,19 @@ describe("core tools", () => {
     expect(title("Physio visit")).toBe("My script, 9 Nov");
     // The same answer on the approval turn.
     expect(title("My script, 9 Nov")).toBe("My script, 9 Nov");
+  });
+
+  it("replaces a model title in the dated form, uses no server clock, and takes no title from a clause with a not, a modal or a question (round 4)", () => {
+    const t = getTool("script.prepare")!;
+    const title = (x: string, c: ReturnType<typeof ctx>) => t.normalize!(t.args.parse({ title: x, lines: ["Hi."] }), c).title;
+    const dated = ctx({ userTexts: ["physio tomorrow arm worse night"], localNow: "2026-11-09T10:00" });
+    expect(title("My script, 3 Jan", dated)).toBe("My script, 9 Nov");
+    expect(title("My script 3 January", dated)).toBe("My script, 9 Nov");
+    const noClock = ctx({ userTexts: ["physio tomorrow arm worse night"], localNow: undefined });
+    expect(title("Physio visit", noClock)).toBe("My script");
+    expect(title("My script, 9 Nov", noClock)).toBe("My script");
+    expect(title("Physio", ctx({ userTexts: ["physio not tomorrow"], localNow: "2026-11-09T10:00" }))).toBe("My script, 9 Nov");
+    expect(title("Physio", ctx({ userTexts: ["should i go to physio"], localNow: "2026-11-09T10:00" }))).toBe("My script, 9 Nov");
   });
 
   it("keeps only the lines the person kept, and refuses to save none", () => {

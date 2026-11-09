@@ -108,3 +108,47 @@ describe("checkDocumentNotes: dose and how often exactly as given for that medic
     expect(checkDocumentNotes([{ kind: "routine", text: "Aspirin 81 mg once daily." }], doc).dropped).toBe(0);
   });
 });
+
+describe("checkDocumentNotes: dose next to how often, current medicines only (round 4 ruling 5)", () => {
+  const today = new Date(Date.UTC(2026, 10, 5));
+  const keep = (doc: string, note: string) => checkDocumentNotes([{ kind: "routine", text: note }], `Discharged 23 Sep 2026.\n${doc}`, today).dropped === 0;
+
+  it("needs the dose and how often next to each other for that medicine", () => {
+    expect(keep("Aspirin 81 mg once daily. Atorvastatin 40 mg twice daily.", "Aspirin 81 mg once daily.")).toBe(true);
+    expect(keep("Aspirin 81 mg, once a day, with breakfast", "Aspirin 81 mg once a day.")).toBe(true);
+    // 81 mg is aspirin's and once daily is in aspirin's stretch, but not next to that dose.
+    expect(keep("Aspirin 81 mg in the morning or 40 mg once daily if needed", "Aspirin 81 mg once daily.")).toBe(false);
+    expect(keep("Aspirin 81 mg once daily, Atorvastatin 40 mg twice daily.", "Aspirin 40 mg twice daily.")).toBe(false);
+    expect(keep("Apixaban 5 mg twice daily. Levetiracetam 500 mg once daily.", "Apixaban 500 mg once daily.")).toBe(false);
+    expect(keep("Aspirin 81 mg once daily. Keppra 500 mg twice daily.", "Aspirin 500 mg twice daily.")).toBe(false);
+    // The dose before a name is the medicine before it.
+    expect(keep("Aspirin 75 mg once a day, Baclofen 10 mg three times a day.", "Baclofen 75 mg once a day.")).toBe(false);
+    expect(keep("Aspirin 75 mg once a day, Baclofen 10 mg three times a day.", "Baclofen 10 mg three times a day.")).toBe(true);
+  });
+
+  it("drops a note that gives one medicine twice", () => {
+    expect(keep("Aspirin 81 mg once daily, atorvastatin 40 mg twice daily.", "Aspirin 81 mg once daily, aspirin 40 mg twice daily.")).toBe(false);
+  });
+
+  it("joins a name on one line with its dose on the next, for that medicine only", () => {
+    const table = "Aspirin\n81 mg once daily\nAtorvastatin\n40 mg twice daily";
+    expect(keep(table, "Aspirin 81 mg once daily.")).toBe(true);
+    expect(keep(table, "Atorvastatin 40 mg twice daily.")).toBe(true);
+    expect(keep(table, "Aspirin 40 mg twice daily.")).toBe(false);
+    // A dose on the next line is not joined when the name's own line already gives one.
+    expect(keep("Aspirin 81 mg once daily\n1000 units once daily", "Aspirin 1000 units once daily.")).toBe(false);
+  });
+
+  it("drops a medicine the document stops, holds, changes or gives as before", () => {
+    expect(keep("Stop aspirin 81 mg once daily. Start atorvastatin 40 mg twice daily.", "Aspirin 81 mg once daily.")).toBe(false);
+    expect(keep("Stop aspirin 81 mg once daily. Start atorvastatin 40 mg twice daily.", "Atorvastatin 40 mg twice daily.")).toBe(true);
+    expect(keep("Aspirin 81 mg once daily (was 325 mg twice daily).", "Aspirin 325 mg twice daily.")).toBe(false);
+    expect(keep("Aspirin 81 mg once daily (was 325 mg twice daily).", "Aspirin 81 mg twice daily.")).toBe(false);
+    expect(keep("Aspirin 81 mg once daily (was 325 mg twice daily).", "Aspirin 81 mg once daily.")).toBe(false);
+    expect(keep("Aspirin previously 325 mg twice daily.", "Aspirin 325 mg twice daily.")).toBe(false);
+    expect(keep("Discontinue aspirin 81 mg once daily.", "Aspirin 81 mg once daily.")).toBe(false);
+    expect(keep("Hold aspirin 81 mg once daily until review.", "Aspirin 81 mg once daily.")).toBe(false);
+    expect(keep("Aspirin held 81 mg once daily.", "Aspirin 81 mg once daily.")).toBe(false);
+    expect(keep("Aspirin changed from 325 mg to 81 mg once daily.", "Aspirin 81 mg once daily.")).toBe(false);
+  });
+});

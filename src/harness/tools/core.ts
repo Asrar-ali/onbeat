@@ -73,22 +73,26 @@ export function sentences(text: string): string[] {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "My script, 9 Nov": a plain script title that still tells one script from another. On the person's clock. */
+/**
+ * "My script, 9 Nov": a plain script title that still tells one script from another, on the person's
+ * clock (the browser's localNow). Without it, plain "My script": never the server's clock.
+ */
 export function datedScriptTitle(ctx: ToolContext): string {
   const m = ctx.localNow ? /^\d{4}-(\d{2})-(\d{2})/.exec(ctx.localNow) : null;
-  const d = m ? { day: Number(m[2]), month: Number(m[1]) - 1 } : { day: new Date().getDate(), month: new Date().getMonth() };
-  return `My script, ${d.day} ${MONTHS[d.month]}`;
+  return m ? `My script, ${Number(m[2])} ${MONTHS[Number(m[1]) - 1]}` : "My script";
 }
-const DATED_SCRIPT = /^My script, \d{1,2} [A-Z][a-z]{2}$/;
+const DATED_SCRIPT = /^my script(?:,? \d{1,2} [a-z]{3,9})?\.?$/i;
 
 /**
- * A label (a script's or message's title) is kept only if its words come, in order, from one thing
- * the person typed (or their saved words); otherwise it is replaced by a plain one, so no words of
- * OnBeat's ride along unticked. A title is a label, not a sentence: the meaning-word rule doesn't apply.
- * Gives the same answer twice: a plain title stays as it is.
+ * A label (a script's or message's title) is kept only if it is an unbroken run of words from one
+ * clause the person typed (or their saved words) with no negation, modal or question in that clause;
+ * otherwise it is replaced by a plain one, so no words of OnBeat's ride along unticked. A title the
+ * model wrote in the plain dated form is replaced too (its date is not the person's), unless it is
+ * exactly the plain title for today. Gives the same answer twice.
  */
 export function plainTitle(title: string, fallback: string, ctx: ToolContext): string {
-  if (title === fallback || DATED_SCRIPT.test(title)) return title;
+  if (title === fallback) return title;
+  if (DATED_SCRIPT.test(title.trim())) return fallback;
   return titleFromPerson(title, groundSources(ctx).userTexts) ? title : fallback;
 }
 

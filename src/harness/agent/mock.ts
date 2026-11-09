@@ -11,8 +11,8 @@ import type { ModelEntry } from "@/harness/router/types";
  * - "/draft <text>": calls message_draft
  * - "/script <title>: <line> | <line>": calls script_prepare
  * - "help me write what to tell my physio ...": calls script_prepare with a short physio script
- * - "physio tomorrow, arm worse at night": calls script_prepare with the person's line and one that adds
- *   "pain" (the no-invention gate tags it Added by OnBeat)
+ * - "physio tomorrow arm worse night": calls script_prepare with a restated line and one that adds
+ *   "pain" (the no-invention gate tags both Added by OnBeat: neither is what was typed)
  * - "/wait": never answers (the browser's time limit and Cancel)
  * - a document (untrusted text with lines like "Name: ____"): document_read and form_extract, then
  *   form_fill from the notes in the prompt, then "Check each answer."

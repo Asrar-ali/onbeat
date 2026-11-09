@@ -147,7 +147,7 @@ describe("runAgentTurn", () => {
   it("asks the health checker about a share in a health pack before the card is shown", async () => {
     checkAnswer.mockResolvedValue("invented");
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", { kind: "share", title: "Update", text: "My leg feels much worse." }), finish("tool-calls")]]) });
-    const ask = (await collect(request({ messages: [{ role: "user", content: "leg feels much worse" }], pack: "physio" }))).find((e) => e.t === "needs_approval");
+    const ask = (await collect(request({ messages: [{ role: "user", content: "my leg feels much worse" }], pack: "physio" }))).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(checkAnswer).toHaveBeenCalled();
     expect(ask.action.items).toEqual([{ text: "My leg feels much worse.", source: "added", detail: "a health detail" }]);
@@ -323,7 +323,7 @@ describe("runAgentTurn", () => {
       model: scripted([[call("c1", "message_draft", { text: "My leg feels much worse." }), finish("tool-calls")], [...text("Tell me more."), finish()]]),
     });
     checkAnswer.mockResolvedValue("invented");
-    const events = await collect(request({ messages: [{ role: "user", content: "leg feels much worse" }], pack: "physio" }));
+    const events = await collect(request({ messages: [{ role: "user", content: "my leg feels much worse" }], pack: "physio" }));
     const ask = events.find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action.items).toEqual([{ text: "My leg feels much worse.", source: "added", detail: "a health detail" }]);
@@ -371,8 +371,8 @@ describe("runAgentTurn", () => {
 });
 
 describe("the no-invention gate (UX-01)", () => {
-  // The person's line in its own clause: "My arm is worse at night." says the same thing as "arm worse at night".
-  const raj = () => request({ messages: [{ role: "user", content: "physio tomorrow, arm worse at night" }], notes: [] });
+  // The person's line in its own clause, word for word: "My arm is worse at night."
+  const raj = () => request({ messages: [{ role: "user", content: "physio tomorrow, my arm is worse at night" }], notes: [] });
   const script = { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] };
 
   async function asked(req: AgentTurnRequest) {
@@ -427,11 +427,18 @@ describe("the no-invention gate (UX-01)", () => {
     expect(ran[0]).toMatchObject({ t: "tool_result", ok: false, error: expect.stringMatching(/words or fewer/) });
   });
 
-  it("gives a script title the person didn't give a plain one", async () => {
-    models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", { title: "Raj's stroke recovery", lines: ["My arm is worse at night."] }), finish("tool-calls")]]) });
-    const ask = (await collect(raj())).find((e) => e.t === "needs_approval");
-    if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.args).toEqual({ title: expect.stringMatching(/^My script, \d{1,2} [A-Z][a-z]{2}$/), lines: ["My arm is worse at night."] });
+  it("gives a script title the person didn't give a plain one, dated by the person's clock or not at all", async () => {
+    const plain = async (req: AgentTurnRequest, title: string) => {
+      models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", { title, lines: ["My arm is worse at night."] }), finish("tool-calls")]]) });
+      const ask = (await collect(req)).find((e) => e.t === "needs_approval");
+      if (ask?.t !== "needs_approval") throw new Error("expected approval");
+      return ask.action.args;
+    };
+    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "Raj's stroke recovery")).toEqual({ title: "My script, 9 Nov", lines: ["My arm is worse at night."] });
+    // A model title in the dated form carries the model's date, not the person's: replaced.
+    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "My script, 2 Jan")).toEqual({ title: "My script, 9 Nov", lines: ["My arm is worse at night."] });
+    // No clock from the person: no date at all (never the server's).
+    expect(await plain(raj(), "Raj's stroke recovery")).toEqual({ title: "My script", lines: ["My arm is worse at night."] });
   });
 
   it("asks even when saving is set to happen without asking, if a line was added", async () => {

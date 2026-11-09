@@ -181,26 +181,31 @@ test("says you're offline, and the rest of OnBeat still works", async ({ page, c
   await context.setOffline(false);
 });
 
-test("arm worse night: a line that adds pain arrives tagged and unticked, and the saved script lacks it (UX-01)", async ({ page }) => {
+test("arm worse night: every line arrives unticked, the pain line tagged, nothing saved until a tick, and the saved script lacks the pain line (UX-01)", async ({ page }) => {
   await setUp(page);
-  // "arm worse at night" is a clause of its own, so "My arm is worse at night." says the same thing and arrives ticked.
-  await say(page, "physio tomorrow, arm worse at night");
+  // Telegraphic words: no line OnBeat writes from them is what was typed, so none arrives ticked.
+  await say(page, "physio tomorrow arm worse night");
   const card = page.getByRole("region", { name: "Needs your OK" });
   const own = card.getByRole("checkbox", { name: "My arm is worse at night." });
   const added = card.getByRole("checkbox", { name: "My arm pain is worse at night." });
-  await expect(own).toBeChecked();
-  await expect(own).toHaveAccessibleDescription(/You said this/);
+  await expect(own).not.toBeChecked();
+  await expect(own).toHaveAccessibleDescription(/Added by OnBeat/);
   await expect(added).not.toBeChecked();
   await expect(added).toHaveAccessibleDescription(/Added by OnBeat.*"pain"/);
+  await expect(card.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  const save = card.getByRole("button", { name: "Save on this phone" });
+  await expect(save).toBeDisabled();
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
 
-  await card.getByRole("button", { name: "Save on this phone" }).click();
+  await own.check();
+  await expect(save).toBeEnabled();
+  await save.click();
   await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Scripts" }).click();
-  // "Physio" is a word the person typed, so it stays the title.
+  // "Physio" is an unbroken run of what the person typed, so it stays the title.
   await expect(page.getByText("Physio", { exact: true })).toBeVisible();
   await expect(page.getByText("1 step", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run Physio" }).click();
