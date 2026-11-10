@@ -99,9 +99,9 @@ describe("/api/agent behind the guard", () => {
   const req = (cookie: string) =>
     new Request("https://onbeat.test/api/agent", { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test", cookie } });
 
-  it("has the agent quota: 200 turns a day by default, DAILY_AGENT_CAP to change it", () => {
+  it("has the agent quota: 300 model steps a day by default, DAILY_AGENT_CAP to change it", () => {
     expect(quotaRoute(new URL("http://localhost/api/agent"))).toBe("agent");
-    expect(dailyCap("agent", {})).toBe(200);
+    expect(dailyCap("agent", {})).toBe(300);
     expect(dailyCap("agent", { DAILY_AGENT_CAP: "5" })).toBe(5);
   });
 
@@ -113,6 +113,14 @@ describe("/api/agent behind the guard", () => {
     const third = await guard(req(cookie));
     expect(third.ok).toBe(false);
     if (!third.ok) expect(await third.response.json()).toEqual({ error: "daily_cap" });
+  });
+
+  it("hands the turn a step charge on the cookie's session, which spends the same day as the guard", async () => {
+    vi.stubEnv("DAILY_AGENT_CAP", "2");
+    await post(body);
+    const charge = turn.mock.calls[0][1].chargeStep as () => Promise<boolean>;
+    // The guard counted nothing here (post() skips it), so two steps fit and the third does not.
+    expect([await charge(), await charge(), await charge()]).toEqual([true, true, false]);
   });
 
   it("is switched off by AGENT_DISABLED", async () => {

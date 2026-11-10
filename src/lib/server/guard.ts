@@ -41,7 +41,24 @@ function fromThisSite(request: Request): boolean {
   }
 }
 
+/** localhost, 127.0.0.1, ::1 or a *.local name: a voice server on the person's own machine or network. */
+function isLocalUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const host = new URL(value).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".local");
+  } catch {
+    return false;
+  }
+}
+
 function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
+  // Private mode keeps every word on the person's machine or network. Transcription is a cloud service, and the
+  // voices are too unless the voice server is local. The app falls back to browser captions and the device voice.
+  if (env.ROUTER_PRIVATE_MODE === "1") {
+    if (route === "transcribe") return true;
+    if ((route === "speak" || route === "speak-warm") && !isLocalUrl(env.MODAL_SPEAK_URL)) return true;
+  }
   // Warming the local model and building sentences from keywords are part of making replies, so the replies' switch stops them too.
   if (route === "suggest" || route === "warm" || route === "keywords") return env.SUGGEST_DISABLED === "1";
   if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
@@ -91,6 +108,8 @@ export async function guard(request: Request): Promise<GuardResult> {
   if (paused(route, process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
 
   const verdict = await checkQuota(route, session.id);
+  // The quota store is down and this route costs money: it is paused until the store answers.
+  if (verdict === "unavailable") return { ok: false, response: json({ error: "paused" }, 503) };
   if (verdict !== "ok") return { ok: false, response: json({ error: verdict }, 429) };
 
   const renewed = refreshSession(token);

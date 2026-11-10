@@ -14,6 +14,7 @@ import { handleCall, resolvePending, type TurnState } from "./calls";
 import { appendStep, formFieldsIn, readHistory, toModelMessages, type PastCall } from "./history";
 import { agentBackends, agentCooldown } from "./models";
 import { buildInstructions } from "./prompt";
+import { capMessages } from "./prompt-cap";
 import { modelTools, runStep, StepAborted, type StepOutcome } from "./step";
 import { AGENT_LIMITS, FAILED_MESSAGE, type AgentEvent, type AgentTurnRequest, type StopReason, type ToolContext } from "./types";
 
@@ -22,6 +23,11 @@ export interface TurnOptions {
   signal?: AbortSignal;
   maxSteps?: number;
   maxOutputTokens?: number;
+  /**
+   * Charges one more model step to the person's day. Called before every step after the first one of a
+   * request (the request paid for its first). False means the day is used up, or the count is unavailable.
+   */
+  chargeStep?: () => Promise<boolean>;
 }
 
 type Waiting = "needs_approval" | "client_tool";
@@ -97,17 +103,21 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
     let model = 0;
     let fellBack = false;
     let used = 0;
+    let ran = 0;
 
     for (;;) {
       if (signal?.aborted) return yield stop("aborted");
       if (steps >= maxSteps) return yield stop("max_steps");
       if (used >= maxOutputTokens) return yield stop("budget");
+      // The day is counted per model step: the first step of a request is paid for already.
+      if (ran > 0 && opts.chargeStep && !(await opts.chargeStep())) return yield stop("budget");
+      ran++;
 
       const { entry, model: lm } = backends.models[model];
       const started = Date.now();
       let outcome: StepOutcome;
       try {
-        outcome = yield* runStep(lm, { instructions, messages: toModelMessages(history), tools, maxOutputTokens: maxOutputTokens - used, signal });
+        outcome = yield* runStep(lm, { instructions, messages: capMessages(toModelMessages(history), instructions.length), tools, maxOutputTokens: maxOutputTokens - used, signal });
       } catch (err) {
         if (err instanceof StepAborted || signal?.aborted) return yield stop("aborted");
         if (APICallError.isInstance(err) && err.statusCode === 429) agentCooldown.block(entry.provider, retryAfterMs(err.responseHeaders?.["retry-after"] ?? null));

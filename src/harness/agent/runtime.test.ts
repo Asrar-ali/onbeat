@@ -213,6 +213,34 @@ describe("runAgentTurn", () => {
     expect(JSON.stringify(model.doStreamCalls[0].prompt)).toMatch(/didn't approve/);
   });
 
+  it("charges the day for each model step after a request's first, and stops when the day is used up", async () => {
+    const model = scripted([[call("c", "skill_load", { name: "ask-for-time" }), finish("tool-calls")]]);
+    models.push({ entry: entry("a"), model });
+    let charged = 0;
+    const events = await collect(request(), { chargeStep: async () => ++charged < 3 });
+    expect(charged).toBe(3);
+    expect(model.doStreamCalls).toHaveLength(3);
+    expect(stopOf(events)).toEqual({ t: "stop", reason: "budget" });
+  });
+
+  it("charges nothing for a request that takes one step", async () => {
+    models.push({ entry: entry("a"), model: scripted([[...text("OK."), finish()]]) });
+    const chargeStep = vi.fn(async () => true);
+    await collect(request(), { chargeStep });
+    expect(chargeStep).not.toHaveBeenCalled();
+  });
+
+  it("sends each step at most about 24,000 characters, cutting the oldest messages and keeping the latest question", async () => {
+    const model = scripted([[...text("OK."), finish()]]);
+    models.push({ entry: entry("a"), model });
+    const big = (c: string) => c.repeat(10_000);
+    await collect(request({ messages: [{ role: "user", content: big("a") }, { role: "assistant", content: big("b") }, { role: "user", content: big("c") }, { role: "assistant", content: big("d") }, { role: "user", content: "What now?" }] }));
+    const sent = JSON.stringify(model.doStreamCalls[0].prompt);
+    expect(sent.length).toBeLessThan(30_000);
+    expect(sent).not.toContain("aaaaaaaaaa");
+    expect(sent).toContain("What now?");
+  });
+
   it("stops with max_steps after 8 steps of tool calls", async () => {
     const model = scripted([[call("c", "skill_load", { name: "ask-for-time" }), finish("tool-calls")]]);
     models.push({ entry: entry("a"), model });
