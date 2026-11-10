@@ -9,7 +9,7 @@ OnBeat started as one screen that captions the other person and suggests three r
 ### Architecture in brief
 
 - **The browser keeps the person's data.** Profiles, notes, scripts, settings and the record of what they said and approved are stored in the browser (IndexedDB). Speech recognition (Moonshine) and search (Orama) run in the browser. There are no accounts and no database.
-- **The server is stateless.** Next.js route handlers under `/api/*` hold no user data. Every `/api` request must carry the signed `onbeat_s` cookie (made from `SESSION_SECRET`); `src/proxy.ts` checks it, applies the kill switches and the quotas, and returns 404 for any path not on its allow-list. Server code never logs what people say (a test enforces it).
+- **The server keeps no user profiles.** Next.js route handlers under `/api/*` store no notes, profiles or transcripts. The one exception is the partner view: while sharing, captions are held in server memory (or Upstash) for at most 2 hours, plus a 10-minute "ended" marker with no words. Every `/api` request must carry the signed `onbeat_s` cookie (made from `SESSION_SECRET`); `src/proxy.ts` checks it, applies the kill switches and the quotas, and returns 404 for any path not on its allow-list. Server code never logs what people say (a test enforces it).
 - **The router** (`src/harness/router`) picks a model for each job (fast reply, careful reply, agent plan, vision, and so on) from the models that are set up, using privacy, quality, cost and speed. With no cloud keys it uses the local model; with `ROUTER_PRIVATE_MODE=1` it only ever uses a model on the person's own machine or network.
 - **The agent** (`/api/agent`, `src/harness/agent`) runs a short loop of model steps with vetted tools. Anything that saves or sends something becomes an approval card, and the approval is signed for that exact action and session. Sending only opens the person's own app.
 - **The partner relay** (`/api/partner`, `/p/[code]`) shows captions on the other person's phone through a QR code. A room holds recent captions for at most 2 hours, in server memory or in Upstash.
@@ -26,9 +26,9 @@ Set them in Vercel under Project Settings, Environment Variables (see section 3)
 | Variable | Required | Default | Safe values | Breaks without it |
 |---|---|---|---|---|
 | `SESSION_SECRET` | Yes in production | none (a random one per restart in development) | 32 or more random characters: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Same value on every instance. | Every `/api` request is refused and `/api/health` answers 503. Changing it signs everyone out of their session (replies work again after one reload). |
-| `DAILY_SUGGEST_CAP` | No | 1500 | whole number | Nothing; it only sets how many reply requests (suggest, warm, keywords) one session may make per day. |
-| `DAILY_SPEAK_CAP` | No | 600 | whole number | Same, for voice lines (`/api/speak`). |
-| `DAILY_AGENT_CAP` | No | 200 | whole number | Same, for assistant and document-reading turns. |
+| `DAILY_SUGGEST_CAP` | No | 1500 | whole number | Nothing; it only sets how many `/api/suggest` requests one session may make per day. `/api/keywords` and `/api/warm` have per-minute limits only. |
+| `DAILY_SPEAK_CAP` | No | 600 | whole number | Same, for voice lines (`/api/speak`); warm-up calls have a per-minute limit only. |
+| `DAILY_AGENT_CAP` | No | 200 | whole number | Same, for `/api/agent` turns only. Document reading, `/api/assist`, `/api/learn` and `/api/notes-from-document` have per-minute limits only (section 4). |
 | `DAILY_FEEDBACK_CAP` | No | 5 | whole number | Same, for feedback messages. |
 | `PARTNER_RELAY` | No | `upstash` if both Upstash variables are set, else `memory` | `memory` or `upstash` | Nothing. `memory` forces in-memory rooms. |
 
@@ -56,10 +56,10 @@ With nothing set, no replies are made and the app shows "Replies offline" (typin
 | `AI_GATEWAY_API_KEY` | No | none | Vercel AI Gateway, for Claude models through one bill. Paid. |
 | `ROUTER_PRIVATE_MODE` | No | off | `1` means only a model on the person's machine or network is ever used. On Vercel that means no replies at all, so use it only for a self-hosted deployment. |
 | `CLAIM_CHECK` | No | off | `on` checks each reply with a second small model. Lower invented details, lower hit rate, about 440 ms slower to the first reply (`eval/RESULTS.md`). Leave off. |
-| `CLAIM_CHECK_MODEL` | No | `openai/gpt-oss-20b` (Groq) | Model for that check. |
+| `CLAIM_CHECK_MODEL` | No | `LOCAL_LLM_MODEL` when `LOCAL_LLM_URL` is set, otherwise `openai/gpt-oss-20b` (Groq) | Model for that check. |
 | `ROUTER_LOG` | No | off | Logs routing lines in tests; production always logs them (task, model id, milliseconds, outcome; never text). |
 
-Without any provider: no suggestions, no assistant, no notes-from-document, no learned notes. The app says so and keeps working for typing and the device voice.
+At least one of these is required for replies to work: a Groq key, Cloudflare credentials, a paid provider key, or a local server the deployment can reach. Without any provider: no suggestions, no assistant, no notes-from-document, no learned notes. The app says so and keeps working for typing and the device voice.
 
 ### Voice (Modal)
 
@@ -117,7 +117,11 @@ Set to `1` and redeploy; the endpoint answers 503 `{"error":"paused"}` until rem
 | `AGENT_DISABLED` | The assistant and document reading |
 | `PARTNER_DISABLED` | The partner view |
 
-The daily caps above are per session, counted from the session's first request of the day. A new session can only be made 30 times per address per hour, which is what keeps the caps meaningful. The address comes from `x-forwarded-for`, which Vercel overwrites, so it can be trusted there. A clinic whose staff share one network address share that hourly limit of 30 new browsers; see the checklist.
+Only four routes have daily caps (table in section 4); every other route has per-minute limits only. The daily caps are per session, counted from the session's first request of the day. A new session can only be made 30 times per address per hour, which is what keeps the caps meaningful. The address comes from `x-forwarded-for`, which Vercel overwrites, so it can be trusted there. A clinic whose staff share one network address share that hourly limit of 30 new browsers; see the checklist.
+
+### Set by the build
+
+`NEXT_PUBLIC_APP_VERSION` is set by `next.config.ts` from `package.json`; do not set it yourself.
 
 ### Development and test only (do not set in production)
 
@@ -128,7 +132,7 @@ The daily caps above are per session, counted from the session's first request o
 1. Put the code in a GitHub repository you control. The CI workflow in `.github/workflows` runs lint, typecheck, tests, build and the browser tests.
 2. In Vercel choose Add New, Project, and import the repository. Framework: Next.js (detected). Leave the build command as `npm run build`, the install command as `npm install` and the output directory empty. No `vercel.ts` or `vercel.json` is needed: the security-relevant headers (cross-origin isolation for the in-browser models, no-cache on `sw.js`) are set in `next.config.ts`.
 3. Project Settings, General, Node.js Version: **24.x** (matches `engines` in `package.json`).
-4. Project Settings, Functions, Function Region: pick the region nearest your users (for Canada, Washington D.C. `iad1` or Montréal if offered on your plan). Pick one region only; the in-memory fallbacks and the latency of Upstash both depend on staying close together.
+4. Project Settings, Functions, Function Region: pick the region nearest your users and your Upstash database. Pick one region only, so the functions and Upstash stay close together.
 5. Project Settings, Environment Variables: add at least `SESSION_SECRET` and one provider key (for example `GROQ_API_KEY`) for Production and Preview. Add `NEXT_PUBLIC_COMMIT_SHA` set to `$VERCEL_GIT_COMMIT_SHA` if you want the commit in client reports. Add the others you need from section 2. Set study variables before the deploy that should show them.
 6. Deploy. Open the deployment's `/api/health`: you want `"ok": true` and your providers listed as `configured`.
 7. Open the site, make a profile, let it caption a line and tap a reply. Open it on a phone too.
@@ -136,7 +140,7 @@ The daily caps above are per session, counted from the session's first request o
 
 Function limits and what the code does about them:
 
-- **Request body limit, 4.5 MB.** Vercel rejects a function request body larger than 4.5 MB before our code runs. Read-and-fill (`/api/document`) therefore refuses files over 4 MB. The page shrinks photos in the browser first (longest side 1600 px, re-encoded as JPEG) so a phone photo fits, and shows "That file is too big. Try a photo or a smaller file, up to 4 MB" for a PDF or Word file that does not. Do not raise `UPLOAD_MAX_BYTES` above 4 MB on Vercel. Other bodies are small: replies 16,000 characters, the assistant 64 KB.
+- **Request body limit, 4.5 MB.** Vercel rejects a function request body larger than 4.5 MB before our code runs. Read-and-fill (`/api/document`) therefore refuses files over 4 MB. The page shrinks photos in the browser first (longest side 1600 px, re-encoded as JPEG) so a phone photo fits, and shows "That file is too big. Try a photo or a smaller file, up to 4 MB" for a PDF or Word file that does not. The 4 MB limit is fixed in code (`UPLOAD_MAX_BYTES` in `src/lib/server/document-reading.ts`; it is not a setting) so a file fits Vercel's 4.5 MB body limit. Do not raise it when hosting on Vercel. Other bodies are small: replies 16,000 characters, the assistant 64 KB.
 - **`maxDuration`.** `/api/agent` and `/api/speak` set `maxDuration = 60` seconds. The assistant stops a turn at 55 s and the browser gives up at 45 s, so the platform limit is the last resort. 60 s is within what the Hobby plan allows with the default Fluid Compute setting; check your plan's current limit in Vercel's documentation if you change it. Reply streaming (`/api/suggest`) is quick and relies on the default duration.
 - **Streaming.** Replies and the assistant stream. Nothing in front of the app (a proxy or a CDN rule) may buffer responses.
 - **Service worker.** `public/sw.js` caches the page for offline use; `/api` is never cached. A new deploy is picked up on the next visit.
@@ -195,7 +199,23 @@ The router ranks Groq and Cloudflare first for the quick jobs (cost 0), so with 
 
 ### How the caps bound the spend
 
-The daily caps are per session and cannot be reset by the visitor: a new session is limited to 30 per address per hour. Worst case for one session in a day, at the default caps: 1,500 reply requests (about $2.40 on Haiku or $7.20 on Sonnet-class, $0 on free tiers), 200 assistant turns (assume 5 times a reply request: about $1.60 on Haiku-class), and 600 voice lines. One address can therefore make at most 30 sessions an hour, which is a ceiling that you should compute for your own situation, not a likely figure: for 30 sessions at the caps that is roughly $72 an hour on Haiku-class pricing, which is why you should set lower `DAILY_*_CAP` values for a pilot (for example 300, 100 and 50) and the kill switches ready. The practical protection is the combination of the provider's own spend limit (set one in every provider console), the caps and the kill switches.
+Which routes have a daily cap, exactly as the code does today (`src/lib/server/quota.ts`):
+
+| Limit | Routes |
+|---|---|
+| Daily cap per session and a per-minute limit | `/api/suggest` (1,500 a day, 30 a minute), `/api/speak` (600 a day, 90 a minute), `/api/agent` (200 a day, 30 a minute), `/api/feedback` (5 a day, 5 a minute) |
+| Per-minute limit only, no daily cap | `/api/keywords` (30 a minute), `/api/document` (10), `/api/assist` (10), `/api/learn` (6), `/api/notes-from-document` (5), `/api/transcribe` (60), `/api/warm` (10), `/api/speak?warm=1` (10), plus partner (600), report (20) and health (60) |
+
+The per-minute limits are also kept per address inside each route, so they cannot be avoided by making new sessions. The daily caps are per session, counted from the session's first request of the day, and a visitor cannot reset them except by making a new session, which is limited to 30 per address per hour. `/api/warm` is for the local model and costs nothing on hosted providers. Kill switches: `SUGGEST_DISABLED` also stops warm and keywords; `AGENT_DISABLED` also stops document reading; there is no kill switch today for `/api/assist`, `/api/learn`, `/api/notes-from-document` or `/api/transcribe`, so to stop those you must remove the provider key or Cloudflare token and redeploy.
+
+**Worst case, with its formula.** Cost of a route in an hour = requests in the hour x cost of one request. Assumptions, all estimates: one reply request costs the Haiku-class figure from the table (about $0.0016); `/api/keywords` costs the same; the assistant, document reading, learning and notes-from-document each cost about 5 times that ($0.008) because they send more and ask for more output. Voice (`/api/speak`, Modal GPU time) and captions (`/api/transcribe`, Cloudflare) are **excluded** because they are not priced in this guide.
+
+- Daily-capped routes, one session, one day: 1,500 x $0.0016 = $2.40 (Sonnet-class $7.20), plus 200 x $0.008 = $1.60. Total about **$4.00**.
+- Per-minute-only routes, one address, sustained at the limits for 1 hour: keywords 1,800 x $0.0016 = $2.88; document 600 x $0.008 = $4.80; assist 600 x $0.008 = $4.80; learn 360 x $0.008 = $2.88; notes-from-document 300 x $0.008 = $2.40. Total about **$17.80 an hour**, which is about **$427 over 24 hours** if someone abuses it without stopping.
+- So one abusive address can spend about $22 in its first hour (the $17.80 plus the $4.00 above), and after the daily caps are used only the per-minute-only routes keep costing. The limit of 30 new sessions an hour multiplies only the daily-capped part: up to 30 x $4.00 = $120 an hour if every session spends its whole cap.
+- On the free Groq and Cloudflare tiers these routes cost $0 but stop when the provider's own free limits are reached.
+
+This is a ceiling for abuse, not a likely figure; real use is a small fraction. What protects your money is a spend limit in every paid provider console (set one before adding a paid key), lower `DAILY_*_CAP` values for a pilot (for example 300, 100 and 50), and the kill switches. The per-minute-only routes have no daily cap today, and this guide describes the code as it stands.
 
 Run a month at a time: look at the provider dashboards weekly in the first month and compare them with this table.
 
@@ -208,7 +228,7 @@ From `docs/ux/findings.md`, section 5. "Status" is the state in this repository 
 | 1 | The lab supplies the researcher contact and the REB number (`NEXT_PUBLIC_STUDY_CONTACT`, `NEXT_PUBLIC_STUDY_REB`), and the REB approves the consent wording. | Lab (Dr. Klarner's team) and founder | Open. Study join is hidden until both are set. |
 | 2 | Legal review of About, Privacy, Terms and Safety. The draft banner on those pages is still shown unconditionally: findings.md asks for it to be controlled by `NEXT_PUBLIC_LEGAL_REVIEWED`, which does not exist in the code yet. | Founder with a lawyer; a small code change afterwards | Open. Code change not done. |
 | 3 | Clinical review of the Emergency text, the skills (`src/harness/skills/*.md`) and the safety page. | Clinician (lab) | Open. |
-| 4 | Provider data-processing terms confirmed for every provider you turn on (Groq, Cloudflare, Modal, any paid one, Sentry, Upstash); `privacy-copy.ts` names the AI and voice providers and the 2-hour room deletion. Check it matches what you actually enable. | Founder | Open. |
+| 4 | Provider data-processing terms confirmed for every provider you turn on (Groq, Cloudflare, Modal, any paid one, Sentry, Upstash); `src/components/privacy-copy.ts` today names only Deepgram on Cloudflare (clearer captions) and the 2-hour room deletion; replies and the assistant say "its AI service" and voice says "the voice service". Groq, Modal, Upstash, Sentry and any paid provider you enable are not named and must be added before launch (findings.md 5.4). | Founder | Open. |
 | 5 | Capacity: first-reply target of 2 s with a hosted model (the shared local model is not for a launch); the 30-new-sessions-per-address-per-hour limit could block a clinic whose staff share one network address; pick caps and provider spend limits (section 4). | Founder | Open. Hosted model and limits are settings, not code. |
 | 6 | Real-device checks: real speech and Stop during speech, installed PWA offline, scanning the QR with a camera, a real head switch and dwell device, iOS Safari and Android Chrome. | Founder or a tester with the devices | Open. Only emulated browsers have been tested. |
 | 7 | A named person who answers participants, and the withdrawal flow (Leave works). | Lab | Open for the named person; the Leave flow exists and is covered by tests. |
