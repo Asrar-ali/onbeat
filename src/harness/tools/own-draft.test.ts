@@ -2,9 +2,9 @@
 import { describe, expect, it } from "vitest";
 import type { ToolContext } from "@/harness/agent/types";
 import { groundLine } from "@/harness/policy/grounding";
-import { tickedByDefault } from "@/harness/policy/lines";
+import { SOURCE_LABEL, tickedByDefault } from "@/harness/policy/lines";
 import { groundSources, registerCoreTools, reviewLines } from "./core";
-import { instructionOf, isInstructionLine, leadOf, NO_DRAFT } from "./own-draft";
+import { instructionOf, isInstructionLine, leadOf, NO_DRAFT, statesUntyped } from "./own-draft";
 import { getTool } from "./registry";
 
 registerCoreTools();
@@ -48,10 +48,10 @@ describe.each(["message.draft", "handoff.share"])("%s offers the person's own tu
   });
 });
 
-it("a later turn without content leaves the draft as the model wrote it", () => {
+it("a turn that is only a confirmation leaves the draft as the model wrote it when nothing earlier says anything", () => {
   const def = getTool("message.draft")!;
   const args = def.args.parse({ text: "Can we meet at nine?" });
-  expect(def.normalize!(args, ctx({ userTexts: [INPUT, "yes"] })).text).toBe("Can we meet at nine?");
+  expect(def.normalize!(args, ctx({ userTexts: ["yes"] })).text).toBe("Can we meet at nine?");
 });
 
 const FIVE = ["I'm tired. Can we take a break?", "Can we slow down, please?", "I need to stop for today.", "Talking takes a lot of energy for me.", "Can we finish this another time?"];
@@ -152,5 +152,48 @@ describe("instructions with a lead-in are never ticked (round 2)", () => {
       expect(instructionOf(turn)).toBeNull();
       expect(isInstructionLine(turn, [turn])).toBe(false);
     }
+  });
+});
+
+async function scriptCard(lines: string[], c: ToolContext) {
+  const def = getTool("script.prepare")!;
+  const args = def.normalize!(def.args.parse({ title: "My script", lines }), c);
+  return { items: await reviewLines(def.lines!(args, c), c) };
+}
+
+describe("a confirmation turn never leads the card", () => {
+  const live = ["physio tomorrow arm worse night", "yes make the script"];
+
+  it("leads with the earlier turn, unticked, labelled as earlier", async () => {
+    const c = ctx({ userTexts: live });
+    const { items } = await scriptCard(["I will say hello."], c);
+    expect(items[0]).toEqual({ text: "physio tomorrow arm worse night", source: "earlier" });
+    expect(tickedByDefault(items[0])).toBe(false);
+    expect(SOURCE_LABEL.earlier).toBe("You said this earlier");
+    expect(items.some((i) => /make the script/i.test(i.text))).toBe(false);
+    expect(items.filter(tickedByDefault)).toEqual([]);
+  });
+
+  it("skips earlier confirmations too, and has no lead when nothing earlier says anything", () => {
+    expect(leadOf(["my arm hurts", "ok", "yes do it"])?.lead).toBe("my arm hurts");
+    expect(leadOf(["yes make the script"])?.empty).toBe(true);
+  });
+
+  it.each(["yes", "yeah please", "okay", "sure, go ahead", "no", "nope", "do it", "make the script", "create a script", "prepare it", "yes please prepare it"])("treats %j as an instruction without content", (t) => {
+    expect(instructionOf(t)).toEqual({});
+  });
+
+  it.each(["no my arm hurts", "do I need surgery", "yes my leg is numb", "start of the pain was Monday"])("does not take %j for an instruction", (t) => {
+    expect(instructionOf(t)).toBeNull();
+  });
+
+  it("keeps the content after the verb", () => {
+    expect(instructionOf("help me write what to tell my physio")?.content).toBe("what to tell my physio");
+  });
+});
+
+describe("a model line stating a feeling the person did not type", () => {
+  it.each(["I'm concerned about the impact on my sleep.", "I am worried.", "I feel anxious.", "I'm scared.", "I'm upset.", "I'm frustrated.", "I'm afraid."])("%s is dropped", (s) => {
+    expect(statesUntyped(s, [INPUT])).toBe(true);
   });
 });
