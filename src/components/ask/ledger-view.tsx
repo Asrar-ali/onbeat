@@ -63,7 +63,9 @@ interface Props {
   now?: number;
 }
 
-function RecordBody({ profileId, kv, onDone, announce, now = Date.now() }: Props) {
+function RecordBody({ profileId, kv, onDone, announce, now: nowProp }: Props) {
+  const [loadedAt] = useState(() => Date.now());
+  const now = nowProp ?? loadedAt;
   const { adaptation } = useCapacity();
   const size = { minHeight: adaptation.targetPx };
   const [entries, setEntries] = useState<LedgerEntry[] | null>(null);
