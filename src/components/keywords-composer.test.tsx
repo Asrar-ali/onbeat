@@ -213,6 +213,24 @@ describe("making and speaking sentences", () => {
     expect(onSpeak).toHaveBeenCalledWith("pain, tea");
   });
 
+  it("says so when the day's allowance is used up, and that the words can still be said", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "daily_cap" }), { status: 429 }));
+    const { user } = setup();
+    await pick(user, "pain", "tea");
+    await user.click(screen.getByRole("button", { name: "Make sentences" }));
+    expect(await screen.findByText(/tomorrow.*You can say your words as they are\./)).toBeInTheDocument();
+    expect(screen.queryByText("Could not make sentences now. You can say your words as they are.")).toBeNull();
+    expect(screen.getByRole("button", { name: "pain, tea" })).toBeInTheDocument();
+  });
+
+  it("says so when the helper is switched off", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "paused" }), { status: 503 }));
+    const { user } = setup();
+    await pick(user, "pain", "tea");
+    await user.click(screen.getByRole("button", { name: "Make sentences" }));
+    expect(await screen.findByText(/switched off.*You can say your words as they are\./)).toBeInTheDocument();
+  });
+
   it("does the same when the server cannot be reached", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }));
     const { user } = setup();

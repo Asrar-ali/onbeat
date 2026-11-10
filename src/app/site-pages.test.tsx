@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { leavesDeviceItems, yourVoiceHint } from "@/components/privacy-copy";
 import { LAST_UPDATED_ISO } from "@/components/site-page";
 import AboutPage from "./about/page";
@@ -22,6 +22,24 @@ describe.each(pages)("/%s", (_name, Page) => {
     const updated = screen.getByText(/Last updated/);
     expect(updated.textContent).toMatch(/\d{4}/);
     expect(updated.querySelector("time")).toHaveAttribute("datetime", LAST_UPDATED_ISO);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("hides the draft banner when NEXT_PUBLIC_LEGAL_REVIEWED is 1 or true, and keeps it otherwise", () => {
+    for (const v of ["1", "true"]) {
+      vi.stubEnv("NEXT_PUBLIC_LEGAL_REVIEWED", v);
+      const { unmount } = render(<Page />);
+      expect(screen.queryByText(/Draft — needs legal review/)).toBeNull();
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      unmount();
+    }
+    for (const v of ["", "0", "no"]) {
+      vi.stubEnv("NEXT_PUBLIC_LEGAL_REVIEWED", v);
+      const { unmount } = render(<Page />);
+      expect(screen.getByText(/Draft — needs legal review/)).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("is one main landmark with the other pages linked from its footer, and no skipped heading levels", () => {

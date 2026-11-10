@@ -51,6 +51,44 @@ describe("checkDocumentNotes: documents never suggest medicines or doses (post-c
     ]) expect([note, quote(DOC, note)]).toEqual([note, null]);
   });
 
+  it("drops a note with a spelled-out unit or a how-often word", () => {
+    for (const note of [
+      "The dose is 5 milligrams.",
+      "One milligram is written on it.",
+      "It was 200 micrograms.",
+      "A microgram of it.",
+      "Two grams of it.",
+      "One gram only.",
+      "I take it at night.",
+      "She takes it with food.",
+      "He is taking it now.",
+      "Once daily with food.",
+      "Twice a week at the clinic.",
+      "Three times a day.",
+      "Every 6 hours.",
+      "Every four hours.",
+      "Every morning.",
+      "Every night.",
+      "Every day.",
+      "Once a day.",
+      "Two tablets per day.",
+      "Every other day.",
+      "Every 4-6 hours.",
+      "Every 4 to 6 hours.",
+      "Every 4–6 hours.",
+      "Nightly.",
+    ]) expect([note, quote(DOC, note)]).toEqual([note, null]);
+  });
+
+  it("keeps weekly appointments", () => {
+    expect(quote(DOC, "I have physio weekly on Tuesdays.")).not.toBeNull();
+  });
+
+  it("does not drop a word that only contains a unit word", () => {
+    expect(quote(DOC, "My program is on Fridays.")).not.toBeNull();
+    expect(quote(DOC, "Leila is my daughter.")).not.toBeNull();
+  });
+
   it("keeps non-medicine notes: routine, people, places", () => {
     const notes = [
       { kind: "routine" as const, text: "I have physio on Tuesdays at 10:30." },

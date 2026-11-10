@@ -1,7 +1,8 @@
 import { fetchWithSession } from "@/lib/session-client";
+import { refusalOf } from "@/lib/limit-messages";
 import { AssistProposalSchema, type AssistProposal, type AssistRequest } from "./protocol";
 
-export type AssistResult = { ok: true; say: string; proposals: AssistProposal[] } | { ok: false; reason: "unavailable" | "unreadable" | "rate_limited" | "refused" };
+export type AssistResult = { ok: true; say: string; proposals: AssistProposal[] } | { ok: false; reason: "unavailable" | "unreadable" | "rate_limited" | "daily_cap" | "paused" | "refused" };
 
 const REFUSED = new Set([400, 403, 413]);
 
@@ -13,7 +14,8 @@ export async function postAssist(body: AssistRequest, fetchImpl?: typeof fetch):
   } catch {
     return { ok: false, reason: "unavailable" };
   }
-  if (res.status === 429) return { ok: false, reason: "rate_limited" };
+  const refusal = await refusalOf(res);
+  if (refusal) return { ok: false, reason: refusal };
   if (res.status === 502) return { ok: false, reason: "unreadable" };
   if (REFUSED.has(res.status)) return { ok: false, reason: "refused" };
   if (!res.ok) return { ok: false, reason: "unavailable" };

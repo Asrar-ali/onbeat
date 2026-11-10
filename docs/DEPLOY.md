@@ -26,10 +26,17 @@ Set them in Vercel under Project Settings, Environment Variables (see section 3)
 | Variable | Required | Default | Safe values | Breaks without it |
 |---|---|---|---|---|
 | `SESSION_SECRET` | Yes in production | none (a random one per restart in development) | 32 or more random characters: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Same value on every instance. | Every `/api` request is refused and `/api/health` answers 503. Changing it signs everyone out of their session (replies work again after one reload). |
-| `DAILY_SUGGEST_CAP` | No | 1500 | whole number | Nothing; it only sets how many `/api/suggest` requests one session may make per day. `/api/keywords` and `/api/warm` have per-minute limits only. |
-| `DAILY_SPEAK_CAP` | No | 600 | whole number | Same, for voice lines (`/api/speak`); warm-up calls have a per-minute limit only. |
-| `DAILY_AGENT_CAP` | No | 200 | whole number | Same, for `/api/agent` turns only. Document reading, `/api/assist`, `/api/learn` and `/api/notes-from-document` have per-minute limits only (section 4). |
+| `DAILY_SUGGEST_CAP` | No | 1500 | whole number | Nothing; it only sets how many `/api/suggest` requests one session may make per day. |
+| `DAILY_SPEAK_CAP` | No | 600 | whole number | Same, for voice lines (`/api/speak`); voice warm-up calls (`/api/speak?warm=1`) have a per-minute limit only. |
+| `DAILY_AGENT_CAP` | No | 200 | whole number | Same, for `/api/agent` turns only. |
+| `DAILY_KEYWORDS_CAP` | No | 600 | whole number | Same, for `/api/keywords`. |
+| `DAILY_DOCUMENT_CAP` | No | 60 | whole number | Same, for `/api/document` (the assistant reading a document). |
+| `DAILY_ASSIST_CAP` | No | 100 | whole number | Same, for `/api/assist`. |
+| `DAILY_LEARN_CAP` | No | 100 | whole number | Same, for `/api/learn`. |
+| `DAILY_NOTES_CAP` | No | 30 | whole number | Same, for `/api/notes-from-document`. |
+| `DAILY_TRANSCRIBE_CAP` | No | 2000 | whole number | Same, for `/api/transcribe` (clearer captions). |
 | `DAILY_FEEDBACK_CAP` | No | 5 | whole number | Same, for feedback messages. |
+| `NEXT_PUBLIC_LEGAL_REVIEWED` | No | unset | `1` or `true` | Nothing. Unset keeps the "Draft — needs legal review" banner on About, Privacy, Terms and Safety. Set it only after a lawyer has reviewed those pages. Build-time. |
 | `PARTNER_RELAY` | No | `upstash` if both Upstash variables are set, else `memory` | `memory` or `upstash` | Nothing. `memory` forces in-memory rooms. |
 
 ### AI providers (replies, assistant, learning, documents)
@@ -114,10 +121,13 @@ Set to `1` and redeploy; the endpoint answers 503 `{"error":"paused"}` until rem
 |---|---|
 | `SUGGEST_DISABLED` | Replies, warm-up and keywords (`/api/suggest`, `/api/warm`, `/api/keywords`) |
 | `SPEAK_DISABLED` | Chatterbox voice lines |
-| `AGENT_DISABLED` | The assistant and document reading |
+| `AGENT_DISABLED` | Agent turns and document reading |
+| `ASSIST_DISABLED` | The chat assistant (`/api/assist`) |
+| `LEARN_DISABLED` | Learning from what you say (`/api/learn`) and notes from a document (`/api/notes-from-document`) |
+| `TRANSCRIBE_DISABLED` | Clearer captions (`/api/transcribe`); the browser keeps its own captions |
 | `PARTNER_DISABLED` | The partner view |
 
-Only four routes have daily caps (table in section 4); every other route has per-minute limits only. The daily caps are per session, counted from the session's first request of the day. A new session can only be made 30 times per address per hour, which is what keeps the caps meaningful. The address comes from `x-forwarded-for`, which Vercel overwrites, so it can be trusted there. A clinic whose staff share one network address share that hourly limit of 30 new browsers; see the checklist.
+Every route that calls a model or a paid service has a daily cap (table in section 4); only the voice warm-up, `/api/warm`, partner, report and health keep per-minute limits alone. A daily cap or a kill switch answers with the same 429 `daily_cap` or 503 `paused` for every route. The daily caps are per session, counted from the session's first request of the day. A new session can only be made 30 times per address per hour, which is what keeps the caps meaningful. The address comes from `x-forwarded-for`, which Vercel overwrites, so it can be trusted there. A clinic whose staff share one network address share that hourly limit of 30 new browsers; see the checklist.
 
 ### Set by the build
 
@@ -203,19 +213,18 @@ Which routes have a daily cap, exactly as the code does today (`src/lib/server/q
 
 | Limit | Routes |
 |---|---|
-| Daily cap per session and a per-minute limit | `/api/suggest` (1,500 a day, 30 a minute), `/api/speak` (600 a day, 90 a minute), `/api/agent` (200 a day, 30 a minute), `/api/feedback` (5 a day, 5 a minute) |
-| Per-minute limit only, no daily cap | `/api/keywords` (30 a minute), `/api/document` (10), `/api/assist` (10), `/api/learn` (6), `/api/notes-from-document` (5), `/api/transcribe` (60), `/api/warm` (10), `/api/speak?warm=1` (10), plus partner (600), report (20) and health (60) |
+| Daily cap per session and a per-minute limit | `/api/suggest` (1,500 a day, 30 a minute), `/api/keywords` (600, 30), `/api/speak` (600, 90), `/api/agent` (200, 30), `/api/document` (60, 10), `/api/assist` (100, 10), `/api/learn` (100, 6), `/api/notes-from-document` (30, 5), `/api/transcribe` (2,000, 60), `/api/feedback` (5, 5) |
+| Per-minute limit only, no daily cap | `/api/warm` (10 a minute), `/api/speak?warm=1` (10), partner (600), report (20) and health (60). None of these calls a paid model: warm-up is for the local model, partner and report only relay or log, health is read-only. |
 
-The per-minute limits are also kept per address inside each route, so they cannot be avoided by making new sessions. The daily caps are per session, counted from the session's first request of the day, and a visitor cannot reset them except by making a new session, which is limited to 30 per address per hour. `/api/warm` is for the local model and costs nothing on hosted providers. Kill switches: `SUGGEST_DISABLED` also stops warm and keywords; `AGENT_DISABLED` also stops document reading; there is no kill switch today for `/api/assist`, `/api/learn`, `/api/notes-from-document` or `/api/transcribe`, so to stop those you must remove the provider key or Cloudflare token and redeploy.
+The per-minute limits are also kept per address inside each route, so they cannot be avoided by making new sessions. The daily caps are per session, counted from the session's first request of the day, and a visitor cannot reset them except by making a new session, which is limited to 30 per address per hour. `/api/warm` is for the local model and costs nothing on hosted providers. Kill switches: `SUGGEST_DISABLED` also stops warm and keywords; `AGENT_DISABLED` also stops document reading; `ASSIST_DISABLED` stops `/api/assist`; `LEARN_DISABLED` stops `/api/learn` and `/api/notes-from-document`; `TRANSCRIBE_DISABLED` stops `/api/transcribe`.
 
 **Worst case, with its formula.** Cost of a route in an hour = requests in the hour x cost of one request. Assumptions, all estimates: one reply request costs the Haiku-class figure from the table (about $0.0016); `/api/keywords` costs the same; the assistant, document reading, learning and notes-from-document each cost about 5 times that ($0.008) because they send more and ask for more output. Voice (`/api/speak`, Modal GPU time) and captions (`/api/transcribe`, Cloudflare) are **excluded** because they are not priced in this guide.
 
-- Daily-capped routes, one session, one day: 1,500 x $0.0016 = $2.40 (Sonnet-class $7.20), plus 200 x $0.008 = $1.60. Total about **$4.00**.
-- Per-minute-only routes, one address, sustained at the limits for 1 hour: keywords 1,800 x $0.0016 = $2.88; document 600 x $0.008 = $4.80; assist 600 x $0.008 = $4.80; learn 360 x $0.008 = $2.88; notes-from-document 300 x $0.008 = $2.40. Total about **$17.80 an hour**, which is about **$427 over 24 hours** if someone abuses it without stopping.
-- So one abusive address can spend about $22 in its first hour (the $17.80 plus the $4.00 above), and after the daily caps are used only the per-minute-only routes keep costing. The limit of 30 new sessions an hour multiplies only the daily-capped part: up to 30 x $4.00 = $120 an hour if every session spends its whole cap.
+- One session, one day, every priced route at its cap: replies 1,500 x $0.0016 = $2.40 (Sonnet-class $7.20); keywords 600 x $0.0016 = $0.96; agent 200 x $0.008 = $1.60; document 60 x $0.008 = $0.48; assist 100 x $0.008 = $0.80; learn 100 x $0.008 = $0.80; notes-from-document 30 x $0.008 = $0.24. Total about **$7.28 per session per day**.
+- No route that costs money is limited by the minute alone any more, so nothing keeps spending once a session's caps are used. The only ceiling that grows with time is the number of sessions: 30 new sessions an hour per address, so the ceiling is 30 x $7.28 = about **$218 for each hour** of abuse from one address. It is a ceiling, not a rate: the largest caps take at least half an hour to use up (2,000 captions at 60 a minute; 1,500 replies at 30 a minute takes 50 minutes), and a session reaches every cap only after about an hour of steady use.
 - On the free Groq and Cloudflare tiers these routes cost $0 but stop when the provider's own free limits are reached.
 
-This is a ceiling for abuse, not a likely figure; real use is a small fraction. What protects your money is a spend limit in every paid provider console (set one before adding a paid key), lower `DAILY_*_CAP` values for a pilot (for example 300, 100 and 50), and the kill switches. The per-minute-only routes have no daily cap today, and this guide describes the code as it stands.
+This is a ceiling for abuse, not a likely figure; real use is a small fraction. What protects your money is a spend limit in every paid provider console (set one before adding a paid key), lower `DAILY_*_CAP` values for a pilot (for example 300 replies, 100 keywords, 50 assistant turns), and the kill switches. Voice and captions are not priced here, but they are capped too (600 and 2,000 a day per session).
 
 Run a month at a time: look at the provider dashboards weekly in the first month and compare them with this table.
 
@@ -226,7 +235,7 @@ From `docs/ux/findings.md`, section 5. "Status" is the state in this repository 
 | # | Gate | Owner | Status |
 |---|---|---|---|
 | 1 | The lab supplies the researcher contact and the REB number (`NEXT_PUBLIC_STUDY_CONTACT`, `NEXT_PUBLIC_STUDY_REB`), and the REB approves the consent wording. | Lab (Dr. Klarner's team) and founder | Open. Study join is hidden until both are set. |
-| 2 | Legal review of About, Privacy, Terms and Safety. The draft banner on those pages is still shown unconditionally: findings.md asks for it to be controlled by `NEXT_PUBLIC_LEGAL_REVIEWED`, which does not exist in the code yet. | Founder with a lawyer; a small code change afterwards | Open. Code change not done. |
+| 2 | Legal review of About, Privacy, Terms and Safety. The draft banner on those pages stays until you set `NEXT_PUBLIC_LEGAL_REVIEWED` to `1` or `true` (build-time; redeploy). | Founder with a lawyer | Open. Set the variable once the review is done. |
 | 3 | Clinical review of the Emergency text, the skills (`src/harness/skills/*.md`) and the safety page. | Clinician (lab) | Open. |
 | 4 | Provider data-processing terms confirmed for every provider you turn on (Groq, Cloudflare, Modal, any paid one, Sentry, Upstash); `src/components/privacy-copy.ts` today names only Deepgram on Cloudflare (clearer captions) and the 2-hour room deletion; replies and the assistant say "its AI service" and voice says "the voice service". Groq, Modal, Upstash, Sentry and any paid provider you enable are not named and must be added before launch (findings.md 5.4). | Founder | Open. |
 | 5 | Capacity: first-reply target of 2 s with a hosted model (the shared local model is not for a launch); the 30-new-sessions-per-address-per-hour limit could block a clinic whose staff share one network address; pick caps and provider spend limits (section 4). | Founder | Open. Hosted model and limits are settings, not code. |

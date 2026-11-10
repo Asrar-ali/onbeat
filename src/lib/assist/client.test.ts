@@ -10,6 +10,12 @@ describe("postAssist", () => {
     expect(await postAssist(body, f as unknown as typeof fetch)).toEqual({ ok: true, say: "Hello.", proposals: [{ action: "phrase", text: "Hi.", lineIds: ["u1"] }] });
   });
 
+  it("tells the day's cap and a switched-off assistant from the minute's limit", async () => {
+    expect(await postAssist(body, reply(429, { error: "daily_cap" }) as unknown as typeof fetch)).toEqual({ ok: false, reason: "daily_cap" });
+    expect(await postAssist(body, reply(429, { error: "rate_limited" }) as unknown as typeof fetch)).toEqual({ ok: false, reason: "rate_limited" });
+    expect(await postAssist(body, reply(503, { error: "paused" }) as unknown as typeof fetch)).toEqual({ ok: false, reason: "paused" });
+  });
+
   it("maps failures", async () => {
     expect(await postAssist(body, reply(429, {}) as unknown as typeof fetch)).toEqual({ ok: false, reason: "rate_limited" });
     expect(await postAssist(body, reply(502, {}) as unknown as typeof fetch)).toEqual({ ok: false, reason: "unreadable" });

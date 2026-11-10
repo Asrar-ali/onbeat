@@ -102,6 +102,38 @@ describe("guard", () => {
     expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
   });
 
+  it("ASSIST_DISABLED, LEARN_DISABLED and TRANSCRIBE_DISABLED answer 503 for their routes only", async () => {
+    const cases: [string, string[]][] = [
+      ["ASSIST_DISABLED", ["/api/assist"]],
+      ["LEARN_DISABLED", ["/api/learn", "/api/notes-from-document"]],
+      ["TRANSCRIBE_DISABLED", ["/api/transcribe"]],
+    ];
+    for (const [name, paths] of cases) {
+      vi.stubEnv(name, "1");
+      for (const path of paths) expect(await denied(guard(req({ path })))).toEqual({ status: 503, body: { error: "paused" }, cache: "no-store" });
+      expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
+      for (const other of cases.flatMap(([, p]) => p).filter((p) => !paths.includes(p))) expect((await guard(req({ path: other }))).ok).toBe(true);
+      vi.stubEnv(name, "");
+    }
+  });
+
+  it("every newly capped route returns the daily_cap 429 past its cap", async () => {
+    const routes: [string, string][] = [
+      ["/api/keywords", "DAILY_KEYWORDS_CAP"],
+      ["/api/document", "DAILY_DOCUMENT_CAP"],
+      ["/api/assist", "DAILY_ASSIST_CAP"],
+      ["/api/learn", "DAILY_LEARN_CAP"],
+      ["/api/notes-from-document", "DAILY_NOTES_CAP"],
+      ["/api/transcribe", "DAILY_TRANSCRIBE_CAP"],
+    ];
+    for (const [path, name] of routes) {
+      vi.stubEnv(name, "2");
+      const cookie = `${SESSION_COOKIE}=${createSession().token}`;
+      for (let i = 0; i < 2; i++) expect((await guard(req({ path, cookie }))).ok).toBe(true);
+      expect(await denied(guard(req({ path, cookie })))).toEqual({ status: 429, body: { error: "daily_cap" }, cache: "no-store" });
+    }
+  });
+
   it("an unauthenticated caller learns nothing about the kill switch", async () => {
     vi.stubEnv("SUGGEST_DISABLED", "1");
     expect((await denied(guard(req({ cookie: null })))).status).toBe(401);

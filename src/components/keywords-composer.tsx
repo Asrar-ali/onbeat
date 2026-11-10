@@ -8,6 +8,7 @@ import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
 import { KEYWORD_MAX_CHARS, KEYWORDS_MAX, type KeywordsRequest } from "@/harness/keywords/protocol";
 import { chipWords } from "@/harness/keywords/vocabulary";
+import { LIMIT_MESSAGES, refusalOf } from "@/lib/limit-messages";
 import type { KeyValue } from "@/lib/profiles/kv";
 import type { Note } from "@/lib/types";
 import { useAnnounce } from "./announcer";
@@ -81,6 +82,7 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
   const [typed, setTyped] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [status, setStatus] = useState<Status>("idle");
+  const [failure, setFailure] = useState(FAILED);
   const [sentences, setSentences] = useState<string[]>([]);
   const request = useRef<AbortController | null>(null);
   const hintId = useId();
@@ -134,6 +136,7 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
     const controller = new AbortController();
     request.current = controller;
     setStatus("loading");
+    setFailure(FAILED);
     setSentences([]);
     const body: KeywordsRequest = {
       keywords: picked,
@@ -152,7 +155,17 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error("failed");
+      if (!res.ok) {
+        const refusal = await refusalOf(res);
+        if (controller.signal.aborted) return;
+        if (refusal === "daily_cap" || refusal === "paused") {
+          setStatus("failed");
+          setFailure(`${LIMIT_MESSAGES[refusal]} You can say your words as they are.`);
+          announce(LIMIT_MESSAGES[refusal], "keywords");
+          return;
+        }
+        throw new Error("failed");
+      }
       const data = (await res.json()) as { sentences?: unknown };
       const list = Array.isArray(data.sentences) ? data.sentences.filter((s): s is string => typeof s === "string" && s.trim() !== "") : [];
       if (controller.signal.aborted) return;
@@ -235,7 +248,7 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
               {status === "loading" ? "Making…" : "Make sentences"}
             </button>
             {status === "done" && sentences.length === 0 && <p className="text-body text-ink">{NO_SENTENCES}</p>}
-            {status === "failed" && <p className="text-body text-ink">{FAILED}</p>}
+            {status === "failed" && <p className="text-body text-ink">{failure}</p>}
             {(sentences.length > 0 || status === "done" || status === "failed") && (
               <ol aria-label="Sentences" className="flex flex-col gap-3">
                 {sentences.length > 0 ? (

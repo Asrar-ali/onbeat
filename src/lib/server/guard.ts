@@ -47,6 +47,10 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
   if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
   // Reading a letter is the agent's job, so its switch stops it too.
   if (route === "agent" || route === "document") return env.AGENT_DISABLED === "1";
+  if (route === "assist") return env.ASSIST_DISABLED === "1";
+  // Writing notes from a document is the learning model's job, so its switch stops it too.
+  if (route === "learn" || route === "notes-from-document") return env.LEARN_DISABLED === "1";
+  if (route === "transcribe") return env.TRANSCRIBE_DISABLED === "1";
   if (route === "partner" || route === "partner-room") return env.PARTNER_DISABLED === "1";
   return false;
 }

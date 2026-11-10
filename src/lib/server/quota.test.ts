@@ -111,8 +111,8 @@ describe("checkQuota", () => {
 
   it("limits routes with no daily cap by the minute only", async () => {
     const id = fresh();
-    for (let i = 0; i < 6; i++) expect(await checkQuota("learn", id, { env: {} })).toBe("ok");
-    expect(await checkQuota("learn", id, { env: {} })).toBe("rate_limited");
+    for (let i = 0; i < 10; i++) expect(await checkQuota("warm", id, { env: {} })).toBe("ok");
+    expect(await checkQuota("warm", id, { env: {} })).toBe("rate_limited");
   });
 
   it("does not count a voice wake-up against the daily speak cap", async () => {
@@ -128,7 +128,41 @@ describe("dailyCap", () => {
   it("defaults to 1500 suggestions and 600 spoken lines a day", () => {
     expect(dailyCap("suggest", {})).toBe(1500);
     expect(dailyCap("speak", {})).toBe(600);
-    expect(dailyCap("assist", {})).toBeNull();
+    expect(dailyCap("warm", {})).toBeNull();
+  });
+
+  it("has a daily default and an env override for every model route", () => {
+    const table = [
+      ["keywords", 600, "DAILY_KEYWORDS_CAP"],
+      ["document", 60, "DAILY_DOCUMENT_CAP"],
+      ["assist", 100, "DAILY_ASSIST_CAP"],
+      ["learn", 100, "DAILY_LEARN_CAP"],
+      ["notes-from-document", 30, "DAILY_NOTES_CAP"],
+      ["transcribe", 2000, "DAILY_TRANSCRIBE_CAP"],
+    ] as const;
+    for (const [route, def, name] of table) {
+      expect(dailyCap(route, {})).toBe(def);
+      expect(dailyCap(route, { [name]: "7" })).toBe(7);
+      expect(dailyCap(route, { [name]: "0" })).toBe(def);
+    }
+  });
+
+  it("refuses the call after the cap with daily_cap for each newly capped route", async () => {
+    for (const [route, name] of [
+      ["keywords", "DAILY_KEYWORDS_CAP"],
+      ["document", "DAILY_DOCUMENT_CAP"],
+      ["assist", "DAILY_ASSIST_CAP"],
+      ["learn", "DAILY_LEARN_CAP"],
+      ["notes-from-document", "DAILY_NOTES_CAP"],
+      ["transcribe", "DAILY_TRANSCRIBE_CAP"],
+    ] as const) {
+      let now = 0;
+      const store = memoryStore(() => now);
+      const env = { [name]: "2" };
+      const out: string[] = [];
+      for (let i = 0; i < 3; i++, now += 61_000) out.push(await checkQuota(route, "s", { env, store }));
+      expect(out).toEqual(["ok", "ok", "daily_cap"]);
+    }
   });
 
   it("reads DAILY_SUGGEST_CAP and DAILY_SPEAK_CAP, ignoring values that are not positive whole numbers", () => {

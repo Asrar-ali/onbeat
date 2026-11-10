@@ -1,6 +1,6 @@
 /**
  * Quotas for the API routes, counted per session id: a per-minute limit on every route and a daily
- * cap on the three that cost the most. Counts live in Upstash Redis (REST, no SDK) when its two
+ * cap on every route that costs money or a model's time. Counts live in Upstash Redis (REST, no SDK) when its two
  * variables are set, so every server instance shares them; otherwise they are kept in this
  * process, as the route limiters always were.
  */
@@ -37,8 +37,30 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   health: 60,
 };
 
-const DAILY_DEFAULTS = { suggest: 1500, speak: 600, agent: 200, feedback: 5 } as const;
-const DAILY_ENV = { suggest: "DAILY_SUGGEST_CAP", speak: "DAILY_SPEAK_CAP", agent: "DAILY_AGENT_CAP", feedback: "DAILY_FEEDBACK_CAP" } as const;
+const DAILY_DEFAULTS = {
+  suggest: 1500,
+  speak: 600,
+  agent: 200,
+  feedback: 5,
+  keywords: 600,
+  document: 60,
+  assist: 100,
+  learn: 100,
+  "notes-from-document": 30,
+  transcribe: 2000,
+} as const;
+const DAILY_ENV = {
+  suggest: "DAILY_SUGGEST_CAP",
+  speak: "DAILY_SPEAK_CAP",
+  agent: "DAILY_AGENT_CAP",
+  feedback: "DAILY_FEEDBACK_CAP",
+  keywords: "DAILY_KEYWORDS_CAP",
+  document: "DAILY_DOCUMENT_CAP",
+  assist: "DAILY_ASSIST_CAP",
+  learn: "DAILY_LEARN_CAP",
+  "notes-from-document": "DAILY_NOTES_CAP",
+  transcribe: "DAILY_TRANSCRIBE_CAP",
+} as const;
 type CappedRoute = keyof typeof DAILY_DEFAULTS;
 
 const MINUTE_S = 60;
