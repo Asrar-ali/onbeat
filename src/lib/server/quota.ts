@@ -40,7 +40,10 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
 const DAILY_DEFAULTS = {
   suggest: 1500,
   speak: 600,
-  agent: 200,
+  // The voice wake-up is one tiny request per visit to the screen; 50 a day is far more than a person needs.
+  "speak-warm": 50,
+  // Counted per model step, not per message: one message can take up to 8 steps.
+  agent: 300,
   feedback: 5,
   keywords: 600,
   document: 60,
@@ -52,6 +55,7 @@ const DAILY_DEFAULTS = {
 const DAILY_ENV = {
   suggest: "DAILY_SUGGEST_CAP",
   speak: "DAILY_SPEAK_CAP",
+  "speak-warm": "DAILY_SPEAK_WARM_CAP",
   agent: "DAILY_AGENT_CAP",
   feedback: "DAILY_FEEDBACK_CAP",
   keywords: "DAILY_KEYWORDS_CAP",
@@ -123,8 +127,21 @@ export function upstashStore(baseUrl: string, token: string, fetchImpl: typeof f
 const sharedMemory = memoryStore();
 let warnedUpstash = false;
 
-/** Upstash when both variables are set, otherwise this process's memory. A failed Upstash call is counted in memory instead. */
-export function counterStore(env: Env, fetchImpl?: typeof fetch): CounterStore {
+/** The quota store did not answer and the route is one that costs money: it is refused rather than left uncounted. */
+export class QuotaUnavailable extends Error {}
+
+/**
+ * Routes that cost real money or model time. When Upstash errors they are refused (503, paused) instead
+ * of being counted per instance, where a loop of instances would each allow a full day. Replies, voice
+ * and transcription fall back to counting in this instance, so talking never stops.
+ */
+const FAIL_CLOSED: ReadonlySet<QuotaRoute> = new Set<QuotaRoute>(["agent", "document", "assist", "learn", "notes-from-document"]);
+
+/**
+ * Upstash when both variables are set, otherwise this process's memory. A failed Upstash call is counted
+ * in memory instead, or, with `failClosed`, throws QuotaUnavailable.
+ */
+export function counterStore(env: Env, fetchImpl?: typeof fetch, opts: { failClosed?: boolean } = {}): CounterStore {
   const url = env.UPSTASH_REDIS_REST_URL;
   const token = env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return sharedMemory;
@@ -134,6 +151,7 @@ export function counterStore(env: Env, fetchImpl?: typeof fetch): CounterStore {
       try {
         return await remote.incr(key, ttlSeconds);
       } catch {
+        if (opts.failClosed) throw new QuotaUnavailable();
         // A quota store that is down must not take replies down with it.
         if (!warnedUpstash) {
           warnedUpstash = true;
@@ -209,7 +227,7 @@ export function quotaRoute(url: URL): QuotaRoute | null {
   }
 }
 
-export type QuotaResult = "ok" | "rate_limited" | "daily_cap";
+export type QuotaResult = "ok" | "rate_limited" | "daily_cap" | "unavailable";
 
 /**
  * Counts one request against a route's per-minute limit and, where it has one, its daily cap
@@ -222,13 +240,34 @@ export async function checkQuota(
   opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore } = {},
 ): Promise<QuotaResult> {
   const env = opts.env ?? process.env;
-  const store = opts.store ?? counterStore(env, opts.fetchImpl);
+  const store = opts.store ?? counterStore(env, opts.fetchImpl, { failClosed: FAIL_CLOSED.has(route) });
   const cap = dailyCap(route, env);
-  const [perMinute, today] = await Promise.all([
-    store.incr(`onbeat:min:${route}:${key}`, MINUTE_S),
-    cap === null ? Promise.resolve(0) : store.incr(`onbeat:day:${route}:${key}`, DAY_S),
-  ]);
-  if (perMinute > MINUTE_LIMITS[route]) return "rate_limited";
-  if (cap !== null && today > cap) return "daily_cap";
-  return "ok";
+  try {
+    const [perMinute, today] = await Promise.all([
+      store.incr(`onbeat:min:${route}:${key}`, MINUTE_S),
+      cap === null ? Promise.resolve(0) : store.incr(`onbeat:day:${route}:${key}`, DAY_S),
+    ]);
+    if (perMinute > MINUTE_LIMITS[route]) return "rate_limited";
+    if (cap !== null && today > cap) return "daily_cap";
+    return "ok";
+  } catch (err) {
+    if (err instanceof QuotaUnavailable) return "unavailable";
+    throw err;
+  }
+}
+
+/**
+ * Charges one more model step to the agent's day. The request itself already paid for its first step
+ * (checkQuota counts a request as one), so the runtime calls this before each step after the first.
+ */
+export async function chargeAgentStep(key: string, opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore } = {}): Promise<QuotaResult> {
+  const env = opts.env ?? process.env;
+  const store = opts.store ?? counterStore(env, opts.fetchImpl, { failClosed: true });
+  const cap = dailyCap("agent", env)!;
+  try {
+    return (await store.incr(`onbeat:day:agent:${key}`, DAY_S)) > cap ? "daily_cap" : "ok";
+  } catch (err) {
+    if (err instanceof QuotaUnavailable) return "unavailable";
+    throw err;
+  }
 }

@@ -3,6 +3,7 @@ import { AgentTurnRequestSchema } from "@/harness/agent/request";
 import { runAgentTurn } from "@/harness/agent/runtime";
 import { AGENT_LIMITS } from "@/harness/agent/types";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
+import { chargeAgentStep } from "@/lib/server/quota";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { readSessionCookie, verifySession } from "@/lib/server/session";
 
@@ -37,7 +38,11 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.success) return json({ error: "invalid_request" }, 400);
 
   // Approvals are signed for this browser's session and this conversation together.
-  const events = runAgentTurn({ ...parsed.data, sessionId: `${session.id}:${parsed.data.sessionId}` }, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(TURN_DEADLINE_MS)]) });
+  const events = runAgentTurn({ ...parsed.data, sessionId: `${session.id}:${parsed.data.sessionId}` }, {
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(TURN_DEADLINE_MS)]),
+    // The day's cap counts model steps: a request pays for its first in the guard, and each later one here.
+    chargeStep: async () => (await chargeAgentStep(session.id)) === "ok",
+  });
   return new Response(ndjsonStream(events), {
     headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" },
   });

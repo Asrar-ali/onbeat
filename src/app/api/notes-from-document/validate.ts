@@ -2,6 +2,7 @@ import type { DraftNote } from "@/lib/profiles/notes";
 import { ALLERGENS, BODY_PARTS, healthTerm } from "@/lib/suggest/health-terms";
 import { normalize, tokenize } from "@/lib/text";
 import { documentLabel } from "@/lib/profiles/document-notes";
+import { unbackedFact } from "@/harness/tools/document-claims";
 
 /**
  * Checks on the notes a model wrote from a document, before the person sees them (UX-19). A document
@@ -157,6 +158,9 @@ function checkOne(note: DraftNote, doc: string, date: Date | null, today: Date, 
     return line ? { ok: true, note: { ...note, text: `From ${documentLabel(file)}: '${line}'` } } : { ok: false };
   }
   if (medicinesIn(text).length) return { ok: false };
+  // A health fact, number, day or date the document does not say came from the model: the note is left out.
+  // The note as the model wrote it is checked, before a relative time became a date.
+  if (unbackedFact(note.text, doc) !== undefined) return { ok: false };
   return { ok: true, note: text === note.text ? note : { ...note, text } };
 }
 

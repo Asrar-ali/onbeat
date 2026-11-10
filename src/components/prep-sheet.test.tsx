@@ -19,6 +19,13 @@ describe("PrepSheet", () => {
     expect(lists("What changed")).toEqual(sheet.changes);
   });
 
+  it("says no medications in your notes only when none were offered", () => {
+    const offered = [{ text: "baclofen 10 mg", source: "notes" as const, part: "medications" as const }];
+    render(<PrepSheet sheet={{ questions: [], medications: [], changes: [], offered }} />);
+    expect(screen.queryByText("No medications in your notes.")).toBeNull();
+    expect(screen.getByText("Tick a medicine below to add it.")).toBeVisible();
+  });
+
   it("says plainly when a part is empty", () => {
     render(<PrepSheet sheet={{ questions: [], medications: [], changes: [] }} />);
     expect(screen.getByText("No questions yet.")).toBeVisible();

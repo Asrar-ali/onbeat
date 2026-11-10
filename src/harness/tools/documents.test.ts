@@ -39,7 +39,7 @@ describe("document.read", () => {
   });
 
   it("gives back a short plain reading, the key points and the deadlines", async () => {
-    const out = await run("document.read", { plain: "This is a letter from the clinic. Your visit is moved. Call to confirm.", keyPoints: ["Visit moved"], deadlines: ["Call by May 3"] });
+    const out = await run("document.read", { plain: "This is a letter from the clinic. Your visit is moved. Call to confirm.", keyPoints: ["Visit moved"], deadlines: ["Call by May 3"] }, ctx({ untrustedTexts: ["The clinic moved your visit. Call to confirm by May 3."] }));
     expect(out).toEqual({ plain: "This is a letter from the clinic. Your visit is moved. Call to confirm.", keyPoints: ["Visit moved"], deadlines: ["Call by May 3"] });
   });
 
@@ -53,6 +53,49 @@ describe("document.read", () => {
     const err = await run("document.read", { plain: sentence }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ToolError);
     expect((err as Error).message).toMatch(/too long/);
+  });
+});
+
+describe("document.read grounding (final review)", () => {
+  const letter = "Dear Maya. Your clinic visit is on May 3. Please bring your baclofen 10 mg. Call 555-0102 if you cannot come.";
+  const withLetter = () => ctx({ untrustedTexts: [letter] });
+
+  it("keeps points and deadlines the document says", async () => {
+    const out = (await run("document.read", { plain: "Your visit is on May 3. Bring your baclofen 10 mg.", keyPoints: ["Bring baclofen 10 mg"], deadlines: ["May 3"] }, withLetter())) as { plain: string; keyPoints: string[]; deadlines: string[] };
+    expect(out.deadlines).toEqual(["May 3"]);
+    expect(out.keyPoints).toEqual(["Bring baclofen 10 mg"]);
+    expect(out.plain).toBe("Your visit is on May 3. Bring your baclofen 10 mg.");
+  });
+
+  it("drops a deadline with a date the document never gives", async () => {
+    const out = (await run("document.read", { plain: "Your visit is soon.", keyPoints: [], deadlines: ["May 3", "Call by June 12"] }, withLetter())) as { deadlines: string[] };
+    expect(out.deadlines).toEqual(["May 3"]);
+  });
+
+  it("drops a key point with a dose the document never gives", async () => {
+    const out = (await run("document.read", { plain: "Your visit is soon.", keyPoints: ["Bring baclofen 10 mg", "Take baclofen 40 mg daily"], deadlines: [] }, withLetter())) as { keyPoints: string[] };
+    expect(out.keyPoints).toEqual(["Bring baclofen 10 mg"]);
+  });
+
+  it("drops a sentence of the reading with an invented date, and keeps the rest", async () => {
+    const out = (await run("document.read", { plain: "Your visit is on May 3. You must pay by June 12.", keyPoints: [], deadlines: [] }, withLetter())) as { plain: string };
+    expect(out.plain).toBe("Your visit is on May 3.");
+  });
+
+  it("drops a sentence naming a medicine the document never names", async () => {
+    const out = (await run("document.read", { plain: "Bring your baclofen. Start warfarin as well.", keyPoints: [], deadlines: [] }, withLetter())) as { plain: string };
+    expect(out.plain).toBe("Bring your baclofen.");
+  });
+
+  it("says so when something was left out, and says nothing otherwise", async () => {
+    const left = (await run("document.read", { plain: "Your visit is on May 3. You must pay by June 12.", keyPoints: [], deadlines: [] }, withLetter())) as { leftOut?: boolean };
+    expect(left.leftOut).toBe(true);
+    const whole = (await run("document.read", { plain: "Your visit is on May 3.", keyPoints: [], deadlines: [] }, withLetter())) as { leftOut?: boolean };
+    expect(whole).not.toHaveProperty("leftOut");
+  });
+
+  it("refuses a reading with nothing in it the document backs", async () => {
+    await expect(run("document.read", { plain: "Pay 200 dollars by June 12.", keyPoints: [], deadlines: [] }, withLetter())).rejects.toThrow(/document/);
   });
 });
 

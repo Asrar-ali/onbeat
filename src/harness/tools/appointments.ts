@@ -6,7 +6,8 @@ import { dayInWords, parseLocal, whenInWords } from "@/lib/local-time";
 import { normalize, tokenize } from "@/lib/text";
 import type { ReviewLine } from "@/harness/policy/lines";
 import { groundLine } from "@/harness/policy/grounding";
-import { checkWords, groundSources, keptLines, PHONE, plainTitle, reviewLines, short, ToolError } from "./core";
+import { dateStated } from "./date-stated";
+import { checkPhone, checkWords, groundSources, keptLines, plainTitle, reviewLines, short, ToolError } from "./core";
 import { registerTool } from "./registry";
 
 /**
@@ -41,7 +42,13 @@ export interface PrepSheet {
   offered?: OfferedLine[];
 }
 
-export type OfferedLine = ReviewLine & { part: "questions" | "changes" };
+export type OfferedLine = ReviewLine & { part: "questions" | "changes" | "medications" };
+
+/**
+ * A note that is about an allergy, something stopped or in the past, or someone else's medicine. A
+ * medicine named only in such a note is never offered: it would read as one the person takes now.
+ */
+const NOT_NOW = /\b(?:allerg\w*|stop(?:s|ped|ping)?|no longer|was on|previous(?:ly)?|used to|mum|mom|mother|dad|father|wife|husband|son|daughter|brother|sister|partner)\b/i;
 
 /** "10mg" and "10 mg" are the same dose: put a space between a number and what follows it. */
 const spaced = (s: string) => normalize(s).replace(/(\d)(\p{L})/gu, "$1 $2");
@@ -76,10 +83,14 @@ const visitPrepare: ToolDef<z.infer<typeof VisitPrepareArgs>, PrepSheet> = {
       ...questions.filter((l) => l.source !== "you").map((l) => ({ ...l, part: "questions" as const })),
       ...changes.filter((l) => l.source !== "you").map((l) => ({ ...l, part: "changes" as const })),
     ];
-    const kept: string[] = [];
+    // A medicine is never put on the sheet by OnBeat: one a current note of theirs names is offered, unticked.
+    const current = ctx.notes.filter((n) => !NOT_NOW.test(n.text));
     const dropped: string[] = [];
-    for (const m of args.medications) (namedInNotes(m, ctx.notes) ? kept : dropped).push(m);
-    return { questions: own(questions), medications: kept, changes: own(changes), ...(dropped.length ? { notInNotes: dropped } : {}), ...(offered.length ? { offered } : {}) };
+    for (const m of args.medications) {
+      if (namedInNotes(m, current)) offered.push({ text: m, source: "notes", part: "medications" });
+      else if (!namedInNotes(m, ctx.notes)) dropped.push(m);
+    }
+    return { questions: own(questions), medications: [], changes: own(changes), ...(dropped.length ? { notInNotes: dropped } : {}), ...(offered.length ? { offered } : {}) };
   },
 };
 
@@ -268,6 +279,10 @@ const reminderIcs: ToolDef<z.infer<typeof ReminderIcsArgs>, Handoff> = {
   },
   async precheck(args, ctx) {
     checkAhead(parseStart(args.start), ctx);
+    // The day is the person's to give: it must be written in what they typed, or in a document or words they were warned about.
+    if (!dateStated(args.start, [...ctx.userTexts, ...(ctx.ownWords ?? []), ...ctx.untrustedTexts, ctx.partnerSaid], ctx.localNow)) {
+      throw new ToolError(`The person has not said which day this is, and it is not in the document. Ask the person which day the appointment is (today is ${dayInWords(ctx.localNow ? parseStart(ctx.localNow) : new Date())}). Do not guess.`);
+    }
   },
   preview(a) {
     const start = parseStart(a.start);
@@ -303,15 +318,15 @@ const handoffCall: ToolDef<z.infer<typeof HandoffCallArgs>, Handoff> = {
   // The lines are tagged on the card and only ticked ones are kept; a title the person didn't give is "Phone call".
   normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Phone call", ctx) }),
   async precheck(args, ctx) {
-    if (!PHONE.test(args.to)) throw new ToolError("That needs a phone number. Ask the person for it.");
+    checkPhone(args.to, ctx);
     checkWords(args.script, ctx.maxReplyWords);
   },
   lines: (a) => a.script,
   withLines: (a, kept) => ({ ...a, script: keptLines(kept) }),
   preview: (a) => [`Call ${a.to}`, `Title: ${a.title}`, "", "What you can say:", numbered(a.script)].join("\n"),
   summary: (a) => `Call ${a.to} from your phone. Your lines are ready.`,
-  async run(args) {
-    if (!PHONE.test(args.to)) throw new ToolError("That needs a phone number. Ask the person for it.");
+  async run(args, ctx) {
+    checkPhone(args.to, ctx);
     return { kind: "call", href: `tel:${args.to.replace(/[^\d+]/g, "")}`, title: args.title, text: numbered(args.script) };
   },
 };

@@ -38,7 +38,7 @@ function asPrepSheet(result: unknown): PrepSheet | null {
 function asOffered(v: unknown): OfferedLine[] {
   if (!v || typeof v !== "object") return [];
   const o = v as Record<string, unknown>;
-  if (typeof o.text !== "string" || (o.part !== "questions" && o.part !== "changes") || (o.source !== "notes" && o.source !== "added")) return [];
+  if (typeof o.text !== "string" || (o.part !== "questions" && o.part !== "changes" && o.part !== "medications") || (o.source !== "notes" && o.source !== "added")) return [];
   return [{ text: o.text, part: o.part, source: o.source, ...(typeof o.detail === "string" ? { detail: o.detail } : {}) }];
 }
 

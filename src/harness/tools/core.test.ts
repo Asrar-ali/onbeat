@@ -11,7 +11,7 @@ registerCoreTools();
 const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
   sessionId: "s",
   notes: [{ id: "n1", kind: "about-me", text: "I take baclofen 10 mg for stiffness in my right leg." }],
-  userTexts: ["Help me ask the physio about walking."],
+  userTexts: ["Help me ask the physio about walking.", "Text my friend on +1 (555) 010-0100."],
   untrustedTexts: [],
   partnerSaid: "",
   maxReplyWords: 12,
@@ -75,6 +75,30 @@ describe("core tools", () => {
     for (const to of ["a,b@x.example", "a;b@x.example", "a@x.example,c@y.example"]) {
       await expect(run("handoff.share", { kind: "email", to, title: "x", text: "hi" })).rejects.toBeInstanceOf(ToolError);
     }
+  });
+
+  it("refuses a number nobody gave: not typed, not in the notes, not in a warned text", async () => {
+    for (const kind of ["sms", "call"]) {
+      const err = await run("handoff.share", { kind, to: "555 999 1234", title: "x", text: "hi" }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ToolError);
+      expect((err as Error).message).toContain("Ask the person for the number.");
+    }
+  });
+
+  it("accepts a number the person typed, a note holds or a warned text shows, in any spacing", async () => {
+    const c = ctx({ notes: [{ id: "n", kind: "person", text: "Priya, physio: 555-777-8888" }], untrustedTexts: ["Call the clinic on (555) 222 3333."] });
+    for (const to of ["5550100100", "+1 555 777 8888", "555.222.3333"]) {
+      await expect(run("handoff.share", { kind: "sms", to, title: "x", text: "hi" }, c)).resolves.toMatchObject({ kind: "sms" });
+    }
+  });
+
+  it("does not take a number from a few digits of another number, or stitched across texts", async () => {
+    const c = ctx({ userTexts: ["room 555", "floor 1234"], notes: [] });
+    await expect(run("handoff.share", { kind: "call", to: "555 1234", title: "x", text: "hi" }, c)).rejects.toBeInstanceOf(ToolError);
+  });
+
+  it("lets an emergency number through", async () => {
+    await expect(run("handoff.share", { kind: "call", to: "112", title: "x", text: "hi" }, ctx({ userTexts: ["help"] }))).resolves.toMatchObject({ href: "tel:112" });
   });
 
   it("summarises an action in plain words for the approval card", () => {

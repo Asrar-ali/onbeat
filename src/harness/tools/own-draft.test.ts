@@ -4,7 +4,7 @@ import type { ToolContext } from "@/harness/agent/types";
 import { groundLine } from "@/harness/policy/grounding";
 import { tickedByDefault } from "@/harness/policy/lines";
 import { groundSources, registerCoreTools, reviewLines } from "./core";
-import { NO_DRAFT } from "./own-draft";
+import { instructionOf, isInstructionLine, leadOf, NO_DRAFT } from "./own-draft";
 import { getTool } from "./registry";
 
 registerCoreTools();
@@ -129,4 +129,28 @@ it("a lead too long for a script line: the typed turn is one unticked line, the 
   const items = await reviewLines(out.lines, c, { maxWords: 3 });
   expect(items.some(tickedByDefault)).toBe(false);
   expect(items[0].text).toBe(INPUT);
+});
+
+describe("instructions with a lead-in are never ticked (round 2)", () => {
+  it.each([
+    "help me write what to tell my physio about my arm",
+    "Can you help me write what to tell my physio about my arm",
+    "could you write what to tell my physio",
+    "please write what to say to my doctor",
+    "I want to tell my physio about my arm",
+    "I need to text my daughter that I am late",
+    "I'd like to write a note for the doctor",
+    "please help me draft a message to Priya",
+  ])("is an instruction: %s", (turn) => {
+    expect(instructionOf(turn)).not.toBeNull();
+    expect(isInstructionLine(turn, [turn])).toBe(true);
+    expect(leadOf([turn])?.instruction).toBe(true);
+  });
+
+  it("keeps a plain statement as the person's own, ticked", () => {
+    for (const turn of ["my arm is worse at night", "I want my arm to stop hurting", "I need more time"]) {
+      expect(instructionOf(turn)).toBeNull();
+      expect(isInstructionLine(turn, [turn])).toBe(false);
+    }
+  });
 });

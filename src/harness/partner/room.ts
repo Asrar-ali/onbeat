@@ -17,6 +17,11 @@ export const TOMBSTONE_MS = 10 * 60 * 1000;
 /** One visitor's session can have this many rooms open; opening another ends its oldest. */
 export const MAX_ROOMS_PER_OWNER = 3;
 const MAX_ROOMS = 1000;
+/** One session can make this many rooms in an hour; the 11th waits. Ending the oldest to open a new one is not a way round it. */
+export const MAX_ROOMS_CREATED_PER_HOUR = 10;
+const CREATE_WINDOW_MS = 60 * 60 * 1000;
+/** The in-memory store looks through its rooms for old ones at most this often when read from or written to. */
+const SWEEP_EVERY_MS = 30_000;
 
 /** Letters and digits that cannot be mistaken for each other when read aloud or copied: no 0, O, 1, I, L. */
 export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -57,7 +62,10 @@ export function isEnded(room: Room, now: number): boolean {
 export interface RoomStore {
   readonly kind: "memory" | "upstash";
   now(): number;
-  /** A new room, or null when the store is full. With an `owner`, that owner's oldest room ends when it already has three. */
+  /**
+   * A new room, or null when the store is full or this owner has made 10 rooms in the last hour. With an
+   * `owner`, that owner's oldest room ends when it already has three.
+   */
   create(owner?: string): Promise<Room | null>;
   /** The room, or null when there is none (never made, or its tombstone is gone). An ended or expired room is returned as such. */
   get(code: string): Promise<Room | null>;
@@ -114,6 +122,9 @@ export function memoryRoomStore(opts: { now?: () => number; maxRooms?: number } 
   const now = opts.now ?? Date.now;
   const maxRooms = opts.maxRooms ?? MAX_ROOMS;
   const rooms = new Map<string, MemoryRoom>();
+  /** Rooms made per owner in the current hour, counted from the first one. */
+  const made = new Map<string, { count: number; until: number }>();
+  let lastSweep = now();
 
   const purge = (r: MemoryRoom) => {
     r.log = [];
@@ -141,6 +152,12 @@ export function memoryRoomStore(opts: { now?: () => number; maxRooms?: number } 
   };
   const sweep = () => {
     for (const code of [...rooms.keys()]) find(code);
+    for (const [owner, w] of made) if (w.until <= now()) made.delete(owner);
+    lastSweep = now();
+  };
+  /** Reads and writes sweep too, so a room nobody asks about again does not keep its tombstone for ever. */
+  const sweepIfDue = () => {
+    if (now() - lastSweep >= SWEEP_EVERY_MS) sweep();
   };
 
   const store: RoomStore = {
@@ -148,8 +165,11 @@ export function memoryRoomStore(opts: { now?: () => number; maxRooms?: number } 
     now,
     async create(owner) {
       sweep();
-      if (rooms.size >= maxRooms) return null;
+      // A room that has ended is only a tombstone: it does not use up a place.
+      if ([...rooms.values()].filter((r) => !isEnded(r.room, now())).length >= maxRooms) return null;
       if (owner) {
+        const w = made.get(owner);
+        if (w && w.until > now() && w.count >= MAX_ROOMS_CREATED_PER_HOUR) return null;
         const mine = [...rooms.values()].filter((r) => r.room.owner === owner && !isEnded(r.room, now())).sort((a, b) => a.room.createdAt - b.room.createdAt);
         for (const r of mine.slice(0, Math.max(0, mine.length - (MAX_ROOMS_PER_OWNER - 1)))) await store.end(r.room.code);
       }
@@ -157,13 +177,20 @@ export function memoryRoomStore(opts: { now?: () => number; maxRooms?: number } 
       while (rooms.has(code)) code = newCode();
       const room: Room = { code, hostToken: token(), partnerKey: token(), createdAt: now(), ...(owner ? { owner } : {}) };
       rooms.set(code, { room, seq: 0, log: [], purged: false, waiters: new Set() });
+      if (owner) {
+        const w = made.get(owner);
+        if (w && w.until > now()) w.count++;
+        else made.set(owner, { count: 1, until: now() + CREATE_WINDOW_MS });
+      }
       return { ...room };
     },
     async get(code) {
+      sweepIfDue();
       const r = find(code);
       return r ? { ...r.room, ...(r.paused?.text === "on" ? { paused: true } : {}) } : null;
     },
     async append(code, event) {
+      sweepIfDue();
       const r = find(code);
       if (!r || isEnded(r.room, now())) return null;
       const stored: StoredEvent = { ...event, at: now(), seq: ++r.seq };
@@ -175,6 +202,7 @@ export function memoryRoomStore(opts: { now?: () => number; maxRooms?: number } 
       return { ...stored };
     },
     async read(code, afterSeq) {
+      sweepIfDue();
       const r = find(code);
       if (!r || r.purged) return [];
       return [...r.log, ...[r.caption, r.typing, r.paused].filter((e): e is StoredEvent => e !== undefined)].filter((e) => e.seq > afterSeq).sort((a, b) => a.seq - b.seq);
@@ -251,6 +279,7 @@ export function upstashRoomStore(baseUrl: string, authToken: string, opts: { now
   const endpoint = `${baseUrl.replace(/\/+$/, "")}/pipeline`;
   const key = (code: string, part?: string) => `onbeat:partner:${code}${part ? `:${part}` : ""}`;
   const ownerKey = (owner: string) => `onbeat:partner:owner:${owner}`;
+  const madeKey = (owner: string) => `onbeat:partner:made:${owner}`;
   /** Epoch seconds: a room's words go at the end of its two hours at the latest, whatever is done to them. */
   const lifeEnd = (room: Room) => Math.ceil((room.createdAt + ROOM_TTL_MS) / 1000);
   const tombstoneEnd = (room: Room) => Math.ceil((room.createdAt + ROOM_TTL_MS + TOMBSTONE_MS) / 1000);
@@ -286,6 +315,9 @@ export function upstashRoomStore(baseUrl: string, authToken: string, opts: { now
     now,
     async create(owner) {
       if (owner) {
+        // Ten rooms an hour for one session, counted from its first. The window forgets itself.
+        const [, count] = await pipeline([["SET", madeKey(owner), "0", "EX", String(CREATE_WINDOW_MS / 1000), "NX"], ["INCR", madeKey(owner)]]);
+        if (typeof count === "number" && count > MAX_ROOMS_CREATED_PER_HOUR) return null;
         const [codes] = await pipeline([["LRANGE", ownerKey(owner), "0", "-1"]]);
         const live: Room[] = [];
         for (const code of Array.isArray(codes) ? codes : []) {

@@ -15,7 +15,7 @@ export function lastTurn(userTexts: string[]): string | undefined {
 
 const VERBS = "text|message|tell|send|email|call|share|save|remember|note|write|remind|draft|ask";
 const WITH_RECIPIENT = new Set(["text", "message", "tell", "send", "email", "call", "ask", "remind"]);
-const INSTRUCTION = new RegExp(String.raw`^(?:please\s+|can you\s+|could you\s+)?(${VERBS})\b\s*([\s\S]*)$`, "i");
+const INSTRUCTION = new RegExp(String.raw`^(?:(?:please|can you(?:\s+help me)?|could you(?:\s+help me)?|help me|i want to|i need to|i'd like to|i would like to)\s+)*(${VERBS})\b\s*([\s\S]*)$`, "i");
 const POSSESSIVE = new RegExp(String.raw`^(?:to\s+)?(?:my|the|our|his|her|your)\s+\S+(?:\s+(?:to say\s+|saying\s+)?([\s\S]*))?$`, "i");
 const NAMED = new RegExp(String.raw`^(?:to\s+)?\S+(?:\s+(?:to say\s+|saying\s+)?([\s\S]*))?$`, "i");
 

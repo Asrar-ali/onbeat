@@ -91,7 +91,7 @@ describe("checkDocumentNotes: documents never suggest medicines or doses (post-c
 
   it("keeps non-medicine notes: routine, people, places", () => {
     const notes = [
-      { kind: "routine" as const, text: "I have physio on Tuesdays at 10:30." },
+      { kind: "routine" as const, text: "I have physio on Tuesdays." },
       { kind: "person" as const, name: "Leila", text: "Leila is my daughter." },
       { kind: "place" as const, name: "Lakeshore clinic", text: "I go to the Lakeshore clinic for physio." },
       { kind: "about-me" as const, text: "My speech is slow and quiet." },
@@ -305,5 +305,22 @@ describe("the word no", () => {
   it("is not an abbreviation: a sentence ending in no still splits", () => {
     const r = checkDocumentNotes([{ kind: "about-me", text: "I said no. I left the room quietly." }], DOC, new Date(Date.UTC(2026, 8, 24)));
     expect(r.notes.map((n) => n.text)).toEqual(["I said no.", "I left the room quietly."]);
+  });
+});
+
+describe("checkDocumentNotes: a note states only what the document states (final review)", () => {
+  it("drops a health fact the document never gives", () => {
+    expect(quote(DOC, "I was diagnosed with diabetes.")).toBeNull();
+    expect(quote(DOC, "I have a problem with my left knee.")).toBeNull();
+  });
+
+  it("drops a number or a day the document never gives", () => {
+    expect(quote(DOC, "Physiotherapy three times a week.")).toBeNull();
+    expect(quote(DOC, "Physiotherapy on Wednesday.")).toBeNull();
+  });
+
+  it("keeps a note whose facts the document gives", () => {
+    expect(quote(DOC, "Physiotherapy is at the Lakeshore outpatient clinic.")).toBe("Physiotherapy is at the Lakeshore outpatient clinic.");
+    expect(quote(DOC, "I see the family doctor on Tuesday.")).toBe("I see the family doctor on Tuesday.");
   });
 });

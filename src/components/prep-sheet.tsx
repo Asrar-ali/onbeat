@@ -40,7 +40,7 @@ export function PrepSheet({ sheet, title = "Visit sheet", onPrint, onShare, extr
     <article className="flex flex-col gap-4 rounded-control border-2 border-edge bg-raised p-5">
       <h2 className="text-reply font-bold">{title}</h2>
       <Part heading="My questions" items={sheet.questions} empty="No questions yet." />
-      <Part heading="My medications" items={sheet.medications} empty="No medications in your notes." />
+      <Part heading="My medications" items={sheet.medications} empty={sheet.offered?.some((o) => o.part === "medications") ? "Tick a medicine below to add it." : "No medications in your notes."} />
       {sheet.notInNotes?.length ? <p className="text-label text-muted">Left off because your notes don&apos;t name them: {sheet.notInNotes.join(", ")}.</p> : null}
       <Part heading="What changed" items={sheet.changes} empty="Nothing new since the last visit." />
       {extra}

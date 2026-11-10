@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkQuota, dailyCap, MINUTE_LIMITS, memoryStore, quotaRoute } from "./quota";
+import { chargeAgentStep, checkQuota, dailyCap, MINUTE_LIMITS, memoryStore, quotaRoute } from "./quota";
 
 const UPSTASH = { UPSTASH_REDIS_REST_URL: "https://eu1-example-1234.upstash.io/", UPSTASH_REDIS_REST_TOKEN: "upstash-token" };
 
@@ -232,5 +232,53 @@ describe("quotaRoute: the partner view", () => {
     expect(route("/api/health")).toBe("health");
     expect(MINUTE_LIMITS.report).toBe(20);
     expect(MINUTE_LIMITS.health).toBe(60);
+  });
+});
+
+describe("agent steps and the quota store being down (final review)", () => {
+  const down = vi.fn(async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
+
+  it("counts the agent's day per model step, 300 a day by default", async () => {
+    expect(dailyCap("agent", {})).toBe(300);
+    const id = fresh();
+    const env = { DAILY_AGENT_CAP: "3" };
+    for (let i = 0; i < 3; i++) expect(await chargeAgentStep(id, { env })).toBe("ok");
+    expect(await chargeAgentStep(id, { env })).toBe("daily_cap");
+    // A step and a turn spend from the same day.
+    const other = fresh();
+    expect(await checkQuota("agent", other, { env })).toBe("ok");
+    expect(await chargeAgentStep(other, { env })).toBe("ok");
+    expect(await chargeAgentStep(other, { env })).toBe("ok");
+    expect(await chargeAgentStep(other, { env })).toBe("daily_cap");
+  });
+
+  it("caps the voice wake-up at 50 a day, DAILY_SPEAK_WARM_CAP to change it", async () => {
+    expect(dailyCap("speak-warm", {})).toBe(50);
+    expect(dailyCap("speak-warm", { DAILY_SPEAK_WARM_CAP: "7" })).toBe(7);
+    const id = fresh();
+    const env = { DAILY_SPEAK_WARM_CAP: "2" };
+    // Spread over minutes: the per-minute limit is 10, so use a store with its own clock.
+    let t = 0;
+    const store = memoryStore(() => t);
+    expect(await checkQuota("speak-warm", id, { env, store })).toBe("ok");
+    t += 61_000;
+    expect(await checkQuota("speak-warm", id, { env, store })).toBe("ok");
+    t += 61_000;
+    expect(await checkQuota("speak-warm", id, { env, store })).toBe("daily_cap");
+  });
+
+  it("fails closed for the costly routes when Upstash errors, and says so", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const route of ["agent", "document", "assist", "learn", "notes-from-document"] as const) {
+      expect(await checkQuota(route, fresh(), { env: UPSTASH, fetchImpl: down }), route).toBe("unavailable");
+    }
+    expect(await chargeAgentStep(fresh(), { env: UPSTASH, fetchImpl: down })).toBe("unavailable");
+  });
+
+  it("keeps talking when Upstash errors: suggest, speak and transcribe count in this instance", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const route of ["suggest", "speak", "transcribe"] as const) {
+      expect(await checkQuota(route, fresh(), { env: UPSTASH, fetchImpl: down }), route).toBe("ok");
+    }
   });
 });

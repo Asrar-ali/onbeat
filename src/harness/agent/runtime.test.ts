@@ -8,12 +8,16 @@ import type { AgentEvent, AgentTurnRequest } from "./types";
 /** The models the router offers, best first; each test sets them. */
 const models: { entry: ModelEntry; model: MockLanguageModelV4 }[] = [];
 const checkAnswer = vi.fn(async () => "ok");
+const checkAsked: { content: string }[][] = [];
 
 vi.mock("@/harness/router", async (orig) => ({
   ...(await orig<typeof import("@/harness/router")>()),
   rankedFor: () => models.map((m) => m.entry),
   languageModel: (entry: ModelEntry) => models.find((m) => m.entry.id === entry.id)!.model,
-  completeText: async () => ({ entry: models[0]?.entry, text: await checkAnswer() }),
+  completeText: async (_task: unknown, messages: { content: string }[]) => {
+    checkAsked.push(messages);
+    return { entry: models[0]?.entry, text: await checkAnswer() };
+  },
 }));
 
 const { runAgentTurn } = await import("./runtime");
@@ -158,7 +162,7 @@ describe("runAgentTurn", () => {
   it("puts the whole outgoing message on the approval card", async () => {
     const long = { kind: "sms", to: "555 0100", title: "Physio questions", text: "Can I start walking practice? Can we try the stairs with the rail? Can you write the plan down for me, please?" };
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", long), finish("tool-calls")]]) });
-    const ask = (await collect(request())).find((e) => e.t === "needs_approval");
+    const ask = (await collect(request({ notes: [{ id: "n9", kind: "person", text: "Front desk: 555 0100" }] }))).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action.preview).toBe(`Text message to 555 0100\nTitle: Message\n\nHelp me prepare for my physio appointment tomorrow\n${long.text}`);
     expect(ask.action.items).toHaveLength(4);
@@ -211,6 +215,84 @@ describe("runAgentTurn", () => {
     expect(events[0]).toMatchObject({ t: "tool_result", id: "c1", ok: false, error: expect.stringMatching(/didn't approve/) });
     expect(events.some((e) => e.t === "receipt")).toBe(false);
     expect(JSON.stringify(model.doStreamCalls[0].prompt)).toMatch(/didn't approve/);
+  });
+
+  it("charges the day for each model step after a request's first, and stops when the day is used up", async () => {
+    const model = scripted([[call("c", "skill_load", { name: "ask-for-time" }), finish("tool-calls")]]);
+    models.push({ entry: entry("a"), model });
+    let charged = 0;
+    const events = await collect(request(), { chargeStep: async () => ++charged < 3 });
+    expect(charged).toBe(3);
+    expect(model.doStreamCalls).toHaveLength(3);
+    expect(stopOf(events)).toEqual({ t: "stop", reason: "budget" });
+  });
+
+  describe("the health check is paid for and bounded (round 2)", () => {
+    const sentences = Array.from({ length: 12 }, (_, i) => `My knee hurts on stair ${i + 1}.`);
+    const turn = "Share my update with Priya";
+    const draft = { kind: "share", title: "Update", text: sentences.join(" ") };
+    const noteList = sentences.map((text, i) => ({ id: `s${i}`, kind: "about-me", text }));
+    const run = async (opts: Parameters<typeof runAgentTurn>[1] = {}) => {
+      models.length = 0;
+      checkAsked.length = 0;
+      checkAnswer.mockClear();
+      checkAnswer.mockResolvedValue("ok");
+      models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", draft), finish("tool-calls")]]) });
+      const ask = (await collect(request({ messages: [{ role: "user", content: turn }], pack: "physio", notes: noteList }), opts)).find((e) => e.t === "needs_approval");
+      if (ask?.t !== "needs_approval") throw new Error("expected approval");
+      return ask.action.items ?? [];
+    };
+
+    it("asks at most 8 checks in a turn, and leaves the other lines unticked as Added by OnBeat", async () => {
+      const items = await run();
+      expect(checkAnswer.mock.calls.length).toBeLessThanOrEqual(8);
+      expect(checkAnswer.mock.calls.length).toBeGreaterThan(0);
+      const notes = items.filter((i) => i.source === "notes");
+      const unchecked = items.filter((i) => i.source === "added" && i.detail === "a health detail");
+      expect(notes.length).toBeLessThanOrEqual(8);
+      expect(notes.length + unchecked.length).toBe(12);
+      expect(unchecked.length).toBeGreaterThanOrEqual(4);
+    });
+
+    it("charges every check to the day, and leaves a line unticked when the day cannot pay for it", async () => {
+      const chargeStep = vi.fn(async () => true);
+      await run({ chargeStep });
+      expect(chargeStep).toHaveBeenCalledTimes(checkAnswer.mock.calls.length);
+      const none = vi.fn(async () => false);
+      const items = await run({ chargeStep: none });
+      expect(checkAnswer).not.toHaveBeenCalled();
+      expect(items.some((i) => i.source === "notes")).toBe(false);
+      expect(items.filter((i) => i.detail === "a health detail").length).toBe(12);
+    });
+
+    it("sends the check at most about 4,000 characters of known facts", async () => {
+      models.length = 0;
+      checkAsked.length = 0;
+      models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", { kind: "share", title: "x", text: "My knee hurts." }), finish("tool-calls")]]) });
+      const notes = Array.from({ length: 20 }, (_, i) => ({ id: `n${i}`, kind: "about-me", text: `note ${i} `.padEnd(2000, "k") }));
+      await collect(request({ messages: [{ role: "user", content: "My knee hurts." }], pack: "physio", notes }));
+      expect(checkAsked.length).toBeGreaterThan(0);
+      const facts = checkAsked[0][1].content.split("Known facts about the person:")[1].split("Answer \"invented\"")[0];
+      expect(facts.length).toBeLessThan(4_400);
+    });
+  });
+
+  it("charges nothing for a request that takes one step", async () => {
+    models.push({ entry: entry("a"), model: scripted([[...text("OK."), finish()]]) });
+    const chargeStep = vi.fn(async () => true);
+    await collect(request(), { chargeStep });
+    expect(chargeStep).not.toHaveBeenCalled();
+  });
+
+  it("sends each step at most about 24,000 characters, cutting the oldest messages and keeping the latest question", async () => {
+    const model = scripted([[...text("OK."), finish()]]);
+    models.push({ entry: entry("a"), model });
+    const big = (c: string) => c.repeat(10_000);
+    await collect(request({ messages: [{ role: "user", content: big("a") }, { role: "assistant", content: big("b") }, { role: "user", content: big("c") }, { role: "assistant", content: big("d") }, { role: "user", content: "What now?" }] }));
+    const sent = JSON.stringify(model.doStreamCalls[0].prompt);
+    expect(sent.length).toBeLessThan(30_000);
+    expect(sent).not.toContain("aaaaaaaaaa");
+    expect(sent).toContain("What now?");
   });
 
   it("stops with max_steps after 8 steps of tool calls", async () => {
@@ -466,7 +548,7 @@ describe("the no-invention gate (UX-01)", () => {
     for (const [tool, args] of cases) {
       models.length = 0;
       models.push({ entry: entry("a"), model: scripted([[call("c1", tool, args), finish("tool-calls")]]) });
-      const ask = (await collect({ ...raj(), policy: { read: "auto", draft: "auto", local: "auto" } })).find((e) => e.t === "needs_approval");
+      const ask = (await collect({ ...raj(), notes: [{ id: "n9", kind: "person", text: "Mia: 0412 345 678" }], policy: { read: "auto", draft: "auto", local: "auto" } })).find((e) => e.t === "needs_approval");
       if (ask?.t !== "needs_approval") throw new Error(`expected approval for ${tool}`);
       expect(ask.action.items?.at(-1)?.source, tool).toBe("added");
     }
@@ -483,7 +565,7 @@ describe("the no-invention gate (UX-01)", () => {
   it("does not tick lines from the saved emergency message: only a whole typed turn is the person's (round 5)", async () => {
     const sms = { kind: "sms", to: "0412 345 678", title: "Help", text: "I need help. I can't speak well. My arm hurts." };
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", sms), finish("tool-calls")]]) });
-    const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
+    const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [{ id: "n9", kind: "person", text: "Mia: 0412 345 678" }] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
     const ask = (await collect(req)).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added", "added"]);

@@ -272,3 +272,41 @@ describe("guard: the partner view", () => {
     expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
   });
 });
+
+describe("guard: private mode and a quota store that is down (final review)", () => {
+  it("ROUTER_PRIVATE_MODE=1 refuses transcription, which is a cloud service", async () => {
+    vi.stubEnv("ROUTER_PRIVATE_MODE", "1");
+    expect(await denied(guard(req({ path: "/api/transcribe" })))).toEqual({ status: 503, body: { error: "paused" }, cache: "no-store" });
+    // Replies still run on the local model.
+    expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
+  });
+
+  it("ROUTER_PRIVATE_MODE=1 refuses the voice unless MODAL_SPEAK_URL is on this machine or network", async () => {
+    vi.stubEnv("ROUTER_PRIVATE_MODE", "1");
+    for (const url of ["", "https://x--onbeat-voice-voice-web.modal.run", "https://localhost.evil.example", "http://127.0.0.1.evil.example:8000"]) {
+      vi.stubEnv("MODAL_SPEAK_URL", url);
+      expect((await denied(guard(req({ path: "/api/speak" })))).status, url).toBe(503);
+      expect((await denied(guard(req({ path: "/api/speak?warm=1" })))).status, url).toBe(503);
+    }
+    for (const url of ["http://localhost:8000", "http://127.0.0.1:8000", "http://[::1]:8000", "http://voice.local:8000"]) {
+      vi.stubEnv("MODAL_SPEAK_URL", url);
+      expect((await guard(req({ path: "/api/speak" }))).ok, url).toBe(true);
+    }
+  });
+
+  it("is unchanged when private mode is off", async () => {
+    vi.stubEnv("MODAL_SPEAK_URL", "https://x--onbeat-voice-voice-web.modal.run");
+    expect((await guard(req({ path: "/api/speak" }))).ok).toBe(true);
+    expect((await guard(req({ path: "/api/transcribe" }))).ok).toBe(true);
+  });
+
+  it("answers 503 paused (not a pass) for a costly route when the quota store errors", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://eu1-example-1234.upstash.io");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "t");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("nope", { status: 500 }));
+    expect(await denied(guard(req({ path: "/api/agent" })))).toEqual({ status: 503, body: { error: "paused" }, cache: "no-store" });
+    expect((await guard(req({ path: "/api/suggest" }))).ok).toBe(true);
+    vi.restoreAllMocks();
+  });
+});
