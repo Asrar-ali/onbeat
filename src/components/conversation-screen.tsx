@@ -74,6 +74,7 @@ import type { VoiceSource } from "@/lib/voice/messages";
 import type { AgentHostState } from "./ask/agent-host";
 import { HandoffBanner } from "./ask/handoff-banner";
 import { OpeningAsk } from "./ask/opening-ask";
+import { ScanRegion } from "@/harness/input/selectable";
 import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
@@ -1126,6 +1127,7 @@ function Screen() {
           {online && replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
         </div>
         {view === "setup" && (
+          <ScanRegion group="screen">
           <ProfileSetup
             onDone={finishSetup}
             onDemo={() => setView("demo-picker")}
@@ -1135,13 +1137,18 @@ function Screen() {
             voiceMode={voiceMode}
             voiceProgress={voiceProgress}
           />
+          </ScanRegion>
         )}
         {view === "demo-picker" && (
+          <ScanRegion group="screen">
           <ProfilePicker personas={personas} onChoose={(p) => void startDemo(p)} onBack={back ?? (() => setView("setup"))} />
+          </ScanRegion>
         )}
         {view === "ask" && memory && activeProfileId && !agent && (
           <ErrorBoundary leave={backToConversation}>
+            <ScanRegion group="screen">
             <OpeningAsk onBack={backToConversation.onLeave} />
+            </ScanRegion>
           </ErrorBoundary>
         )}
         {view === "ask" && memory && activeProfileId && agent && (
@@ -1211,6 +1218,7 @@ function Screen() {
           </ErrorBoundary>
         )}
         {view === "notes" && memory && (
+          <ScanRegion group="screen">
           <NotesEditor
             notes={notes}
             onSave={(note) => void saveNote(note)}
@@ -1239,8 +1247,10 @@ function Screen() {
               resetFocusToTop();
             }}
           />
+          </ScanRegion>
         )}
         {view === "suggestions" && memory && (
+          <ScanRegion group="screen">
           <SuggestedNotes
             suggestions={learning.suggestions}
             notes={notes}
@@ -1258,8 +1268,10 @@ function Screen() {
               resetFocusToTop();
             }}
           />
+          </ScanRegion>
         )}
         {view === "voice" && activeProfile && activeVoice && (
+          <ScanRegion group="screen">
           <VoiceScreen
             initial={activeVoice}
             name={activeProfile.name}
@@ -1272,6 +1284,7 @@ function Screen() {
               resetFocusToTop();
             }}
           />
+          </ScanRegion>
         )}
         {runningScript && activeProfileId && (
           <div className="mx-auto w-full max-w-[54rem] px-4 pt-3" hidden={conversationHidden}>

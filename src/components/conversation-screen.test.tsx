@@ -99,11 +99,17 @@ const h = vi.hoisted(() => {
   const logged: { type: string; at: number; index?: number | null; mode?: string }[] = [];
   /** True: a profile is first opened today, so the daily energy question waits. Otherwise it was opened long ago. */
   const firstDay = { today: false };
-  return { firstDay, logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
+  /** True: the person's profile says they use a switch. */
+  const ability = { switch: false };
+  return { ability, firstDay, logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
 vi.mock("@/harness/ability/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/harness/ability/store")>()),
+  loadAbility: async (...args: Parameters<typeof import("@/harness/ability/store").loadAbility>) => {
+    const loaded = await (await importOriginal<typeof import("@/harness/ability/store")>()).loadAbility(...args);
+    return h.ability.switch ? { ...loaded, input: "switch" as const } : loaded;
+  },
   firstDay: async (_profileId: string, today: string) => (h.firstDay.today ? today : "2000-01-01"),
 }));
 vi.mock("@/lib/voice/browser", () => ({
@@ -245,6 +251,7 @@ beforeEach(() => {
   saved();
   sessionStorage.clear();
   h.firstDay.today = false;
+  h.ability.switch = false;
   h.requests.length = 0;
   h.clientDeps.length = 0;
   h.hearing.status = "off";
@@ -2340,5 +2347,50 @@ describe("ConversationScreen words", () => {
     addPhrase.mockRestore();
     clearCache.mockRestore();
     speak.mockRestore();
+  });
+});
+
+describe("a switch user reaches the whole of every screen", () => {
+  const key = (k: string) => fireEvent.keyDown(document.body, { key: k, code: k === " " ? "Space" : k });
+  const where = () => document.querySelector('[aria-label="Switch controls"] [role=status]')?.textContent ?? "";
+  const walkTo = async (text: string) => {
+    for (let i = 0; i < 60 && !where().includes(text); i++) {
+      key(" ");
+      await act(async () => {});
+    }
+    expect(where()).toContain(text);
+  };
+  const pick = async (text: string) => {
+    await walkTo(text);
+    key("Enter");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+  };
+
+  it("Menu, Your notes, then Done by switch returns to the conversation", async () => {
+    h.ability.switch = true;
+    render(<ConversationScreen />);
+    await fillSetup("Priya");
+    const { setScanMode } = await import("@/lib/settings");
+    act(() => setScanMode("step"));
+    await screen.findByRole("group", { name: "Switch controls" });
+    await walkTo("Top bar");
+    key("Enter");
+    await pick("Menu");
+    await pick("Your notes");
+    await screen.findByRole("heading", { name: /notes/i });
+    // A new screen settles for a moment: a select right after the lit choice changed is not taken.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 800));
+    });
+    // Wherever the highlight was left, the Back choice (or Escape) gets it out to the groups.
+    await walkTo("Back");
+    key("Enter");
+    await walkTo("This screen");
+    key("Enter");
+    await pick("Done");
+    expect(await screen.findByRole("heading", { name: "Replies" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /notes/i })).toBeNull();
   });
 });
