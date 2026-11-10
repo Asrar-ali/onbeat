@@ -13,7 +13,7 @@ const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
     { id: "n1", kind: "about-me", text: "I take baclofen 10 mg for stiffness in my right leg." },
     { id: "n2", kind: "routine", text: "Physio with Priya on Tuesdays." },
   ],
-  userTexts: ["I told Dr. Patel that swallowing is harder at dinner.", "She wants to see me again in two weeks.", "The pharmacy is +1 (555) 010-0100."],
+  userTexts: ["I told Dr. Patel that swallowing is harder at dinner.", "She wants to see me again in two weeks.", "The pharmacy is +1 (555) 010-0100.", "The physio is on 3 November."],
   untrustedTexts: [],
   partnerSaid: "",
   pack: "doctor",
@@ -263,7 +263,8 @@ describe("reminder.ics", () => {
 
   it("refuses a start that is already past, and one more than a year away, and tells the model to ask", async () => {
     const t = getTool("reminder.ics")!;
-    const at = (start: string) => t.precheck!(t.args.parse({ title: "Physio", start }), ctx());
+    const c = ctx({ userTexts: ["29 October, 30 October, 30 October 2027, 2 November"] });
+    const at = (start: string) => t.precheck!(t.args.parse({ title: "Physio", start }), c);
     await expect(at("2026-10-29T14:30")).rejects.toThrow(/already passed \(today is Friday, 30 October 2026\)\. Ask the person/);
     await expect(at("2026-10-30T08:59")).rejects.toBeInstanceOf(ToolError);
     await expect(at("2027-11-02T09:00")).rejects.toThrow(/more than a year away.*Ask the person/);
@@ -274,11 +275,11 @@ describe("reminder.ics", () => {
 
   it("allows a day either way when the browser sent no clock, since the server's clock may be in another time zone", async () => {
     const t = getTool("reminder.ics")!;
-    const c = ctx({ localNow: undefined });
     const day = (offset: number) => {
       const d = new Date(Date.now() + offset * 86_400_000);
       return `${d.toISOString().slice(0, 10)}T12:00`;
     };
+    const c = ctx({ localNow: undefined, userTexts: [day(0), day(-5)] });
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: day(0) }), c)).resolves.toBeUndefined();
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: day(-5) }), c)).rejects.toBeInstanceOf(ToolError);
   });
@@ -293,6 +294,27 @@ describe("reminder.ics", () => {
     expect(t.normalize!(t.args.parse({ ...at, title: "Physio", location: "12 Elm Street" }), ctx({ userTexts: ["12 Elm Street"] }))).toMatchObject({ location: "12 Elm Street" });
     expect(t.normalize!(t.args.parse({ ...at, title: "Physio", notes: "Bring the shoes." }), ctx({ userTexts: ["bring the shoes"] }))).toMatchObject({ notes: "Bring the shoes." });
     await expect(t.precheck!(t.args.parse({ ...at, title: "Physio", location: "The clinic" }), ctx())).resolves.toBeUndefined();
+  });
+
+  it("asks for the date when nobody gave it: the person's words, or a document, must hold the day", async () => {
+    const t = getTool("reminder.ics")!;
+    const at = (start: string, c: ToolContext) => t.precheck!(t.args.parse({ title: "Physio", start }), c);
+    const nobody = ctx({ userTexts: ["Make a reminder for my physio"] });
+    await expect(at("2026-11-03T14:30", nobody)).rejects.toThrow(/has not said which day.*Ask the person which day/);
+    await expect(at("2026-11-03T14:30", ctx({ userTexts: ["Physio is on 3 November"] }))).resolves.toBeUndefined();
+    await expect(at("2026-11-03T14:30", ctx({ userTexts: ["It is on November 3rd"] }))).resolves.toBeUndefined();
+    await expect(at("2026-11-03T14:30", ctx({ userTexts: ["2026-11-03"] }))).resolves.toBeUndefined();
+    await expect(at("2026-11-03T14:30", ctx({ userTexts: ["on 3/11"] }))).resolves.toBeUndefined();
+    // Another day than the one named is not the day named.
+    await expect(at("2026-11-04T14:30", ctx({ userTexts: ["Physio is on 3 November"] }))).rejects.toBeInstanceOf(ToolError);
+    // A document the person was warned about holds the day.
+    await expect(at("2026-11-03T14:30", ctx({ userTexts: ["Read this"], untrustedTexts: ["Your visit is on Tuesday, November 3, 2026 at 2:30 pm."] }))).resolves.toBeUndefined();
+    // A weekday or "tomorrow" is enough only for a day close to the person's own today (Friday 30 October).
+    await expect(at("2026-11-03T14:30", ctx({ userTexts: ["it is on Tuesday"] }))).resolves.toBeUndefined();
+    await expect(at("2026-10-31T14:30", ctx({ userTexts: ["it is tomorrow"] }))).resolves.toBeUndefined();
+    await expect(at("2026-11-10T14:30", ctx({ userTexts: ["it is on Tuesday"] }))).resolves.toBeUndefined();
+    await expect(at("2026-12-01T14:30", ctx({ userTexts: ["it is on Tuesday"] }))).rejects.toBeInstanceOf(ToolError);
+    await expect(at("2026-11-03T14:30", ctx({ userTexts: ["it is tomorrow"] }))).rejects.toBeInstanceOf(ToolError);
   });
 
   it("is external, and its card says when in plain words", () => {

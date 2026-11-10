@@ -6,6 +6,7 @@ import { dayInWords, parseLocal, whenInWords } from "@/lib/local-time";
 import { normalize, tokenize } from "@/lib/text";
 import type { ReviewLine } from "@/harness/policy/lines";
 import { groundLine } from "@/harness/policy/grounding";
+import { dateStated } from "./date-stated";
 import { checkPhone, checkWords, groundSources, keptLines, plainTitle, reviewLines, short, ToolError } from "./core";
 import { registerTool } from "./registry";
 
@@ -278,6 +279,10 @@ const reminderIcs: ToolDef<z.infer<typeof ReminderIcsArgs>, Handoff> = {
   },
   async precheck(args, ctx) {
     checkAhead(parseStart(args.start), ctx);
+    // The day is the person's to give: it must be written in what they typed, or in a document or words they were warned about.
+    if (!dateStated(args.start, [...ctx.userTexts, ...(ctx.ownWords ?? []), ...ctx.untrustedTexts, ctx.partnerSaid], ctx.localNow)) {
+      throw new ToolError(`The person has not said which day this is, and it is not in the document. Ask the person which day the appointment is (today is ${dayInWords(ctx.localNow ? parseStart(ctx.localNow) : new Date())}). Do not guess.`);
+    }
   },
   preview(a) {
     const start = parseStart(a.start);
