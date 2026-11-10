@@ -585,15 +585,17 @@ function Screen() {
   // after a pause) keeps its id, and only the new words are read out. A line corrected
   // by cloud captions isn't read out again.
   const lastPartnerTurn = state.turns.findLast((t) => t.speaker === "partner");
-  const announcedTurn = useRef<{ id: string; text: string } | null>(null);
+  const announcedTurn = useRef<{ id: string; text: string } | null>(lastPartnerTurn ? { id: lastPartnerTurn.id, text: lastPartnerTurn.text } : null);
   const buzzOn = settings.buzz;
   useEffect(() => {
     if (!lastPartnerTurn) return;
     const before = announcedTurn.current;
     if (before?.id === lastPartnerTurn.id && before.text === lastPartnerTurn.text) return;
     announcedTurn.current = { id: lastPartnerTurn.id, text: lastPartnerTurn.text };
-    // A new line (not one that grew, and not one put back by a reload) buzzes, if the person chose that.
-    if (before?.id !== lastPartnerTurn.id && buzzOn && Date.now() - lastPartnerTurn.at < 5000) buzzNow();
+    // A new line buzzes, if the person chose that: not one that grew, not one put back by a reload (seeded in
+    // announcedTurn), and not one they typed themselves with "+ They said" (it has neither a mic end time nor a link label).
+    const arrived = lastPartnerTurn.via !== undefined || lastPartnerTurn.endedAt !== undefined;
+    if (before?.id !== lastPartnerTurn.id && buzzOn && arrived) buzzNow();
     const grew = before?.id === lastPartnerTurn.id && lastPartnerTurn.text.startsWith(before.text);
     if (before?.id === lastPartnerTurn.id && !grew) return;
     announce(`${partnerName} said: ${grew ? lastPartnerTurn.text.slice(before.text.length).trim() : lastPartnerTurn.text}`);
@@ -623,7 +625,12 @@ function Screen() {
     dispatch,
     offTheRecord: settings.offTheRecord,
     hasNote: (id) => !!memory?.getNote(id),
-    onRestored: (turns) => turns.forEach((t) => learnedTurns.current.set(t.id, t.text)),
+    onRestored: (turns) => {
+      turns.forEach((t) => learnedTurns.current.set(t.id, t.text));
+      // Lines put back are not new: nothing buzzes or is read out for the newest of them.
+      const back = turns.findLast((t) => t.speaker === "partner");
+      if (back) announcedTurn.current = { id: back.id, text: back.text };
+    },
   });
 
   useReplyShortcuts({

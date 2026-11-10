@@ -41,12 +41,18 @@ export function useWatchLayoutShift(ref: RefObject<HTMLElement | null>) {
     const el = ref.current;
     if (!el) return;
     let seen = signature(el);
+    let frame = 0;
+    // Measured once a frame, however many changes came in, so reading positions never slows a burst of updates.
     const check = () => {
-      const now = signature(el);
-      if (now !== seen) {
-        seen = now;
-        noteLayoutShift();
-      }
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const now = signature(el);
+        if (now !== seen) {
+          seen = now;
+          noteLayoutShift();
+        }
+      });
     };
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
     resize?.observe(el);
@@ -55,6 +61,7 @@ export function useWatchLayoutShift(ref: RefObject<HTMLElement | null>) {
     return () => {
       resize?.disconnect();
       mutate?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
     };
   }, [ref]);
 }

@@ -53,6 +53,43 @@ for (const [width, height] of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     });
 
+    test("their newest line stays readable with the Words picker open, including a long one that arrives later", async ({ page }) => {
+      await prepare(page);
+      await firstRun(page);
+      await page.getByRole("button", { name: "Words", exact: true }).click();
+      await expect(page.getByRole("group", { name: "Your words" })).toBeVisible();
+      await theySaid(page, "Do you want the soup or the sandwich today?");
+      await expectLineReadable(page, "Do you want the soup");
+      const long = "Could you tell me whether the pain is worse at night or when you move your arm in the morning?";
+      await theySaid(page, long);
+      await expectLineReadable(page, "Could you tell me whether");
+      // The picker is still there (nothing was thrown away), and the tray still holds the type row.
+      await expect(page.getByRole("group", { name: "Your words" })).toBeVisible();
+      await expectTappable(page.getByRole("button", { name: "Speak", exact: true }));
+    });
+
+    test("every control in the tray is inside it, with its scrollbar present", async ({ page }) => {
+      await prepare(page);
+      await firstRun(page);
+      await theySaid(page, "What size would you like?");
+      await page.getByRole("button", { name: "Words", exact: true }).click();
+      const result = await page.locator(".tray").evaluate((tray) => {
+        const room = tray.clientWidth; // what is left of the tray's width once its scrollbar has taken its share
+        const box = tray.getBoundingClientRect();
+        const out: string[] = [];
+        for (const b of tray.querySelectorAll("button, input")) {
+          const r = b.getBoundingClientRect();
+          if (r.width === 0) continue;
+          if (r.right > box.left + room + 1 || r.left < box.left - 1) out.push(`${(b as HTMLElement).innerText || b.getAttribute("aria-label")} ${Math.round(r.left)}-${Math.round(r.right)} of ${Math.round(box.left + room)}`);
+        }
+        return { scrolls: tray.scrollHeight > tray.clientHeight, out };
+      });
+      expect(result.out, "clipped at the side").toEqual([]);
+      expect(result.scrolls, "the tray scrolls, so a scrollbar may be present").toBe(true);
+      await expectTappable(page.getByRole("button", { name: "Words", exact: true }));
+      await expectTappable(page.getByRole("button", { name: "They said", exact: true }));
+    });
+
     test("Emergency keeps its name, and the place and person are not cut", async ({ page }) => {
       await prepare(page);
       await firstRun(page);

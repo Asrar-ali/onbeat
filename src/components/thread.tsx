@@ -35,8 +35,9 @@ interface Props {
  * (and a line typed on their phone, which has its own banner), so nothing above or below can cover it.
  */
 function thinThreadClass(hasLines: boolean, banner: boolean): string {
-  if (banner) return "max-sm:min-h-[15rem] max-sm:[@media(height<700px)]:min-h-[12rem]";
-  if (hasLines) return "max-sm:min-h-[9.5rem] max-sm:[@media(height<700px)]:min-h-[7.5rem]";
+  // Room for the newest line as measured (--thread-need), never less than the floor and never more than 30% of the screen, so the tray keeps its type row; a taller line scrolls to its first word.
+  if (banner) return "max-sm:min-h-[min(30dvh,max(15rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(12rem,var(--thread-need,0px)))]";
+  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(7.5rem,var(--thread-need,0px)))]";
   return "max-sm:min-h-[11rem] max-sm:[@media(height<700px)]:min-h-[4.5rem]";
 }
 
@@ -87,12 +88,20 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
    * Scrolls only the list, never the page, and instantly, so reduced motion is respected.
    */
   const follow = (el: HTMLOListElement) => {
+    // On a phone the thread asks for room for their newest line (see thinThreadClass): measured here, read by the CSS.
+    const section = el.closest("section");
+    const newestTheirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
+    const newestLine = newestTheirs[newestTheirs.length - 1];
+    const banner = section?.querySelector<HTMLElement>("[data-typed-banner]");
+    section?.style.setProperty("--thread-need", `${(newestLine?.offsetHeight ?? 0) + (banner ? banner.offsetHeight + 8 : 0) + 24}px`);
     const theirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
     const latest = theirs[theirs.length - 1];
     const yoursRightAfter = latest !== undefined && latest.nextElementSibling === el.lastElementChild && latest !== el.lastElementChild;
     const theirTop = latest ? latest.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - FOLLOW_MARGIN_PX : 0;
     // Their line, when it is the newest and taller than the room there is, starts at the top: what they asked is read from its first word.
-    const tooTall = latest !== undefined && latest === el.lastElementChild && latest.offsetHeight > el.clientHeight - FOLLOW_MARGIN_PX;
+    // At most one thing (your own reply, or a waiting line) after it: more than that and you are well into your answer.
+    const trailing = latest ? el.children.length - 1 - Array.prototype.indexOf.call(el.children, latest) : 0;
+    const tooTall = latest !== undefined && trailing <= 1 && latest.offsetHeight > el.clientHeight - FOLLOW_MARGIN_PX;
     el.scrollTop = yoursRightAfter || tooTall ? Math.min(el.scrollHeight, Math.max(0, theirTop)) : el.scrollHeight;
     followedTo.current = el.scrollTop;
   };
