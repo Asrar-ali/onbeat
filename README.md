@@ -1,10 +1,31 @@
 # OnBeat
 
-OnBeat is a web app for people who can't speak and have to communicate by typing. It listens to the person they're talking with and suggests short replies they can say out loud with one tap.
+OnBeat is an ability-adaptive assistant for people whose disability affects how they communicate and get things done. The first users are stroke and spinal cord injury survivors. It listens to the person they are talking with and suggests short replies to say out loud with one tap, and it also turns a few keywords into a sentence, shows captions on the other person's phone by QR code, keeps appointment packs with an emergency card, helps read and fill in letters and forms, and has an "Ask OnBeat" assistant that proposes actions. Nothing is spoken or sent without the person's deliberate tap, and anything that saves or sends shows an approval card first. Notes and profiles stay in the browser; the server holds no user data. Input adapts to the person: large targets, one-handed layout, switch scanning, dwell and a low-energy mode.
 
 Try it at https://onbeat-mu.vercel.app (set up a profile, or choose "Try a demo first" to use an example person; the speech models download to your browser the first time).
 
 It's meant for both hearing and Deaf users. The other person's speech is shown as live captions, and every reply the user speaks is shown on screen as well.
+
+## Quick start
+
+You need Node 24 and [Ollama](https://ollama.com). No cloud account or key is needed.
+
+```
+npm install
+ollama pull qwen2.5:7b
+```
+
+Create `.env.local`:
+
+```
+LOCAL_LLM_URL=http://127.0.0.1:11434/v1
+LOCAL_LLM_MODEL=qwen2.5:7b
+SESSION_SECRET=<32 or more random characters>
+```
+
+Then `npm run dev` and open http://localhost:3000. More on local settings under "Run fully local" below.
+
+To host OnBeat for other people, read [docs/DEPLOY.md](docs/DEPLOY.md): every setting, the Vercel steps, estimated costs and the pre-launch checklist.
 
 ## Why
 
@@ -87,7 +108,7 @@ After one online visit the app reloads with no network. A service worker (`publi
 
 ## Settings for a deployment
 
-Set these in `.env.local` or the host's environment (see `.env.example`).
+Set these in `.env.local` or the host's environment (see `.env.example`). The full list, with what breaks without each one, is in [docs/DEPLOY.md](docs/DEPLOY.md). `DAILY_AGENT_CAP` (default 200) and `DAILY_FEEDBACK_CAP` (default 5) also exist, and `AGENT_DISABLED=1` and `PARTNER_DISABLED=1` are kill switches like the two below.
 
 - `SESSION_SECRET`: signs the cookie the page receives and every `/api` request must carry (HttpOnly, SameSite=Strict, 7 days, renewed while in use). Required in production; without it the API refuses every request. In development a random secret is used until the server restarts.
 - `DAILY_SUGGEST_CAP` (default 1500) and `DAILY_SPEAK_CAP` (default 600): requests a session may make in a day. The per-minute limits per session are fixed in `src/lib/server/quota.ts`.
