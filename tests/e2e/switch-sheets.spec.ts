@@ -21,6 +21,8 @@ async function setUp(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem("onbeat:scan-mode", "auto");
     localStorage.setItem("onbeat:scan-ms", "700");
+    // Presses come back to back here; the pause after a select has its own spec in input.spec.ts.
+    localStorage.setItem("onbeat:select-debounce-ms", "0");
     (window as unknown as { __keys: number }).__keys = 0;
     window.addEventListener("keydown", () => ((window as unknown as { __keys: number }).__keys += 1), true);
   });

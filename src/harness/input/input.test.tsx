@@ -84,7 +84,7 @@ describe("step scanning", () => {
     key(" ");
     expect(marked("item")).toEqual([expect.stringContaining("Medium, please.")]);
     key("Enter");
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.", { reply: expect.objectContaining({ text: "Medium, please." }) });
     // And it starts again from the first group.
     expect(marked("item")).toEqual([]);
     expect(marked("group")).toHaveLength(3);
@@ -132,7 +132,7 @@ describe("step scanning", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.", { reply: expect.objectContaining({ text: "Medium, please." }) });
   });
 
   it("says where the highlight is", () => {
@@ -178,7 +178,7 @@ describe("auto scanning", () => {
     act(() => void vi.advanceTimersByTime(1000));
     expect(marked("item")).toEqual([expect.stringContaining("Medium, please.")]);
     key("a");
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.", { reply: expect.objectContaining({ text: "Medium, please." }) });
   });
 
   it("gives a choice its full time after the highlight is moved by hand", () => {
@@ -360,7 +360,7 @@ describe("scanning the rest of the screen", () => {
     screen.getByLabelText("Type a reply").focus();
     key("Enter");
     key("Enter");
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.", { reply: expect.objectContaining({ text: "Large, please." }) });
   });
 
   it("steps into the controls of an open panel", () => {
@@ -490,7 +490,7 @@ describe("dwell", () => {
     expect(onSpeak).not.toHaveBeenCalled();
     expect(reply).toHaveAttribute("data-dwell");
     act(() => void vi.advanceTimersByTime(1));
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.", { reply: expect.objectContaining({ text: "Medium, please." }) });
     expect(reply).not.toHaveAttribute("data-dwell");
   });
 
@@ -578,7 +578,7 @@ describe("Did you mean", () => {
     expect(question).toHaveTextContent("Did you mean “Large, please.” or “Medium, please.”?");
     expect(onSpeak).not.toHaveBeenCalled();
     fireEvent.click(within(question).getByRole("button", { name: "Medium, please." }));
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Medium, please.", { reply: expect.objectContaining({ text: "Medium, please." }) });
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -596,7 +596,7 @@ describe("Did you mean", () => {
   it("acts straight away on a tap that is clearly on one target", () => {
     const onSpeak = setUp(true);
     tap("Small, please.", 220);
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Small, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Small, please.", { reply: expect.objectContaining({ text: "Small, please." }) });
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -608,7 +608,7 @@ describe("Did you mean", () => {
       // Close to the second reply, as when the list slid under the finger.
       tap("Large, please.", 49);
       expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.");
+      expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.", { reply: expect.objectContaining({ text: "Large, please." }) });
       // Once it has been still for 700 ms the question comes back.
       act(() => void vi.advanceTimersByTime(701));
       tap("Large, please.", 49);
@@ -639,7 +639,7 @@ describe("Did you mean", () => {
   it("acts straight away when it is switched off", () => {
     const onSpeak = setUp(false);
     tap("Large, please.", 49);
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.", { reply: expect.objectContaining({ text: "Large, please." }) });
   });
 
   it("does not offer a control behind an open panel, which the person cannot tap", async () => {
@@ -772,7 +772,7 @@ describe("full capacity with touch", () => {
     document.body.dispatchEvent(space);
     expect(space.defaultPrevented).toBe(false);
     fireEvent.click(reply, { clientX: 1, clientY: 1, detail: 1 });
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.", { reply: expect.objectContaining({ text: "Large, please." }) });
   });
 });
 
