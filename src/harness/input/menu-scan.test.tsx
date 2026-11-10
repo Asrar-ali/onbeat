@@ -316,7 +316,10 @@ describe("Call 911 needs a separate confirm", () => {
   beforeEach(() => {
     spoken.length = 0;
     vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
-    vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: (u: { text: string }) => spoken.push(u.text) });
+    vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: (u: { text: string; onstart?: () => void }) => {
+      spoken.push(u.text);
+      u.onstart?.();
+    } });
   });
   afterEach(() => vi.unstubAllGlobals());
 

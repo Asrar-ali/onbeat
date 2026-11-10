@@ -35,8 +35,10 @@ if (typeof HTMLDialogElement !== "undefined" && !HTMLDialogElement.prototype.sho
 
 // Real switch users get a pause after each select (a bouncing switch is one press: see settings.ts). Tests press keys
 // back to back, so storage reports "no pause" unless a test sets one itself (setSelectDebounceMs, then no forgetSettings).
-const realGetItem = Storage.prototype.getItem;
-Storage.prototype.getItem = function (this: Storage, key: string) {
-  const value = realGetItem.call(this, key);
-  return value === null && key === "onbeat:select-debounce-ms" && !(globalThis as { realSelectPause?: boolean }).realSelectPause ? "0" : value;
-};
+if (typeof Storage !== "undefined") {
+  const realGetItem = Storage.prototype.getItem;
+  Storage.prototype.getItem = function (this: Storage, key: string) {
+    const value = realGetItem.call(this, key);
+    return value === null && key === "onbeat:select-debounce-ms" && !(globalThis as { realSelectPause?: boolean }).realSelectPause ? "0" : value;
+  };
+}

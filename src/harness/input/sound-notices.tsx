@@ -26,18 +26,17 @@ function Notice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
  */
 export function SoundNotices({ dwell }: { dwell: boolean }) {
   const failed = useSyncExternalStore(subscribeSound, soundFailed, () => false);
-  const [needsTap, setNeedsTap] = useState(false);
   const [dismissedLock, setDismissedLock] = useState(false);
+  // The first key or tap turns sound on: the notice goes without waiting for the browser to say so.
+  const [pressed, setPressed] = useState(false);
   useEffect(() => {
-    if (!dwell || !locked()) return;
-    setNeedsTap(true);
-    const done = () => setNeedsTap(false);
+    if (!dwell) return;
     const events = ["keydown", "pointerdown", "touchend"] as const;
-    events.forEach((type) => window.addEventListener(type, done, { capture: true, once: true }));
-    return () => {
-      events.forEach((type) => window.removeEventListener(type, done, true));
-    };
+    const done = () => setPressed(true);
+    events.forEach((type) => window.addEventListener(type, done, true));
+    return () => events.forEach((type) => window.removeEventListener(type, done, true));
   }, [dwell]);
+  const needsTap = dwell && !pressed && locked();
   if (!needsTap && !failed) return null;
   return (
     <div data-scan-skip className="fixed inset-x-3 top-3 z-50 mx-auto flex max-w-md flex-col gap-2">
