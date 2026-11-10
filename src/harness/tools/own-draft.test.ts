@@ -117,9 +117,16 @@ describe("fix round 1", () => {
   });
 });
 
-it("a lead too long for a script line still lets the drop rules clean the model's lines", async () => {
+it("a lead too long for a script line: the typed turn is one unticked line, the model lines are dropped, and the notice says so", async () => {
   const def = getTool("script.prepare")!;
   const c = ctx({ maxReplyWords: 3 });
-  const out = def.normalize!(def.args.parse({ title: "x", lines: ["I'm tired.", "Can we slow down?"] }), c) as { lines: string[] };
-  expect(out.lines).toEqual(["Can we slow down?"]);
+  const args = def.args.parse({ title: "x", lines: ["I'm tired.", "Can we slow down?"] });
+  const out = def.normalize!(args, c) as { lines: string[] };
+  expect(out.lines).toEqual([INPUT]);
+  expect(def.notice!(args, c)).toBe(NO_DRAFT);
+  await expect(def.precheck!(out as never, c, "propose")).resolves.toBeUndefined();
+  await expect(def.precheck!(out as never, c, "chosen")).rejects.toThrow(/words long/);
+  const items = await reviewLines(out.lines, c, { maxWords: 3 });
+  expect(items.some(tickedByDefault)).toBe(false);
+  expect(items[0].text).toBe(INPUT);
 });

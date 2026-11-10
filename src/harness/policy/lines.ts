@@ -29,6 +29,7 @@ export function addedReason(line: ReviewLine): string {
   if (line.source !== "added") return "";
   if (line.detail === "dropped no") return "It leaves out your \"no\" or \"not\".";
   if (line.detail === "no or not") return "It says \"no\" or \"not\" where you didn't.";
+  if (line.detail === "long") return "This is too long to say as one line. Cut it down, then tick it.";
   if (line.detail === "instruction") return "This is what you asked OnBeat to do. It is not words to send.";
   if (line.detail === "changed") return "It changes what you said (more, less, better, worse, or which way round).";
   return line.detail ? `It says "${line.detail}". You didn't say that.` : "OnBeat wrote this. You didn't say it.";

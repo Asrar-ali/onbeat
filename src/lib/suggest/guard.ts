@@ -124,7 +124,11 @@ export const heldCue = (line: string): string | null => {
 
 const YES_WORDS = ["yes", "yeah", "yep", "yup"];
 const NO_WORDS = ["no", "nope", "nah"];
-const AMBIGUOUS = new Set([...YES_WORDS, ...NO_WORDS, "not", "both", "all", "them", "either", "neither", "those", "these", "everything", "anything", "none", "nothing", "sure", "ok", "okay", "fine"]);
+/** Could answer either half; a word of the ordinary half rescues these. */
+const SOFT = new Set([...YES_WORDS, ...NO_WORDS, "not", "sure", "ok", "okay", "fine"]);
+/** Take in both halves: always held. */
+const HARD = new Set(["both", "all", "them", "either", "neither", "those", "these", "everything", "anything", "none", "nothing"]);
+const AMBIGUOUS = new Set([...SOFT, ...HARD]);
 const notContent = (w: string) => FUNCTION_WORDS.has(w) || POLARITY.includes(w) || ["please", "thanks", "thank"].includes(w);
 
 /** A reply that says something of its own, nothing about health, and nothing about the held half's topics. */
@@ -139,7 +143,8 @@ function answersOtherHalf(reply: string, held: string, others: string[]): boolea
   if (words.some((w) => heldWords.has(w))) return false;
   // Yes, no, both, all, either could answer either half: held, unless the reply names a word of the ordinary half.
   const ordinary = new Set(others.flatMap((o) => tokenize(o)).filter((w) => own(w) && !["like", "want", "would", "some"].includes(w)));
-  if (words.some((w) => AMBIGUOUS.has(w)) && !words.some((w) => ordinary.has(w)) ) return false;
+  if (words.some((w) => HARD.has(w))) return false;
+  if (words.some((w) => SOFT.has(w)) && !words.some((w) => ordinary.has(w))) return false;
   return words.some(own);
 }
 

@@ -42,12 +42,18 @@ const NOT_SUBJECT = new Set(
 /** Words that state how long, when or how often: a reply may say them only if a note or the person did. */
 const DURATION = /^(?:\d+|years?|months?|weeks?|days?|ago|since|always|first|never|before|once|twice|every|daily|last|ever|new|started|began|stopped|long|forever|lifetime|while|ages|lately|recently|bit)$/;
 
+const BARE = new Set(["yes", "yeah", "yep", "yup", "no", "nope", "nah", "not", "am", "please", "sure"]);
+
 /** A note answers the question when it says something about time AND names what the question is about. */
 function notesAnswer(reply: Reply, question: string): boolean {
   const subject = tokenize(question).filter((w) => w.length > 1 && !NOT_SUBJECT.has(w));
   const notes = Object.values(reply.noteTexts ?? {});
-  // No subject ("this one", "this"): a note that names a medicine and says when is the answer.
-  const names = (t: string) => (subject.length ? tokenize(t).some((w) => subject.includes(w)) : tokenize(t).some(isMedicineWord));
+  // No subject ("this one", "this"): a note that says when answers only if its medicine is named in the
+  // partner's line or in the reply, and a bare yes or no never stands ("this one" may be a new medicine).
+  const asked = new Set(tokenize(question));
+  const given = new Set(tokenize(reply.text));
+  const bare = tokenize(reply.text).every((w) => NOT_SUBJECT.has(w) || BARE.has(w));
+  const names = (t: string) => (subject.length ? tokenize(t).some((w) => subject.includes(w)) : !bare && tokenize(t).some((w) => isMedicineWord(w) && (asked.has(w) || given.has(w))));
   const backing = notes.filter((t) => HISTORY_CUE.test(t) && names(t));
   if (!backing.length) return false;
   // How long, since when: only as the note says it.

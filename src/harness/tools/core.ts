@@ -4,7 +4,7 @@ import { groundLine, titleFromPerson, type GroundSources, type ReviewLine } from
 import { HEALTH_PACKS, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
 import { PHONE } from "@/lib/phone";
-import { leadOf } from "./own-draft";
+import { lastTurn, leadOf } from "./own-draft";
 import { draftLines, isInstructionLine, joinLines, NO_DRAFT, ownDraft, ownLines } from "./own-draft";
 import { registerTool } from "./registry";
 import {
@@ -29,12 +29,14 @@ export const groundSources = (ctx: ToolContext): SpokenSources & GroundSources =
  * Each line tagged by where it came from: the person's words, their notes, or OnBeat. In a health pack
  * a line that passes is also put to the agent.check pass, and one it calls invented counts as added.
  */
-export async function reviewLines(lines: string[], ctx: ToolContext): Promise<ReviewLine[]> {
+export async function reviewLines(lines: string[], ctx: ToolContext, opts?: { maxWords?: number }): Promise<ReviewLine[]> {
   const health = !!ctx.pack && HEALTH_PACKS.has(ctx.pack) && !!ctx.checkHealth;
   return Promise.all(
     lines.map(async (text): Promise<ReviewLine> => {
       // What the person told OnBeat to do ("text my daughter") is never words to say or send: not ticked.
       if (isInstructionLine(text, ctx.userTexts)) return { text, source: "added", detail: "instruction" };
+      // The person's own turn, but too long to say as one line: they cut it down first, so it is not ticked.
+      if (opts?.maxWords !== undefined && text.split(/\s+/).filter(Boolean).length > opts.maxWords) return { text, source: "added", detail: "long" };
       const line = groundLine(text, groundSources(ctx));
       if (line.source === "added" || !health) return line;
       return (await ctx.checkHealth!(text)) === "invented" ? { text, source: "added", detail: "a health detail" } : line;
@@ -192,8 +194,11 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   // A title the person didn't give becomes "My script".
   normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, datedScriptTitle(ctx), ctx), lines: ownScript(a.lines, ctx).lines }),
   // A line too long to say is refused (again after the person edits it); the rest are tagged, never silently saved.
-  async precheck(args, ctx) {
-    checkWords(args.lines, ctx.maxReplyWords);
+  async precheck(args, ctx, phase) {
+    // A proposal may hold the person's own turn too long to say (they shorten it on the card); what they keep may not.
+    const typed = lastTurn(ctx.userTexts);
+    const lines = phase === "propose" ? args.lines.filter((l) => !typed || l !== typed) : args.lines;
+    checkWords(lines, ctx.maxReplyWords);
   },
   lines: (a) => a.lines,
   notice: (a, ctx) => noDraft(ownScript(a.lines, ctx), ctx),

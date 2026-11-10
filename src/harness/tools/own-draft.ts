@@ -124,17 +124,14 @@ export function joinLines(lines: string[]): string {
 
 /**
  * A list of lines (a script) with the lead first and the model's lines that survive. A lead too long to
- * say as a line is left out (the lines stay as the model made them).
+ * say as a line stands alone, and the model's lines go.
  */
 export function ownLines(lines: string[], userTexts: string[], backing: string[], maxWords: number): { lines: string[]; dropped: number; kept: number } {
   const led = leadOf(userTexts);
   if (!led) return { lines, dropped: 0, kept: 0 };
-  // A lead too long to say as a line is not added, but the drop rules still clean the model's lines
-  // (if every one goes, they stay as made, tagged and unticked, rather than leave an empty script).
-  if (led.lead.split(/\s+/).filter(Boolean).length > maxWords) {
-    const cleaned = survivorsOf(lines, "", [...userTexts, ...backing]);
-    return cleaned.survivors.length ? { lines: cleaned.survivors, dropped: cleaned.dropped, kept: cleaned.survivors.length } : { lines, dropped: 0, kept: 0 };
-  }
+  // A lead too long to say as a line: the typed turn alone, as one editable line the person cuts down
+  // (it is not ticked, see reviewLines), and the model's lines are dropped. The notice says so.
+  if (led.lead.split(/\s+/).filter(Boolean).length > maxWords) return { lines: [lastTurn(userTexts) ?? led.lead], dropped: Math.max(1, lines.length), kept: 0 };
   const { survivors, dropped } = survivorsOf(lines, led.lead, [...userTexts, ...backing]);
   return { lines: [led.lead, ...survivors], dropped, kept: survivors.length };
 }

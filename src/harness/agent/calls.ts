@@ -82,7 +82,7 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   // Pre-hooks (the reply guard, the health check): what fails them is never put to the person.
   if (def.precheck) {
     try {
-      await def.precheck(args, state.ctx);
+      await def.precheck(args, state.ctx, "propose");
     } catch (err) {
       return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : FAILED });
     }
@@ -95,7 +95,7 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   let items: ReviewLine[] | undefined;
   if (proposed.length && !kept) {
     try {
-      items = await reviewLines(proposed, state.ctx);
+      items = await reviewLines(proposed, state.ctx, def.name === "script.prepare" ? { maxWords: state.ctx.maxReplyWords } : undefined);
     } catch (err) {
       return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : FAILED });
     }
@@ -122,7 +122,7 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
       if (!parsed.success) throw new ToolError(NOTHING_KEPT);
       chosen = parsed.data;
       // What the person kept, edits included, gets the same checks as the proposal (a line too long to say).
-      await def.precheck?.(chosen, state.ctx);
+      await def.precheck?.(chosen, state.ctx, "chosen");
     } catch (err) {
       return yield* done(call.id, { ok: false, error: err instanceof ToolError ? err.message : NOTHING_KEPT });
     }

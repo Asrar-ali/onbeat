@@ -246,3 +246,11 @@ describe("fix round 2: the ordinary half", () => {
     for (const t of ["No thanks.", "Yes please.", "Yes, both please.", "Yes, tea and my pills."]) expect(shown(line, t), t).toBe(HOLD_ON_REPLY);
   });
 });
+
+describe("fix round 3: both, all, either are always held", () => {
+  const line = "Would you like some tea and do you take any pills?";
+  it("holds them even with a word of the ordinary half", () => {
+    for (const t of ["Yes, both, tea please.", "All of it, tea please.", "Either, tea please.", "Those, tea please."]) expect(shown(line, t), t).toBe(HOLD_ON_REPLY);
+    expect(shown(line, "Yes, tea please.")).toBe("Yes, tea please.");
+  });
+});

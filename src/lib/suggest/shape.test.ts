@@ -78,8 +78,8 @@ describe("fix round 2: history", () => {
   const note = (text: string, n: string): Reply => ({ text, noteIds: ["n1"], noteTexts: { n1: n }, source: "model" });
   const BACLOFEN = "I have been on baclofen since March.";
   it("Tom Q4: a note naming a medicine with a time cue leads when the question has no subject", () => {
-    expect(texts(shapeReplies([note("No, since March.", BACLOFEN), r("Yes, first time.")], "Is this your first time on this one?", "", true))).toEqual(["No, since March.", "Not sure.", "Let me type that."]);
-    expect(texts(shapeReplies([note("No, since March.", BACLOFEN)], "Have you taken this before?", "", true))).toEqual(["No, since March.", "Not sure.", "Let me type that."]);
+    expect(texts(shapeReplies([note("No, I've had baclofen since March.", BACLOFEN), r("Yes, first time.")], "Is this your first time on this one?", "", true))).toEqual(["No, I've had baclofen since March.", "Not sure.", "Let me type that."]);
+    expect(texts(shapeReplies([note("No, I've had baclofen since March.", BACLOFEN)], "Have you taken this before?", "", true))).toEqual(["No, I've had baclofen since March.", "Not sure.", "Let me type that."]);
   });
   it("without the note it is Not sure and Let me type that", () => {
     expect(texts(shapeReplies([r("Yes, first time."), r("No.")], "Is this your first time on this one?", "", true))).toEqual(["Not sure.", "Let me type that."]);
@@ -92,5 +92,19 @@ describe("fix round 2: history", () => {
     for (const w of ["a while", "ages", "lately", "recently", "a long time", "a bit", "forever"]) {
       expect(texts(shapeReplies([r(`Yep, been on it ${w}.`)], "How long have you been on it?", "yes", true)), w).toEqual(["Not sure.", "Let me type that."]);
     }
+  });
+});
+
+describe("fix round 3: no-subject history", () => {
+  const note = (text: string, n: string): Reply => ({ text, noteIds: ["n1"], noteTexts: { n1: n }, source: "model" });
+  it("a bare yes or no never stands, even with a note about a medicine", () => {
+    for (const t of ["No.", "Yes.", "No, since March."]) {
+      expect(texts(shapeReplies([note(t, "I take baclofen every night since March.")], "Is this your first time on this one?", "", true)), t).toEqual(["Not sure.", "Let me type that."]);
+    }
+  });
+  it("the medicine must be named in the partner's line or the reply", () => {
+    const n = "I have been on baclofen since March.";
+    expect(texts(shapeReplies([note("No, since March.", n)], "Is this your first time on baclofen?", "", true))).toEqual(["No, since March.", "Not sure.", "Let me type that."]);
+    expect(texts(shapeReplies([note("No, I take baclofen since March.", n)], "Is this your first time on this one?", "", true))).toEqual(["No, I take baclofen since March.", "Not sure.", "Let me type that."]);
   });
 });
