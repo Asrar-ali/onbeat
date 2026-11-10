@@ -121,7 +121,7 @@ Set to `1` and redeploy; the endpoint answers 503 `{"error":"paused"}` until rem
 |---|---|
 | `SUGGEST_DISABLED` | Replies, warm-up and keywords (`/api/suggest`, `/api/warm`, `/api/keywords`) |
 | `SPEAK_DISABLED` | Chatterbox voice lines |
-| `AGENT_DISABLED` | The assistant and document reading |
+| `AGENT_DISABLED` | Agent turns and document reading |
 | `ASSIST_DISABLED` | The chat assistant (`/api/assist`) |
 | `LEARN_DISABLED` | Learning from what you say (`/api/learn`) and notes from a document (`/api/notes-from-document`) |
 | `TRANSCRIBE_DISABLED` | Clearer captions (`/api/transcribe`); the browser keeps its own captions |
@@ -221,7 +221,7 @@ The per-minute limits are also kept per address inside each route, so they canno
 **Worst case, with its formula.** Cost of a route in an hour = requests in the hour x cost of one request. Assumptions, all estimates: one reply request costs the Haiku-class figure from the table (about $0.0016); `/api/keywords` costs the same; the assistant, document reading, learning and notes-from-document each cost about 5 times that ($0.008) because they send more and ask for more output. Voice (`/api/speak`, Modal GPU time) and captions (`/api/transcribe`, Cloudflare) are **excluded** because they are not priced in this guide.
 
 - One session, one day, every priced route at its cap: replies 1,500 x $0.0016 = $2.40 (Sonnet-class $7.20); keywords 600 x $0.0016 = $0.96; agent 200 x $0.008 = $1.60; document 60 x $0.008 = $0.48; assist 100 x $0.008 = $0.80; learn 100 x $0.008 = $0.80; notes-from-document 30 x $0.008 = $0.24. Total about **$7.28 per session per day**.
-- No route that costs money is limited by the minute alone any more, so nothing keeps spending once a session's caps are used. The only ceiling that grows with time is the number of sessions: 30 new sessions an hour per address, so up to 30 x $7.28 = about **$218 an hour** from one address if every session spends its whole cap (the per-minute limits allow that within the hour), and the same again each hour the abuse continues.
+- No route that costs money is limited by the minute alone any more, so nothing keeps spending once a session's caps are used. The only ceiling that grows with time is the number of sessions: 30 new sessions an hour per address, so the ceiling is 30 x $7.28 = about **$218 for each hour** of abuse from one address. It is a ceiling, not a rate: the largest caps take at least half an hour to use up (2,000 captions at 60 a minute; 1,500 replies at 30 a minute takes 50 minutes), and a session reaches every cap only after about an hour of steady use.
 - On the free Groq and Cloudflare tiers these routes cost $0 but stop when the provider's own free limits are reached.
 
 This is a ceiling for abuse, not a likely figure; real use is a small fraction. What protects your money is a spend limit in every paid provider console (set one before adding a paid key), lower `DAILY_*_CAP` values for a pilot (for example 300 replies, 100 keywords, 50 assistant turns), and the kill switches. Voice and captions are not priced here, but they are capped too (600 and 2,000 a day per session).

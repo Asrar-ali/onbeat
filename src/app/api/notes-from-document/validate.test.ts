@@ -70,7 +70,18 @@ describe("checkDocumentNotes: documents never suggest medicines or doses (post-c
       "Every morning.",
       "Every night.",
       "Every day.",
+      "Once a day.",
+      "Two tablets per day.",
+      "Every other day.",
+      "Every 4-6 hours.",
+      "Every 4 to 6 hours.",
+      "Every 4–6 hours.",
+      "Nightly.",
     ]) expect([note, quote(DOC, note)]).toEqual([note, null]);
+  });
+
+  it("keeps weekly appointments", () => {
+    expect(quote(DOC, "I have physio weekly on Tuesdays.")).not.toBeNull();
   });
 
   it("does not drop a word that only contains a unit word", () => {

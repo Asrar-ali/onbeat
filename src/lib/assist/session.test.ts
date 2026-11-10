@@ -1,3 +1,4 @@
+import { LIMIT_MESSAGES } from "@/lib/limit-messages";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@/lib/memory/store";
 import type { Note } from "@/lib/types";
@@ -290,6 +291,19 @@ describe("AssistSession", () => {
     expect(session.state.status).toBe("idle");
     await session.retry();
     expect(session.state.lines.map((l) => l.text)).toEqual(["Hello", "Anything else?"]);
+  });
+
+  it("gives the day's cap and a switch-off a notice that sending again would not fix", async () => {
+    for (const reason of ["daily_cap", "paused"] as const) {
+      const { session } = await setup([{ ok: false, reason }]);
+      await session.send("Hello");
+      expect(session.state.status).toBe("idle");
+      expect(session.state.lines).toEqual([expect.objectContaining({ text: "Hello", failed: true })]);
+      expect(session.state.notice).toBe(LIMIT_MESSAGES[reason]);
+    }
+    const { session } = await setup([{ ok: false, reason: "unavailable" }]);
+    await session.send("Hello");
+    expect(session.state.notice).toBeUndefined();
   });
 
   it("marks the line failed when picking notes throws (the embedder offline)", async () => {

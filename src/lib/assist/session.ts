@@ -1,3 +1,4 @@
+import { LIMIT_MESSAGES } from "@/lib/limit-messages";
 import { localIsoDate } from "@/lib/learning/prompt";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { Note } from "@/lib/types";
@@ -54,6 +55,8 @@ export interface AssistState {
   cards: AssistCard[];
   status: AssistStatus;
   closed: boolean;
+  /** Why a turn was not answered, when the person can do nothing about it by sending again: the day's allowance is used or the helper is off. */
+  notice?: string;
 }
 export type KeepOutcome = "kept" | "changed" | "duplicate" | "gone";
 
@@ -150,9 +153,13 @@ export class AssistSession {
     }
   }
 
-  private fail(reason: "unavailable" | "refused" | "rate_limited") {
+  private fail(reason: "unavailable" | "refused" | "rate_limited" | "daily_cap" | "paused") {
     const lastUser = this.s.lines.findLast((l) => l.speaker === "user")!;
-    this.set({ lines: this.s.lines.map((l) => (l.id === lastUser.id ? { ...l, failed: true } : l)), status: reason === "rate_limited" ? "rate_limited" : "idle" });
+    this.set({
+      lines: this.s.lines.map((l) => (l.id === lastUser.id ? { ...l, failed: true } : l)),
+      status: reason === "rate_limited" ? "rate_limited" : "idle",
+      ...(reason === "daily_cap" || reason === "paused" ? { notice: LIMIT_MESSAGES[reason] } : {}),
+    });
     if (reason === "rate_limited") setTimeout(() => !this.s.closed && this.set({ status: "idle" }), RATE_WAIT_MS);
   }
 

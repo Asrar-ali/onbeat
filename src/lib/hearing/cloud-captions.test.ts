@@ -37,6 +37,21 @@ describe("createCloudCaptions", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("on the day's cap or a switch-off, quietly keeps the browser caption and stops asking for half an hour", async () => {
+    for (const [status, error] of [[429, "daily_cap"], [503, "paused"]] as const) {
+      let t = 0;
+      const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error }), { status }));
+      const refine = createCloudCaptions({ enabled: () => true, fetchImpl, now: () => t });
+      expect(await refine(audio)).toBeNull();
+      t = 29 * 60_000;
+      expect(await refine(audio)).toBeNull();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      t = 31 * 60_000;
+      await refine(audio);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it("gives up on a slow answer", async () => {
     const fetchImpl = vi.fn(
       (_url: string, init?: RequestInit) =>

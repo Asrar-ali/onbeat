@@ -1,3 +1,4 @@
+import { LIMIT_MESSAGES, refusalOf } from "@/lib/limit-messages";
 import { fetchWithSession } from "@/lib/session-client";
 import type { DraftNote } from "./notes";
 
@@ -12,8 +13,6 @@ const MESSAGES: Record<string, string> = {
   unsupported: "OnBeat can read text (.txt, .md), Word (.docx) and PDF files.",
   no_text: "OnBeat couldn't find any text in that file. If it's a scan or a photo, type the notes yourself instead.",
   rate_limited: "Too many documents at once. Wait a minute and try again.",
-  daily_cap: "You have read a lot of documents today. Try again tomorrow. You can still type notes yourself.",
-  paused: "Reading documents is switched off right now. You can still type notes yourself.",
   unavailable: "The AI service is busy. Please try again in a minute. You can still type notes yourself.",
 };
 
@@ -29,6 +28,8 @@ export async function notesFromDocument(file: File, fetchImpl?: typeof fetch): P
   } catch {
     return { ok: false, message: "OnBeat couldn't reach the AI service. Check your connection and try again." };
   }
+  const refusal = await refusalOf(res);
+  if (refusal) return { ok: false, message: refusal === "rate_limited" ? MESSAGES.rate_limited : `${LIMIT_MESSAGES[refusal]} You can still type notes yourself.` };
   const body = (await res.json().catch(() => ({}))) as { notes?: DraftNote[]; truncated?: boolean; notSuggested?: number; error?: string };
   if (!res.ok || !Array.isArray(body.notes)) return { ok: false, message: MESSAGES[body.error ?? ""] ?? MESSAGES.unavailable };
   if (body.notes.length === 0) return { ok: false, message: "No notes came out of that document. You can type notes yourself instead." };

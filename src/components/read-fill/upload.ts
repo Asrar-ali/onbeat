@@ -1,3 +1,4 @@
+import { LIMIT_MESSAGES, refusalOf } from "@/lib/limit-messages";
 import { fetchWithSession } from "@/lib/session-client";
 import { resizeImage } from "./resize-image";
 
@@ -29,8 +30,9 @@ export async function uploadDocument(
   } catch {
     return { ok: false, message: UNREACHABLE };
   }
+  const refusal = await refusalOf(res);
+  if (refusal) return { ok: false, message: LIMIT_MESSAGES[refusal] };
   const body = (await res.json().catch(() => ({}))) as { text?: string; truncated?: boolean; via?: "text" | "vision"; message?: string; error?: string };
   if (res.ok && typeof body.text === "string" && body.text) return { ok: true, text: body.text, truncated: !!body.truncated, via: body.via ?? "text" };
-  if (res.status === 503 && body.error === "paused") return { ok: false, message: "The helper is switched off right now. Talk and your phrases still work." };
   return { ok: false, message: body.message ?? "OnBeat couldn't read that file. Try another one." };
 }

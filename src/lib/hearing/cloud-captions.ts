@@ -1,3 +1,4 @@
+import { refusalOf } from "@/lib/limit-messages";
 import { fetchWithSession } from "@/lib/session-client";
 import { SAMPLE_RATE } from "./audio";
 import { encodeWav } from "./wav";
@@ -12,6 +13,9 @@ export interface CloudCaptionOptions {
   /** After a failure, turns skip the cloud for this long instead of each paying the wait. */
   cooldownMs?: number;
 }
+
+/** After a daily cap or a switch-off, ask again after this long. */
+const OFF_COOLDOWN_MS = 30 * 60_000;
 
 /**
  * Sends each finished turn to /api/transcribe (Deepgram Nova-3) and returns its
@@ -32,7 +36,15 @@ export function createCloudCaptions(opts: CloudCaptionOptions): (audio: Float32A
         { method: "POST", headers: { "content-type": "audio/wav" }, body: encodeWav(audio, SAMPLE_RATE) as BodyInit, signal: AbortSignal.timeout(timeoutMs) },
         opts.fetchImpl,
       );
-      if (!res.ok) throw new Error(`transcribe ${res.status}`);
+      if (!res.ok) {
+        // The day's allowance is used or the service is off: the in-browser caption keeps working, so stay quiet and don't ask again for a while.
+        const refusal = await refusalOf(res);
+        if (refusal === "daily_cap" || refusal === "paused") {
+          resumeAt = now() + OFF_COOLDOWN_MS;
+          return null;
+        }
+        throw new Error(`transcribe ${res.status}`);
+      }
       const { text } = (await res.json()) as { text?: unknown };
       return typeof text === "string" ? text.trim() : null;
     } catch {

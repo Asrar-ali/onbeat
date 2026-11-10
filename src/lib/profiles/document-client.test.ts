@@ -25,6 +25,12 @@ describe("notesFromDocument", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
+  it("says the day's cap and the switch-off in their own words", async () => {
+    expect(await notesFromDocument(file, reply(429, { error: "daily_cap" }))).toMatchObject({ ok: false, message: expect.stringMatching(/tomorrow.*type notes yourself/) });
+    expect(await notesFromDocument(file, reply(503, { error: "paused" }))).toMatchObject({ ok: false, message: expect.stringMatching(/switched off.*type notes yourself/) });
+    expect(await notesFromDocument(file, reply(429, { error: "rate_limited" }))).toMatchObject({ message: expect.stringContaining("Wait a minute") });
+  });
+
   it("explains each failure in plain words", async () => {
     expect(await notesFromDocument(file, reply(422, { error: "no_text" }))).toMatchObject({ message: expect.stringContaining("couldn't find any text") });
     expect(await notesFromDocument(file, reply(503, { error: "unavailable" }))).toMatchObject({ message: expect.stringContaining("try again") });

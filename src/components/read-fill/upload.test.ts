@@ -21,6 +21,13 @@ describe("uploadDocument", () => {
     expect(await uploadDocument(new File(["x"], "a.png"), {}, reply(422, { error: "no_vision", message }))).toEqual({ ok: false, message });
   });
 
+  it("says the day's allowance is used up, or the minute's, in different words", async () => {
+    const day = await uploadDocument(new File(["x"], "a.txt"), {}, reply(429, { error: "daily_cap" }));
+    expect(day).toEqual({ ok: false, message: expect.stringMatching(/tomorrow/) });
+    const minute = await uploadDocument(new File(["x"], "a.txt"), {}, reply(429, { error: "rate_limited" }));
+    expect(minute).toEqual({ ok: false, message: expect.stringMatching(/a minute/) });
+  });
+
   it("says the helper is switched off, and when the network is down", async () => {
     expect(await uploadDocument(new File(["x"], "a.txt"), {}, reply(503, { error: "paused" }))).toEqual({
       ok: false,
