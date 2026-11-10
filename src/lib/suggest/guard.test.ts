@@ -218,9 +218,20 @@ describe("a health question joined to an ordinary one", () => {
     expect(heldCue("Would you like some tea and some toast?")).toBeNull();
   });
   it("lets an answer to the ordinary half stand, and holds one that touches the health half", () => {
-    expect(shown(line, "Yes, tea please.")).toBe("Yes, tea please.");
+    expect(shown(line, "Tea, please.")).toBe("Tea, please.");
     expect(shown(line, "Yes, I take baclofen.")).toBe(HOLD_ON_REPLY);
     // A bare yes answers both halves, so it is held.
     expect(shown(line, "Yes.")).toBe(HOLD_ON_REPLY);
+  });
+});
+
+describe("fix round 1: held compound lines", () => {
+  const line = "Would you like some tea and do you take any pills?";
+  it("holds replies that could answer both halves", () => {
+    for (const text of ["Yes, tea please.", "Yes, both please.", "No thanks.", "All of them.", "Either one.", "Those, please."]) expect(shown(line, text), text).toBe(HOLD_ON_REPLY);
+    expect(shown(line, "Tea, please.")).toBe("Tea, please.");
+  });
+  it("a typed no does not back a yes", () => {
+    expect(shown("Are you in pain?", "Yes, a lot.", "no")).toBe(HOLD_ON_REPLY);
   });
 });

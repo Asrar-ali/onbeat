@@ -51,3 +51,25 @@ describe("shapeReplies", () => {
     });
   });
 });
+
+describe("fix round 1: history and punctuation", () => {
+  const note = (text: string, note: string): Reply => ({ text, noteIds: ["n1"], noteTexts: { n1: note }, source: "model" });
+  it("a typed no does not let 'Yes, been on it for years.' stand", () => {
+    expect(texts(shapeReplies([r("Yes, been on it for years.")], "Are you still taking baclofen?", "no"))).toEqual(["Not sure.", "Let me type that."]);
+  });
+  it("a typed yes backs yes but not a duration the person did not type", () => {
+    expect(texts(shapeReplies([r("Yes, been on it for years."), r("Yes, I am.")], "Are you still taking baclofen?", "yes"))).toEqual(["Yes, I am.", "Not sure.", "Let me type that."]);
+    expect(texts(shapeReplies([r("Yes, for years.")], "How long have you taken it?", "yes, years", true))).toEqual(["Yes, for years.", "Not sure.", "Let me type that."]);
+  });
+  it("a note must name the medicine, not merely contain a time word", () => {
+    expect(texts(shapeReplies([note("Yes, I am.", "I walk every day for an hour.")], "Are you still taking baclofen?"))).toEqual(["Not sure.", "Let me type that."]);
+    expect(texts(shapeReplies([note("Yes, I am.", "I still take baclofen every night.")], "Are you still taking baclofen?"))).toEqual(["Yes, I am.", "Not sure.", "Let me type that."]);
+  });
+  it("a health pack applies the history check to a line with no medicine word", () => {
+    expect(texts(shapeReplies([r("Yes, first time."), r("No.")], "Is this your first time on this one?", "", true))).toEqual(["Not sure.", "Let me type that."]);
+  });
+  it("finds a question without its question mark (speech to text)", () => {
+    expect(texts(shapeReplies([r("Large, please.")], "do you want soup"))).toEqual(["Yes.", "No.", "Large, please."]);
+    expect(texts(shapeReplies([r("Yes, I am.")], "are you still taking baclofen", "", true))).toEqual(["Not sure.", "Let me type that."]);
+  });
+});

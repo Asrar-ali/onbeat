@@ -52,3 +52,20 @@ describe("parseSentences", () => {
     expect(parseSentences("")).toEqual([]);
   });
 });
+
+describe("keepSentences: keyword runs and the fallback line", () => {
+  it("needs a multi-word keyword as one run, in order", async () => {
+    const { hasEveryKeyword } = await import("./expand");
+    expect(hasEveryKeyword("It is not pain.", ["not pain"])).toBe(true);
+    expect(hasEveryKeyword("Not stiff, but pain.", ["not pain"])).toBe(false);
+    expect(hasEveryKeyword("Pain, not.", ["not pain"])).toBe(false);
+  });
+  it("offers the joined keywords only when they fit one line to say", async () => {
+    rankedFor.mockReturnValue([entry]);
+    completeText.mockResolvedValue({ entry, text: '{"sentences":[]}' });
+    const { expandKeywords } = await import("./expand");
+    expect(await expandKeywords({ ...body, keywords: ["night", "stiff", "not pain"], mode: "full" }, { cooldown })).toEqual(["Night. Stiff. Not pain."]);
+    const long = ["one two three four", "five six seven eight", "nine ten eleven twelve", "thirteen fourteen"];
+    expect(await expandKeywords({ ...body, keywords: long, mode: "minimal" }, { cooldown })).toEqual([]);
+  });
+});

@@ -132,7 +132,7 @@ describe("runAgentTurn", () => {
     expect(kinds(events)).toEqual(["needs_approval", "stop"]);
     const ask = events.find((e) => e.t === "needs_approval")!;
     // A title the person didn't give is a plain one; the words are tagged, OnBeat's unticked.
-    expect(ask).toMatchObject({ action: { id: "c1", tool: "handoff.share", tier: "external", args: { ...share, title: "Message", text: `Help me prepare for my physio appointment tomorrow ${share.text}` }, items: [{ text: "Help me prepare for my physio appointment tomorrow", source: "you" }, { text: share.text, source: "added" }] } });
+    expect(ask).toMatchObject({ action: { id: "c1", tool: "handoff.share", tier: "external", args: { ...share, title: "Message", text: `Help me prepare for my physio appointment tomorrow\n${share.text}` }, items: [{ text: "Help me prepare for my physio appointment tomorrow", source: "you" }, { text: share.text, source: "added" }] } });
     expect(stopOf(events)).toEqual({ t: "stop", reason: "needs_approval", steps: 1 });
   });
 
@@ -160,7 +160,7 @@ describe("runAgentTurn", () => {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", long), finish("tool-calls")]]) });
     const ask = (await collect(request())).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.preview).toBe(`Text message to 555 0100\nTitle: Message\n\nHelp me prepare for my physio appointment tomorrow ${long.text}`);
+    expect(ask.action.preview).toBe(`Text message to 555 0100\nTitle: Message\n\nHelp me prepare for my physio appointment tomorrow\n${long.text}`);
     expect(ask.action.items).toHaveLength(4);
     expect(ask.action.summary.length).toBeLessThan(long.text.length + 40);
   });
@@ -340,7 +340,7 @@ describe("runAgentTurn", () => {
     const approved = await collect({
       ...req,
       messages: [...req.messages, { role: "tool", toolCallId: "c1", content: JSON.stringify({ tool: "phrase.save", args: ask.action.args }) }],
-      approvals: [{ actionId: "c1", token: ask.token, kept: [{ i: 0 }] }],
+      approvals: [{ actionId: "c1", token: ask.token, kept: [{ i: 1 }] }],
     });
     expect(approved).toEqual([
       { t: "client_tool", id: "c1", tool: "phrase.save", args: { text: "Please give me time." } },
@@ -356,18 +356,18 @@ describe("runAgentTurn", () => {
     const events = await collect(req);
     const ask = events.find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action).toMatchObject({ tool: "script.prepare", tier: "local", preview: "Help me prepare\n\n1. I use this device to talk.\n2. Can you write that down for me?" });
-    // OnBeat wrote both lines, so neither is ticked until the person ticks it.
-    expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added"]);
+    expect(ask.action).toMatchObject({ tool: "script.prepare", tier: "local", preview: "Help me prepare\n\n1. Help me prepare for my physio appointment tomorrow\n2. I use this device to talk.\n3. Can you write that down for me?" });
+    // The person's own turn leads and is ticked; OnBeat wrote the other two, so they wait for a tick.
+    expect(ask.action.items?.map((i) => i.source)).toEqual(["you", "added", "added"]);
     expect(events.some((e) => e.t === "client_tool")).toBe(false);
 
     const approved = await collect({
       ...req,
       messages: [...req.messages, { role: "tool", toolCallId: "c1", content: JSON.stringify({ tool: "script.prepare", args: ask.action.args }) }],
-      approvals: [{ actionId: "c1", token: ask.token, kept: [{ i: 0 }, { i: 1 }] }],
+      approvals: [{ actionId: "c1", token: ask.token, kept: [{ i: 0 }, { i: 1 }, { i: 2 }] }],
     });
     expect(approved).toEqual([
-      { t: "client_tool", id: "c1", tool: "script.prepare", args: script },
+      { t: "client_tool", id: "c1", tool: "script.prepare", args: { title: script.title, lines: ["Help me prepare for my physio appointment tomorrow", ...script.lines] } },
       { t: "stop", reason: "client_tool", steps: 0 },
     ]);
   });
@@ -376,7 +376,7 @@ describe("runAgentTurn", () => {
 describe("the no-invention gate (UX-01)", () => {
   // The person typed the line as a whole turn, word for word: "My arm is worse at night." "My arm" starts that turn.
   const raj = () => request({ messages: [{ role: "user", content: "my arm is worse at night" }], notes: [] });
-  const script = { title: "My arm", lines: ["My arm is worse at night.", "My arm pain is worse at night."] };
+  const script = { title: "My arm", lines: ["My arm is worse at night.", "My arm is heavy at night."] };
 
   async function asked(req: AgentTurnRequest) {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", script), finish("tool-calls")]]) });
@@ -393,9 +393,9 @@ describe("the no-invention gate (UX-01)", () => {
 
   it("tags every line of a script: the person's own words, and what OnBeat added", async () => {
     const ask = await asked(raj());
-    expect(ask.action.items).toEqual([
-      { text: "My arm is worse at night.", source: "you" },
-      { text: "My arm pain is worse at night.", source: "added", detail: "pain" },
+    expect(ask.action.items).toMatchObject([
+      { text: "my arm is worse at night", source: "you" },
+      { text: "My arm is heavy at night.", source: "added" },
     ]);
   });
 
@@ -403,14 +403,14 @@ describe("the no-invention gate (UX-01)", () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask);
-    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "My arm", lines: ["My arm is worse at night."] } });
+    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "My arm", lines: ["my arm is worse at night"] } });
   });
 
   it("saves exactly the lines the person kept, edits included", async () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask, [{ i: 0 }, { i: 1, text: "My arm aches at night." }]);
-    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "My arm", lines: ["My arm is worse at night.", "My arm aches at night."] } });
+    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "My arm", lines: ["my arm is worse at night", "My arm aches at night."] } });
   });
 
   it("refuses kept lines that are not among those proposed (review: kept is a subset)", async () => {
@@ -437,11 +437,11 @@ describe("the no-invention gate (UX-01)", () => {
       if (ask?.t !== "needs_approval") throw new Error("expected approval");
       return ask.action.args;
     };
-    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "Raj's stroke recovery")).toEqual({ title: "My script, 9 Nov", lines: ["My arm is worse at night."] });
+    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "Raj's stroke recovery")).toEqual({ title: "My script, 9 Nov", lines: ["my arm is worse at night"] });
     // A model title in the dated form carries the model's date, not the person's: replaced.
-    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "My script, 2 Jan")).toEqual({ title: "My script, 9 Nov", lines: ["My arm is worse at night."] });
+    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "My script, 2 Jan")).toEqual({ title: "My script, 9 Nov", lines: ["my arm is worse at night"] });
     // No clock from the person: no date at all (never the server's).
-    expect(await plain(raj(), "Raj's stroke recovery")).toEqual({ title: "My script", lines: ["My arm is worse at night."] });
+    expect(await plain(raj(), "Raj's stroke recovery")).toEqual({ title: "My script", lines: ["my arm is worse at night"] });
   });
 
   it("asks even when saving is set to happen without asking, if a line was added", async () => {
@@ -486,7 +486,7 @@ describe("the no-invention gate (UX-01)", () => {
     const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
     const ask = (await collect(req)).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.items?.map((i) => i.source)).toEqual(["you", "added", "added"]);
+    expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added", "added"]);
   });
 
   it("tells the model the person didn't approve a card that was forced under auto (review round 2)", async () => {

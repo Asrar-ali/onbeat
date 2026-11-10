@@ -97,7 +97,7 @@ test("shares only after approval, once, and gives a receipt with the handoff", a
   const asked = await post(api, first);
   const ask = asked.events.find((e) => e.t === "needs_approval");
   if (ask?.t !== "needs_approval") throw new Error("expected an approval card");
-  expect(ask.action).toMatchObject({ tool: "handoff.share", tier: "external", args: { kind: "share", title: "Message", text: "/share Can I walk further? Can I walk further?" } });
+  expect(ask.action).toMatchObject({ tool: "handoff.share", tier: "external", args: { kind: "share", title: "Message", text: "Can I walk further?" } });
   expect(asked.events.some((e) => e.t === "receipt" || e.t === "tool_result")).toBe(false);
   expect(asked.events.at(-1)).toEqual({ t: "stop", reason: "needs_approval", steps: 1 });
 
@@ -106,7 +106,7 @@ test("shares only after approval, once, and gives a receipt with the handoff", a
     approvals: [{ actionId: ask.action.id, token: ask.token, kept: [{ i: 0 }] }],
   });
   const ran = await post(api, approved);
-  expect(ran.events.find((e) => e.t === "receipt")).toMatchObject({ tool: "handoff.share", handoff: { kind: "share", text: "/share Can I walk further?" } });
+  expect(ran.events.find((e) => e.t === "receipt")).toMatchObject({ tool: "handoff.share", handoff: { kind: "share", text: "Can I walk further?" } });
   expect(ran.events.flatMap((e) => (e.t === "text" ? [e.delta] : [])).join("")).toBe("Done: handoff_share.");
   expect(ran.events.at(-1)).toEqual({ t: "stop", reason: "done" });
 

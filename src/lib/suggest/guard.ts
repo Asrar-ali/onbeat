@@ -122,6 +122,9 @@ export const heldCue = (line: string): string | null => {
   return split ? `Type your answer to: ${split.held.replace(/[.!]+$/, "")}` : null;
 };
 
+const YES_WORDS = ["yes", "yeah", "yep", "yup"];
+const NO_WORDS = ["no", "nope", "nah"];
+const AMBIGUOUS = new Set([...YES_WORDS, ...NO_WORDS, "not", "both", "all", "them", "either", "neither", "those", "these", "everything", "anything", "none", "nothing", "sure", "ok", "okay", "fine"]);
 const notContent = (w: string) => FUNCTION_WORDS.has(w) || POLARITY.includes(w) || ["please", "thanks", "thank"].includes(w);
 
 /** A reply that says something of its own, nothing about health, and nothing about the held half's topics. */
@@ -129,6 +132,8 @@ function answersOtherHalf(reply: string, held: string): boolean {
   if (TOPIC.test(reply) || healthWordAsked(reply)) return false;
   const [mine, theirs] = [topicsOf(reply), topicsOf(held)];
   if ([...mine].some((t) => theirs.has(t))) return false;
+  // Yes, no, both, all, either: could answer either half, so it is held.
+  if (tokenize(reply).some((w) => AMBIGUOUS.has(w))) return false;
   return tokenize(reply).some((w) => w.length > 1 && !notContent(w));
 }
 
@@ -532,6 +537,12 @@ const FUNCTION_WORDS = new Set(
   ).split(" "),
 );
 
+/** "yes" or "no" when the words say one and not the other. */
+export function signOf(words: string[]): "yes" | "no" | undefined {
+  const [yes, no] = [words.some((w) => YES_WORDS.includes(w)), words.some((w) => NO_WORDS.includes(w))];
+  return yes === no ? undefined : yes ? "yes" : "no";
+}
+
 /**
  * What the person typed backs a reply. A yes or no (or one still being typed, like "ye"), or two
  * words that say something, back every reply: replies to typed words keep their meaning, even
@@ -539,6 +550,9 @@ const FUNCTION_WORDS = new Set(
  */
 export function typedBacks(typed: string, reply: string): boolean {
   const words = tokenize(typed);
+  // A typed no never backs a yes, and the other way round.
+  const [said, meant] = [signOf(words), signOf(tokenize(reply).slice(0, 2))];
+  if (said && meant && said !== meant) return false;
   const last = words.at(-1) ?? "";
   const polarity = words.some((w) => POLARITY.includes(w)) || (last.length >= 2 && POLARITY.some((p) => p.startsWith(last)));
   const content = words.filter((w) => w.length > 1 && !FUNCTION_WORDS.has(w) && !POLARITY.includes(w));

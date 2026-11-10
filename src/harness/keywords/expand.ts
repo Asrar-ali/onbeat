@@ -71,8 +71,12 @@ const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 /** The sentence has every word of every keyword, as typed (case aside): no word is left out and none is swapped for another form. */
 export function hasEveryKeyword(sentence: string, keywords: string[]): boolean {
-  const words = new Set(tokenize(sentence));
-  return keywords.every((k) => tokenize(k).every((w) => words.has(w)));
+  const words = tokenize(sentence);
+  return keywords.every((k) => {
+    const run = tokenize(k);
+    if (!run.length) return true;
+    return words.some((_, i) => run.every((w, j) => words[i + j] === w));
+  });
 }
 
 /** The keywords as one line, each its own short sentence: "Night. Stiff. Not pain." Adds no word. */
@@ -140,5 +144,5 @@ export async function expandKeywords(body: KeywordsRequest, deps: ExpandDeps): P
   const kept = keepSentences(parseSentences(text), body.keywords, body.notes.map((n) => n.text), options, maxReplyWords);
   // Nothing the model wrote keeps every picked word: the words themselves, as one line, are the only safe offer.
   const joined = joinKeywords(body.keywords);
-  return kept.length || !joined ? kept : [joined];
+  return kept.length || !joined || wordCount(joined) > maxReplyWords ? kept : [joined];
 }

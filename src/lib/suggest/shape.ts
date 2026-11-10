@@ -1,4 +1,4 @@
-import { normalize } from "@/lib/text";
+import { normalize, tokenize } from "@/lib/text";
 import type { Reply } from "@/lib/types";
 import { isSensitiveQuestion, typedBacks } from "./guard";
 import { notSureReplies } from "./local-answers";
@@ -13,9 +13,13 @@ const NO = /^(?:no|nope|nah)\b/;
 
 const sentences = (text: string) => text.split(/(?<=[.!?])\s+/).filter((s) => s.trim());
 
+/** Speech to text drops the "?": a sentence that starts like a question is one. */
+const QUESTION_START = /^(?:is|are|do|does|did|have|has|how|when|what|which|who|can|will)\b/;
+const isQuestion = (s: string) => s.trim().endsWith("?") || QUESTION_START.test(normalize(s).trim());
+
 /** The last question in the line is one with a yes or no answer, not "tea or coffee?" or "what size?". */
 function asksYesNo(partnerSaid: string): boolean {
-  const last = sentences(partnerSaid).findLast((s) => s.trim().endsWith("?"));
+  const last = sentences(partnerSaid).findLast(isQuestion);
   if (!last) return false;
   const s = normalize(last);
   return YES_NO.test(s) && !/\bor\b/.test(s);
@@ -28,7 +32,28 @@ const HISTORY =
 const HISTORY_CUE = /\b(?:still|currently|since|for \d+|years?|months?|weeks?|days?|started|began|first|last|every|daily|ago|new|never|before|used to|twice|once)\b/i;
 
 const asksHistory = (partnerSaid: string) =>
-  sentences(partnerSaid).some((s) => s.trim().endsWith("?") && HISTORY.test(normalize(s)));
+  sentences(partnerSaid).some((s) => isQuestion(s) && HISTORY.test(normalize(s)));
+
+/** Words of a question that are not its subject (the medicine, the thing asked about). */
+const NOT_SUBJECT = new Set(
+  "are you is this that your the a an on in of it one still taking take took been long have has had when did last time first how many days weeks months years often since ever before taken tried used using what does do were was i my me to for with and or any currently ago".split(" "),
+);
+/** Words that state how long, when or how often: a reply may say them only if a note or the person did. */
+const DURATION = /^(?:\d+|years?|months?|weeks?|days?|ago|since|always|first|never|before|once|twice|every|daily|last|ever|new|started|began|stopped|long|forever|lifetime)$/;
+
+/** A note answers the question when it says something about time AND names what the question is about. */
+function notesAnswer(reply: Reply, question: string): boolean {
+  const subject = tokenize(question).filter((w) => w.length > 1 && !NOT_SUBJECT.has(w));
+  if (!subject.length) return false;
+  return Object.values(reply.noteTexts ?? {}).some((t) => HISTORY_CUE.test(t) && tokenize(t).some((w) => subject.includes(w)));
+}
+
+/** The person's typed words back the reply: same yes or no, and no duration or time word they did not type. */
+function typedAnswers(typed: string, reply: Reply): boolean {
+  if (!typedBacks(typed, reply.text)) return false;
+  const said = new Set(tokenize(typed));
+  return tokenize(reply.text).every((w) => !DURATION.test(w) || said.has(w));
+}
 
 /** The reply is on the "Not sure." / "Let me type that." shelf, or the person's own. */
 const filler = (list: Reply[]): Reply[] => {
@@ -45,10 +70,9 @@ const directFirst = (list: Reply[]) => [...list.filter((r) => YES.test(normalize
  * only by a note that says it, or by words the person typed. Every other model reply is dropped, and
  * "Not sure." and "Let me type that." are offered after the ones that stand.
  */
-function historyReplies(kept: Reply[], typed: string): Reply[] {
-  const stands = kept.filter(
-    (r) => r.source === "phrase" || Object.values(r.noteTexts ?? {}).some((t) => HISTORY_CUE.test(t)) || typedBacks(typed, r.text),
-  );
+function historyReplies(kept: Reply[], typed: string, partnerSaid: string): Reply[] {
+  const question = sentences(partnerSaid).filter((s) => isQuestion(s) && HISTORY.test(normalize(s))).join(" ");
+  const stands = kept.filter((r) => r.source === "phrase" || notesAnswer(r, question) || typedAnswers(typed, r));
   return [...stands, ...notSureReplies()].slice(0, 3);
 }
 
@@ -62,7 +86,7 @@ export function shapeReplies(replies: Reply[], partnerSaid: string, typed = "", 
   const kept = replies.filter((r) => r.source === "phrase" || !STALL.test(normalize(r.text)));
   if (!partnerSaid) return kept;
   const sensitive = isSensitiveQuestion(partnerSaid);
-  if ((sensitive || health) && asksHistory(partnerSaid)) return historyReplies(kept, typed);
+  if ((sensitive || health) && asksHistory(partnerSaid)) return historyReplies(kept, typed, partnerSaid);
   const yesNo = asksYesNo(partnerSaid);
   // Health, identity and consent: only what stands is shown, never alone ("Not sure." fills), direct answers first.
   if (sensitive) return yesNo || kept.length < 2 ? filler(directFirst(kept)) : kept;

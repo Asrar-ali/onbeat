@@ -53,3 +53,66 @@ it("a later turn without content leaves the draft as the model wrote it", () => 
   const args = def.args.parse({ text: "Can we meet at nine?" });
   expect(def.normalize!(args, ctx({ userTexts: [INPUT, "yes"] })).text).toBe("Can we meet at nine?");
 });
+
+const FIVE = ["I'm tired. Can we take a break?", "Can we slow down, please?", "I need to stop for today.", "Talking takes a lot of energy for me.", "Can we finish this another time?"];
+
+describe("fix round 1", () => {
+  const review = async (tool: string, args: Record<string, unknown>, c = ctx()) => {
+    const def = getTool(tool)!;
+    const parsed = def.args.parse(args);
+    const notice = def.notice?.(parsed, c);
+    const normal = def.normalize ? def.args.parse(def.normalize(parsed, c)) : parsed;
+    const lines = def.lines!(normal, c);
+    return { lines, items: await reviewLines(lines, c), notice, args: normal };
+  };
+
+  it("script.prepare: only the person's text is ticked, the walkthrough's five invented lines are dropped or unticked", async () => {
+    const r = await review("script.prepare", { title: "Physio", lines: FIVE });
+    expect(r.items[0]).toEqual({ text: INPUT, source: "you" });
+    expect(r.items.filter(tickedByDefault).map((i) => i.text)).toEqual([INPUT]);
+    expect(r.items.map((i) => i.text).join(" ")).not.toMatch(/tired|today/);
+    expect(getTool("script.prepare")!.normalize!(r.args, ctx())).toEqual(r.args);
+  });
+
+  it("script.prepare: says so when every line is dropped, keeps the typed text", async () => {
+    const r = await review("script.prepare", { title: "Physio", lines: ["I'm tired.", "I am in pain today."] });
+    expect(r.items).toEqual([{ text: INPUT, source: "you" }]);
+    expect(r.notice).toBe(NO_DRAFT);
+  });
+
+  it.each(["phrase.save", "notes.propose"])("%s: the person's turn is the ticked first line", async (tool) => {
+    const r = await review(tool, { text: "I'm tired. Please slow down." });
+    expect(r.items[0]).toEqual({ text: INPUT, source: "you" });
+    expect(r.items.filter(tickedByDefault).map((i) => i.text)).toEqual([INPUT]);
+  });
+
+  describe.each(["message.draft", "handoff.share"])("%s with an instruction as the last turn", (tool) => {
+    const args = (text: string) => ({ kind: "share", title: "x", text });
+    it("never pre-ticks a slash command; offers what follows it, unticked", async () => {
+      const r = await review(tool, args("Can I walk further?"), ctx({ userTexts: ["/share Can I walk further?"] }));
+      expect(r.items).toEqual([{ text: "Can I walk further?", source: expect.stringMatching(/added|notes/), ...(r.items[0].detail ? { detail: r.items[0].detail } : {}) }]);
+      expect(r.items.some(tickedByDefault)).toBe(false);
+    });
+    it("offers the content after the recipient, unticked", async () => {
+      const r = await review(tool, args("Running late."), ctx({ userTexts: ["text my daughter I'm late"] }));
+      expect(r.items[0].text).toBe("I'm late");
+      expect(r.items.some(tickedByDefault)).toBe(false);
+    });
+    it("with no content keeps the typed words unticked and says no draft could be made", async () => {
+      const c = ctx({ userTexts: ["text my daughter"] });
+      const r = await review(tool, args("I'm tired today."), c);
+      expect(r.items[0].text).toBe("text my daughter");
+      expect(r.items.some(tickedByDefault)).toBe(false);
+      expect(getTool(tool)!.notice!(getTool(tool)!.args.parse(args("I'm tired today.")), c)).toBe(NO_DRAFT);
+    });
+  });
+
+  it("keeps the person's turn and the model's sentences on separate lines, and joins them as sentences", () => {
+    const def = getTool("message.draft")!;
+    const c = ctx();
+    const normal = def.normalize!(def.args.parse({ text: "Can we start with my arm?" }), c);
+    expect(def.lines!(normal, c)).toEqual([INPUT, "Can we start with my arm?"]);
+    expect(def.withLines!(normal, [INPUT, "Can we start with my arm?"]).text).toBe(`${INPUT}. Can we start with my arm?`);
+    expect(def.withLines!(normal, [INPUT]).text).toBe(INPUT);
+  });
+});
