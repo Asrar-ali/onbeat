@@ -1,46 +1,21 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { uniqueAddress } from "./helpers";
 import type { AgentEvent, AgentTurnRequest } from "../../src/harness/agent/types";
 
 /**
  * /api/agent end to end, through the proxy, with the scripted model. AGENT_MOCK only works outside a
- * production build, so this file starts its own development server (next dev writes to .next/dev,
+ * production build, the shared mock development server from playwright.config.ts (next dev writes to .next/dev,
  * beside the production build the other tests use) on E2E_PORT + 100.
  */
 const port = Number(process.env.E2E_PORT ?? 3100) + 100;
 const base = `http://localhost:${port}`;
-let server: ChildProcess | null = null;
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
 
-test.beforeAll(async () => {
-  test.setTimeout(300_000);
-  server = spawn(`npx next dev -p ${port}`, {
-    shell: true,
-    stdio: "ignore",
-    env: { ...process.env, NODE_ENV: "development", AGENT_MOCK: "1", SESSION_SECRET: "end-to-end-tests-only-not-a-secret-0123456789" },
-  });
-  const until = Date.now() + 240_000;
-  for (;;) {
-    try {
-      const res = await fetch(`${base}/api/agent`, { method: "POST" });
-      // The proxy answers (401 without a cookie) once the server is up.
-      if (res.status > 0) break;
-    } catch {}
-    if (Date.now() > until) throw new Error("The development server did not start");
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-});
-
-test.afterAll(() => {
-  if (!server?.pid) return;
-  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"]);
-  else server.kill("SIGTERM");
-});
-
 /** A session cookie, the way a visitor gets one: by opening a page (any page). */
 async function withCookie(page: Page): Promise<APIRequestContext> {
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": uniqueAddress() });
   await page.goto(`${base}/agent-e2e-cookie`, { timeout: 180_000 });
   return page.request;
 }

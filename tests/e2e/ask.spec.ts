@@ -1,46 +1,20 @@
 import AxeBuilder from "@axe-core/playwright";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { prepare, settle } from "./helpers";
 
 /**
  * Ask OnBeat end to end with the scripted model (AGENT_MOCK only works outside a production build,
- * so this file starts its own development server on E2E_PORT + 200, like agent.spec.ts does on + 100).
+ * the shared mock development server from playwright.config.ts on E2E_PORT + 100 serves it).
  * The mock answers "/share <text>" with a handoff.share that needs a yes, and anything else with "You said: <text>".
  */
-const port = Number(process.env.E2E_PORT ?? 3100) + 200;
+const port = Number(process.env.E2E_PORT ?? 3100) + 100;
 const base = `http://localhost:${port}`;
-let server: ChildProcess | null = null;
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
 test.use({ baseURL: base });
-
-test.beforeAll(async () => {
-  test.setTimeout(300_000);
-  server = spawn(`npx next dev -p ${port}`, {
-    shell: true,
-    stdio: "ignore",
-    env: { ...process.env, NODE_ENV: "development", AGENT_MOCK: "1", SESSION_SECRET: "end-to-end-tests-only-not-a-secret-0123456789" },
-  });
-  const until = Date.now() + 240_000;
-  for (;;) {
-    try {
-      const res = await fetch(`${base}/api/agent`, { method: "POST" });
-      if (res.status > 0) break;
-    } catch {}
-    if (Date.now() > until) throw new Error("The development server did not start");
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-});
-
-test.afterAll(() => {
-  if (!server?.pid) return;
-  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"]);
-  else server.kill("SIGTERM");
-});
 
 // The development server adds its own tools button, which is not OnBeat's.
 const axe = (page: Page) => new AxeBuilder({ page }).withTags(WCAG).exclude("nextjs-portal").analyze();
@@ -116,7 +90,9 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   const card = page.getByRole("region", { name: "Needs your OK" });
   await expect(card).toBeVisible();
   const lines = ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"];
-  // OnBeat wrote every one of these, so none is ticked until the person ticks it.
+  // The person's own turn leads the card, but this one is an instruction to OnBeat, not words to say, so it arrives unticked too. Nothing is ticked.
+  const own = card.getByRole("checkbox", { name: "help me write what to tell my physio about my arm" });
+  await expect(own).not.toBeChecked();
   for (const line of lines) await expect(card.getByRole("checkbox", { name: line })).not.toBeChecked();
   await expect(card.getByRole("button", { name: "Save on this phone" })).toBeDisabled();
   await settle(page);
@@ -182,17 +158,21 @@ test("says you're offline, and the rest of OnBeat still works", async ({ page, c
   await context.setOffline(false);
 });
 
-test("arm worse night: every line arrives unticked, the pain line tagged, nothing saved until a tick, and the saved script lacks the pain line (UX-01)", async ({ page }) => {
+test("arm worse night: every line arrives unticked, the pain line left out, nothing saved until a tick, and the saved script lacks the pain line (UX-01)", async ({ page }) => {
   await setUp(page);
-  // Telegraphic words: no line OnBeat writes from them is what was typed, so none arrives ticked.
+  // Telegraphic words: no line OnBeat writes from them is what was typed, so none of those arrives ticked.
   await say(page, "physio tomorrow arm worse night");
   const card = page.getByRole("region", { name: "Needs your OK" });
   const own = card.getByRole("checkbox", { name: "My arm is worse at night." });
   const added = card.getByRole("checkbox", { name: "My arm pain is worse at night." });
   await expect(own).not.toBeChecked();
   await expect(own).toHaveAccessibleDescription(/Added by OnBeat/);
-  await expect(added).not.toBeChecked();
-  await expect(added).toHaveAccessibleDescription(/Added by OnBeat.*"pain"/);
+  // The pain line says something the person did not type, so OnBeat leaves it out of the card altogether.
+  await expect(added).toHaveCount(0);
+  // Only the person's own turn, which leads the card, arrives ticked. Untick it: nothing is saved until a tick.
+  const turn = card.getByRole("checkbox", { checked: true });
+  await expect(turn).toHaveCount(1);
+  await turn.uncheck();
   await expect(card.getByRole("checkbox", { checked: true })).toHaveCount(0);
   const save = card.getByRole("button", { name: "Save on this phone" });
   await expect(save).toBeDisabled();

@@ -7,7 +7,18 @@ const MODEL_LINES = [
   '{"reactions": ["mm-hmm", "thanks"]}',
 ].join("\n");
 
+/**
+ * An address of its own for each test. The server allows 30 new sessions per address per hour and counts every
+ * request with no x-forwarded-for as one address ("local"), so a full run from one address would run out.
+ * A spec that sets its own address after this keeps it.
+ */
+export function uniqueAddress(): string {
+  const part = () => 1 + Math.floor(Math.random() * 254);
+  return `10.${part()}.${part()}.${part()}`;
+}
+
 export async function prepare(page: Page, theme?: string) {
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": uniqueAddress() });
   // No model downloads in tests: the embedder falls back to text search and
   // the voice falls back to the (stubbed) browser speech engine.
   await page.route(/huggingface\.co|hf\.co|cdn-lfs/, (route) => route.abort());

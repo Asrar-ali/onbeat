@@ -39,7 +39,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a href="#replies" className="skip-link">
           Skip to replies
         </a>
-        <ErrorBoundary>{children}</ErrorBoundary>
+        <ErrorBoundary emergency>{children}</ErrorBoundary>
         <ErrorReporter />
         <SwRegister />
       </body>

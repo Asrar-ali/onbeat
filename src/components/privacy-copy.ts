@@ -62,6 +62,26 @@ export { STUDY_FILE_STAYS, STUDY_STILL_SENT };
 export const PARTNER_VIEW_HINT =
   "Only when you start sharing, each time. Captions of what they say, the lines you speak and whether you are typing are passed through OnBeat's server to their phone, which opens a link with a private key. The link also holds your profile name, so their page can say who is sharing; the name stays in the link and is not sent to the server. A line they type comes back the same way. It is kept in the server's memory, or in the operator's Upstash Redis store when one is set up. It is deleted when you stop sharing, or after 2 hours at most. A short \"ended\" marker with no words is kept for up to 10 minutes. Sharing pauses while a conversation is off the record.";
 
+/** The service each provider setting turns on, as the privacy page names it. A setting the server reads with no name here fails the test. */
+export const SERVICE_FOR_ENV: Record<string, string> = {
+  GROQ_API_KEY: "Groq",
+  CLOUDFLARE_ACCOUNT_ID: "Cloudflare",
+  CLOUDFLARE_API_TOKEN: "Cloudflare",
+  MODAL_SPEAK_URL: "Modal",
+  MODAL_TOKEN_ID: "Modal",
+  MODAL_TOKEN_SECRET: "Modal",
+  ANTHROPIC_API_KEY: "Anthropic",
+  OPENAI_API_KEY: "OpenAI",
+  GOOGLE_GENERATIVE_AI_API_KEY: "Google",
+  AI_GATEWAY_API_KEY: "Vercel AI Gateway",
+  UPSTASH_REDIS_REST_URL: "Upstash",
+  UPSTASH_REDIS_REST_TOKEN: "Upstash",
+  SENTRY_DSN: "Sentry",
+};
+
+const SERVICES_SENTENCE =
+  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal.";
+
 /**
  * Every way words or sound leave the device, in plain sentences: the rows of "What leaves this device" in
  * Settings and on the privacy page, which read it from here. From the README's "How it will work" and the
@@ -112,9 +132,14 @@ const allLeavesDeviceItems = (voice: EngineChoice): [feature: string, sentence: 
     "Only if you send it. The message you write, the kind you pick and the OnBeat version go to the operator by a webhook, or open in your own email app for you to send. Nothing from your conversations or notes is attached.",
   ],
   [
+    "Problem reports",
+    "When something breaks on this device, OnBeat sends a short report: the page path, the version of the app, and the error with anything that looks like words, numbers or names taken out. It goes to the server log and, if the operator set it up, to Sentry. It is never what you wrote or said.",
+  ],
+  [
     "Timing stats",
     "Off until you turn it on. Only times and counts are kept, never what anyone said. They stay on this device. You can delete them in Settings.",
   ],
+  ["Services that handle your data", SERVICES_SENTENCE],
   ["Everything else", "Your profiles, notes, phrases and settings stay in this browser."],
   ["Analytics", "What you or the other person says is never sent to analytics."],
 ];

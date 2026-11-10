@@ -107,12 +107,14 @@ for (const size of [
       "So at eight weeks, when you think you're feeling good, the graft is not ready, and it takes a while for that graft to become a ligament, so you gotta respect the tissue healing.";
     for (let i = 0; i < 4; i++) await hear(page, "turnEnd", long);
     await hear(page, "partial", long);
+    // The voice status line changes height while the voice loads; measure only once it has settled.
+    await expect(page.getByText("Using the basic voice.")).toBeVisible();
     // Replies first: speaking what you typed cancels a reply request still on its way.
     await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
     const said =
       "My name is Alex. I'm a comp sci major, currently working on different projects, and I also like competing in hackathons with my friends on the weekends when I have the time.";
     await page.getByLabel("Type a reply").fill(said);
-    await page.getByRole("button", { name: "Speak" }).click();
+    await page.getByRole("button", { name: "Speak", exact: true }).click();
     // Your line is in the thread. The live line below it may scroll it out of view in a short window, so only its presence is checked.
     await expect(page.getByRole("list", { name: "Conversation lines" })).toContainText(said);
 
@@ -120,7 +122,7 @@ for (const size of [
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     for (const target of [
       page.getByLabel("Type a reply"),
-      page.getByRole("button", { name: "Speak" }),
+      page.getByRole("button", { name: "Speak", exact: true }),
       page.getByRole("button", { name: "They said", exact: true }),
       page.getByRole("button", { name: "Large, please." }),
       page.getByRole("button", { name: "What sizes do you have?" }),
