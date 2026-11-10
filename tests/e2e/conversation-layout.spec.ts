@@ -16,7 +16,8 @@ async function firstRun(page: Page) {
     }
     await page.waitForTimeout(250);
   }
-  await expect(page.locator("#main").getByText("You can add or change notes any time from your profile menu.")).toBeVisible();
+  // No banner over the first screen: the sentence waits in the empty replies area.
+  await expect(page.locator("#main").getByText("Add or change notes about you any time from the profile menu.")).toBeVisible();
 }
 
 /** The line is fully on screen and nothing (notice, tray, composer) is painted over its middle. */
@@ -108,7 +109,7 @@ for (const [width, height] of [
       await prepare(page);
       await firstRun(page);
       const box = page.getByLabel("Type a reply");
-      const cut = await box.evaluate((el: HTMLInputElement) => {
+      const cut = await box.evaluate((el: HTMLTextAreaElement) => {
         const probe = document.createElement("span");
         const style = getComputedStyle(el);
         probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${style.font}`;
@@ -153,7 +154,9 @@ test.describe("Did you mean on a phone", () => {
     await startWithMaya(page);
     await page.getByLabel("Type a reply").fill("Tea, please");
     await theySaid(page, "What size would you like?");
-    for (const name of ["Ha!", "Mm-hmm."]) {
+    // The other lines open in place with More; the hold line is always out.
+    await page.getByRole("button", { name: "More phrases" }).click();
+    for (const name of ["Ha!", "Wait, I have more."]) {
       const target = page.getByRole("button", { name, exact: true }).first();
       const b = (await target.boundingBox())!;
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);

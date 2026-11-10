@@ -1,7 +1,7 @@
 "use client";
 
 import { Stop } from "@phosphor-icons/react";
-import { forwardRef, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { useScanHolding } from "@/harness/input/scan-context";
 import { ScanRegion, Selectable } from "@/harness/input/selectable";
@@ -65,6 +65,14 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
     },
     [ref],
   );
+  // New replies are on the screen when they arrive: a tray that was scrolled down (to the phrases, or by a focus in the type row) goes back to its top. Not while the person is on a reply.
+  const newest = arrived.map((r) => r.text).join("|");
+  useEffect(() => {
+    if (newest === "") return;
+    const tray = own.current?.closest<HTMLElement>(".tray");
+    const active = document.activeElement;
+    if (tray && !(active instanceof HTMLElement && active.closest("ol") && own.current?.contains(active))) tray.scrollTop = 0;
+  }, [newest]);
   useLayoutEffect(() => {
     const active = document.activeElement;
     const dropped = active === null || active === document.body || (active instanceof HTMLButtonElement && active.disabled);
@@ -100,9 +108,25 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
       <ScanRegion group="replies" order={101}>
         {below}
       </ScanRegion>
-      {replies.length === 0 ? (
+      {replies.length === 0 && status === "thinking" ? (
+        // One thinking state: the same three rows the replies will fill (so nothing jumps), still, and one plain line saying what is going on. The instruction below is for when nothing is on its way.
+        <div className="flex flex-col gap-3" data-thinking>
+          <p role="status" className="text-body text-muted">
+            Thinking of replies…
+          </p>
+          <ol aria-hidden="true" className="flex flex-col gap-3">
+            {Array.from({ length: slots }, (_, i) => (
+              <li key={i} className="min-h-16 rounded-card border-2 border-dashed border-edge bg-ground max-sm:[html[data-tight]_&]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
+            ))}
+          </ol>
+        </div>
+      ) : replies.length === 0 ? (
         // min-h: three 4rem slots and the gaps between them.
-        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem] max-sm:[@media(height<700px)]:min-h-[12rem] sm:min-h-[15rem]" : "max-sm:[@media(height<700px)]:hidden"}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
+        <div className={`text-body text-muted ${reserve ? "min-h-[13.5rem] max-sm:[html[data-tight]_&]:min-h-[12rem] sm:min-h-[15rem]" : "max-sm:[html[data-tight]_&]:hidden"}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>
+          <p>Replies show up here when someone talks to you, or as you type.</p>
+          {/* Said once, here, rather than as a banner over the first screen (UX2-F15). */}
+          {!reserve && <p className="mt-2 text-label">Add or change notes about you any time from the profile menu.</p>}
+        </div>
       ) : (
         <ol
           data-one-hand={hand ?? undefined}
@@ -128,7 +152,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}
                   style={rowStyle}
-                  className={`reply-in flex min-h-16 max-sm:[@media(height<700px)]:min-h-14 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-card border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
+                  className={`reply-in flex min-h-16 max-sm:[html[data-tight]_&]:min-h-14 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-card border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}
                 >
@@ -152,7 +176,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
             );
           })}
           {Array.from({ length: Math.max(0, slots - replies.length) }, (_, i) => (
-            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 max-sm:[@media(height<700px)]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
+            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 max-sm:[html[data-tight]_&]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
           ))}
         </ol>
       )}

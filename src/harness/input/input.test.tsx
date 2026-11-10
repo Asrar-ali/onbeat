@@ -99,7 +99,7 @@ describe("step scanning", () => {
       </>,
     );
     key(" ");
-    expect(marked("group")).toHaveLength(5);
+    expect(marked("group")).toHaveLength(6); // the five lines and the More button
     key("Enter");
     key(" ");
     key(" ");
@@ -165,7 +165,7 @@ describe("auto scanning", () => {
     act(() => void vi.advanceTimersByTime(999));
     expect(marked("group")).toHaveLength(3);
     act(() => void vi.advanceTimersByTime(1));
-    expect(marked("group")).toHaveLength(5);
+    expect(marked("group")).toHaveLength(6);
     act(() => void vi.advanceTimersByTime(1000));
     expect(marked("group")).toHaveLength(3);
   });
@@ -205,7 +205,7 @@ describe("auto scanning", () => {
     act(() => void vi.advanceTimersByTime(1999));
     expect(marked("group")).toHaveLength(3);
     act(() => void vi.advanceTimersByTime(1));
-    expect(marked("group")).toHaveLength(5);
+    expect(marked("group")).toHaveLength(6);
   });
 });
 

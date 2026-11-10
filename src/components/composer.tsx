@@ -1,9 +1,12 @@
 "use client";
 
 import { SpeakerHigh } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
+
+const MAX_LINES = 3;
+const lineHeightOf = (el: HTMLElement) => parseFloat(getComputedStyle(el).lineHeight) || 30;
 
 interface Props {
   value: string;
@@ -18,27 +21,44 @@ interface Props {
 
 export function Composer({ value, onChange, onSpeak, onFocusReplies, before, above }: Props) {
   const hand = useCapacity().adaptation.oneHand;
-  const { register, size } = useSelectable<HTMLInputElement>({ group: "composer", order: 1 });
+  const { register, size } = useSelectable<HTMLTextAreaElement>({ group: "composer", order: 1 });
+  const own = useRef<HTMLTextAreaElement | null>(null);
+  // Grows with what is typed, up to three lines, so the start of a sentence is still on screen when the end is typed.
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight + 4, MAX_LINES * lineHeightOf(el) + 28)}px`;
+  }, [value]);
   const input = (
-    <input
-      ref={register}
+    <textarea
+      ref={(node) => {
+        own.current = node;
+        register(node);
+      }}
       style={size}
       id="composer"
       name="reply"
-      type="text"
+      rows={1}
       autoComplete="off"
       enterKeyHint="send"
       placeholder="Type to say it"
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
-        // Escape is handled once, by the screen's global shortcut handler.
-        if (e.key === "ArrowUp") {
+        // Enter says it (Shift+Enter starts a new line), but not while an input method is still composing a word.
+        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          onSpeak(value);
+          return;
+        }
+        // Escape is handled once, by the screen's global shortcut handler. Up leaves the box unless a line break was typed, so it still moves inside a longer text.
+        if (e.key === "ArrowUp" && !value.includes("\n")) {
           e.preventDefault();
           onFocusReplies();
         }
       }}
-      className="min-h-14 min-w-32 flex-1 max-sm:min-w-0 rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted"
+      className="min-h-14 min-w-0 flex-1 resize-none rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted"
     />
   );
   const speak = (
@@ -66,10 +86,10 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       {above ? (
         // The buttons stay while typing (only the words are hidden), so They said and Words are always in the same place.
         <div className="flex items-center gap-2">
-          <label htmlFor="composer" className="typing-quiet mr-auto text-label text-muted max-[24rem]:sr-only">
+          <label htmlFor="composer" className="typing-quiet mr-auto text-label text-muted max-[24rem]:sr-only [html[data-large-text]_&]:sr-only">
             Type a reply
           </label>
-          <div className="ml-auto flex gap-2">{above}</div>
+          <div className="ml-auto flex flex-wrap gap-2">{above}</div>
         </div>
       ) : (
         <label htmlFor="composer" className="typing-quiet text-label text-muted">
@@ -87,7 +107,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-3 max-sm:flex-nowrap">
+        <div className="flex items-end gap-3 [html[data-large-text]_&]:flex-col [html[data-large-text]_&]:items-stretch">
           {before}
           {input}
           {speak}

@@ -497,7 +497,9 @@ describe("ConversationScreen", () => {
     await user.click(screen.getByRole("button", { name: "Finish" }));
     expect(await screen.findByRole("option", { name: "Sam" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Priya" })).toBeInTheDocument();
-    expect(screen.getByText("You can add or change notes any time from your profile menu.")).toBeInTheDocument();
+    // Not a banner over the first screen: the sentence waits in the empty replies area.
+    expect(screen.queryByText("You can add or change notes any time from your profile menu.")).toBeNull();
+    expect(screen.getByText("Add or change notes about you any time from the profile menu.")).toBeInTheDocument();
   });
 
   it("prepares the on-screen replies again after a voice is saved", async () => {
@@ -1221,6 +1223,8 @@ describe("ConversationScreen floor bar", () => {
       .getAllByRole("listitem")
       .filter((li) => !li.textContent?.includes("(still talking)"))
       .at(-1)!;
+  /** The lines on offer, without the button that opens the rest. */
+  const lines = () => bar().getAllByRole("button").filter((b) => !b.hasAttribute("aria-expanded")).map((b) => b.textContent);
   const POLITE = ["Please wait, I'm typing.", "Mm-hmm.", "Ha!", "Wait, I have more.", "Going back to what you said."];
   const CASUAL = ["Hold on, typing.", "Mm-hmm.", "Ha!", "Wait, more coming.", "Back to that."];
 
@@ -1239,20 +1243,20 @@ describe("ConversationScreen floor bar", () => {
 
   it("floor bar speaks the polite set by default and the casual set when chosen, and adds the line to the thread", async () => {
     await startWithMaya();
-    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(POLITE);
+    expect(lines()).toEqual(POLITE);
     await tapAll(POLITE);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByRole("radio", { name: "Casual" }));
     await user.click(screen.getByRole("button", { name: "Close settings" }));
-    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(CASUAL);
+    expect(lines()).toEqual(CASUAL);
     await tapAll(CASUAL);
   });
 
   it("uses the casual set from the start when that was chosen before", async () => {
     saved({ "onbeat:floor-tone": "casual" });
     await startWithMaya();
-    expect(bar().getAllByRole("button").map((b) => b.textContent)).toEqual(CASUAL);
+    expect(lines()).toEqual(CASUAL);
   });
 
   it("is separate from the reactions the model picks, and is not saved as a phrase or learned from", async () => {
@@ -1272,7 +1276,9 @@ describe("ConversationScreen floor bar", () => {
     await startWithMaya();
     act(() => h.hear("partial", "What size would"));
     await user.type(screen.getByLabelText("Type a reply"), "Lar");
-    expect(bar().getAllByRole("button")).toHaveLength(5);
+    expect(lines()).toHaveLength(5);
+    // More phrases opens the others in place: the line is still there, and it is one button, not a second row of them.
+    expect(screen.getByRole("button", { name: "More phrases" })).toHaveAttribute("aria-expanded", "false");
   });
 
   /** The real hearing engine, with a fake worker and microphone, stands in for the page's hearing. */
@@ -1874,7 +1880,9 @@ describe("measurement calls", () => {
     await partnerSays("What size?");
     answerWithReaction("Mm-hmm");
     h.logged.length = 0;
-    await user.click(screen.getByRole("button", { name: "Mm-hmm." }));
+    // The floor bar leaves out a line that is also a reaction, so Mm-hmm is not on screen twice.
+    expect(screen.queryByRole("button", { name: "Mm-hmm." })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Ha!" }));
     expect(types()).toEqual(["floor_used", "audio_start"]);
     h.logged.length = 0;
     await user.click(screen.getByRole("button", { name: "Mm-hmm" }));
@@ -2102,8 +2110,8 @@ describe("situation packs", () => {
     await user.selectOptions(screen.getByLabelText("Situation"), "pharmacy");
     const chip = screen.getByLabelText("Situation").parentElement!;
     expect(chip).toHaveAttribute("title", "Situation: Pharmacy");
-    // Beside the conversation column there is no room for the name.
-    expect(chip.firstElementChild).not.toHaveTextContent("Pharmacy");
+    // Beside the conversation column the name is under the icon, in words (UX2-F6).
+    expect(chip.firstElementChild).toHaveTextContent("Pharmacy");
     await user.click(screen.getByRole("button", { name: "Demo: Maya" }));
     await user.click(screen.getByRole("button", { name: "Try another demo" }));
     await user.click(await screen.findByRole("button", { name: /^Tom/ }));

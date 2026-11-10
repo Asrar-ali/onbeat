@@ -225,7 +225,7 @@ test("the controls are reached with Tab in the order they appear", async ({ page
     "Mm-hmm",
     "Large, please.",
     "Please wait, I'm typing.",
-    "Going back to what you said.",
+    "More phrases",
     "They said",
     "Speak",
   ];
@@ -250,7 +250,7 @@ for (const size of [
     await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
     await page.getByLabel("Type a reply").blur();
     await expectThreadAboveTray(page);
-    for (const name of ["Large, please.", "Hi Sam, my usual please.", "What sizes do you have?", "Mm-hmm", "Thank you", "Please wait, I'm typing.", "Going back to what you said."]) {
+    for (const name of ["Large, please.", "Hi Sam, my usual please.", "What sizes do you have?", "Mm-hmm", "Thank you", "Please wait, I'm typing.", "More phrases"]) {
       await expectTappable(page.getByRole("button", { name, exact: name === "Mm-hmm" }));
     }
     await expectTappable(page.getByLabel("Type a reply"));

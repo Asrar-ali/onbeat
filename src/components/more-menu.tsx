@@ -41,7 +41,7 @@ export function MenuActions({ actions, onPick, className = "" }: { actions: Menu
  * It keeps the bar to one row. `note` is something that is going on behind it ("sharing on their phone"):
  * the button turns dark and says so in its name, so it is never hidden from someone who needs to stop it.
  */
-export function MoreMenu({ actions, note }: { actions: MenuAction[]; note?: string }) {
+export function MoreMenu({ actions, note, labelled = false }: { actions: MenuAction[]; note?: string; labelled?: boolean }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -78,11 +78,12 @@ export function MoreMenu({ actions, note }: { actions: MenuAction[]; note?: stri
         aria-controls={`${id}-panel`}
         data-scan-menu-button=""
         onClick={() => setOpen((o) => !o)}
-        className={`grid size-12 shrink-0 place-items-center rounded-full border-2 shadow-lift transition-[border-color] duration-150 hover:border-ink ${
+        className={`${labelled ? "flex min-h-12 items-center gap-2 px-4 text-body font-bold" : "grid size-12 place-items-center"} shrink-0 rounded-full border-2 shadow-lift transition-[border-color] duration-150 hover:border-ink ${
           note ? "border-ink bg-ink text-ground" : "border-edge bg-raised"
         }`}
       >
         <DotsThree aria-hidden="true" size={26} weight="bold" />
+        {labelled && <span>More</span>}
       </button>
       {open && (
         <div id={`${id}-panel`} data-scan-menu="" className="absolute top-full right-0 z-20 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray">

@@ -86,6 +86,24 @@ describe("Composer", () => {
     expect(screen.getByRole("button", { name: "They said" })).toBeInTheDocument();
   });
 
+  it("is a text area, so what is typed can run to a few lines; Shift+Enter breaks a line and does not speak", async () => {
+    const onSpeak = vi.fn();
+    render(<Composer value="hello" onChange={vi.fn()} onSpeak={onSpeak} onFocusReplies={vi.fn()} />);
+    const box = screen.getByLabelText("Type a reply");
+    expect(box.tagName).toBe("TEXTAREA");
+    await userEvent.type(box, "{Shift>}{Enter}{/Shift}");
+    expect(onSpeak).not.toHaveBeenCalled();
+    await userEvent.type(box, "{Enter}");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("hello");
+  });
+
+  it("keeps the up arrow for moving inside a text that has a line break", async () => {
+    const onFocusReplies = vi.fn();
+    render(<Composer value="one&#10;two" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={onFocusReplies} />);
+    await userEvent.type(screen.getByLabelText("Type a reply"), "{ArrowUp}");
+    expect(onFocusReplies).not.toHaveBeenCalled();
+  });
+
   it("gives the box an outline that meets 3:1", () => {
     render(<Composer value="" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={vi.fn()} />);
     expect(screen.getByLabelText("Type a reply")).toHaveClass("border-muted");

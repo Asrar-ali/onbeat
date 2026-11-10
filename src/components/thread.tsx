@@ -39,9 +39,10 @@ interface Props {
  */
 function thinThreadClass(hasLines: boolean, banner: boolean): string {
   // Room for the newest line as measured (--thread-need), never less than the floor and never more than 30% of the screen, so the tray keeps its type row; a taller line scrolls to its first word.
-  if (banner) return "max-sm:min-h-[min(30dvh,max(15rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(12rem,var(--thread-need,0px)))]";
-  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(7.5rem,var(--thread-need,0px)))]";
-  return "max-sm:min-h-[11rem] max-sm:[@media(height<700px)]:min-h-[4.5rem]";
+  // "Short" is 43.75rem, not 700px: at larger text sizes the screen is short in rems, so the thread gives way sooner (UX2-F3).
+  if (banner) return "max-sm:min-h-[min(30dvh,max(15rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(30dvh,max(10rem,var(--thread-need,0px)))]";
+  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(16dvh,max(4.5rem,var(--thread-need,0px)))] max-sm:[html[data-large-text]_&]:min-h-[min(11dvh,6rem)]";
+  return "max-sm:min-h-[11rem] max-sm:[html[data-tight]_&]:min-h-[4.5rem]";
 }
 
 export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, notPlayed = {}, onTryAgain, onStop, onNewConversation, captionSize = "m" }: Props) {

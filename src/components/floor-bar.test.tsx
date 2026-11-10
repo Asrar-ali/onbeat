@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { FloorBar, FLOOR_LINES, holdLine, useAutoHold } from "./floor-bar";
 
-const names = () => within(screen.getByRole("group", { name: "Say right away" })).getAllByRole("button").map((b) => b.textContent);
+const names = () => within(screen.getByRole("group", { name: "Say right away" })).getAllByRole("button").filter((b) => !b.hasAttribute("aria-expanded")).map((b) => b.textContent);
 
 describe("FloorBar", () => {
   it("offers the polite set in order", () => {
@@ -38,6 +38,25 @@ describe("FloorBar", () => {
   it("keeps every target at least 48 px tall", () => {
     render(<FloorBar tone="polite" onSay={vi.fn()} />);
     for (const b of within(screen.getByRole("group", { name: "Say right away" })).getAllByRole("button")) expect(b).toHaveClass("min-h-12");
+  });
+
+  it("leaves out a line that is also a quick reaction, keeping the hold line first", () => {
+    render(<FloorBar tone="polite" onSay={vi.fn()} duplicatesOf={["Mm-hmm", "Ha"]} />);
+    expect(names()).toEqual(["Please wait, I'm typing.", "Wait, I have more.", "Going back to what you said."]);
+  });
+
+  it("has a More button that opens the other lines in place and says so", async () => {
+    render(<FloorBar tone="polite" onSay={vi.fn()} />);
+    const more = screen.getByRole("button", { name: "More phrases" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(more).toHaveClass("min-h-12");
+    // Closed, only the hold line is drawn (jsdom has no stylesheet, so the class is what says it).
+    expect(screen.getByRole("button", { name: "Ha!" })).toHaveClass("hidden");
+    expect(screen.getByRole("button", { name: "Please wait, I'm typing." })).not.toHaveClass("hidden");
+    await userEvent.click(more);
+    expect(screen.getByRole("button", { name: "Ha!" })).not.toHaveClass("hidden");
+    expect(screen.getByRole("button", { name: "Fewer phrases" })).toHaveAttribute("aria-expanded", "true");
+    expect(names()[0]).toBe("Please wait, I'm typing.");
   });
 
   it("has a laugh as the only line with an exclamation mark", () => {

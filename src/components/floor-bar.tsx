@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { CaretDown } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
 import { Selectable } from "@/harness/input/selectable";
 import type { FloorTone } from "@/lib/settings";
 
@@ -15,26 +16,45 @@ export const FLOOR_LINES: Record<FloorTone, readonly string[]> = {
 
 export const holdLine = (tone: FloorTone): string => FLOOR_LINES[tone][0];
 
+/** The same words with case, punctuation and spacing ignored, so "Mm-hmm." and the reaction "Mm-hmm" count as one. */
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
 /**
  * One tap says the line. Always shown, even while typing on a phone: that is when it is needed.
- * The chips wrap onto a second row on phones, so none is out of sight or behind a sideways scroll.
- * From 1024 px the chips are a little tighter so the longest set still fits the tray in one row.
+ * One row: the hold line (always first, always in the same place) and a "More" button that opens the other lines in place,
+ * so the row never takes the room the replies need. A line that is also one of the quick reactions is left out here.
+ * The lines stay in the same order whether they are open or not.
  */
-export function FloorBar({ tone, onSay }: { tone: FloorTone; onSay: (text: string) => void }) {
+export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; onSay: (text: string) => void; duplicatesOf?: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  const taken = new Set(duplicatesOf.map(plain));
+  const lines = FLOOR_LINES[tone].filter((line, i) => i === 0 || !taken.has(plain(line)));
   return (
-    // The chips wrap to a second row on a narrow phone, so every one is on screen without scrolling sideways (UX-18).
     <div role="group" aria-label="Say right away" className="flex flex-wrap gap-2 max-sm:gap-1.5 lg:gap-1.5">
-      {FLOOR_LINES[tone].map((line, i) => (
+      {lines.map((line, i) => (
         <Selectable
           key={line}
           group="floor"
           order={i}
           onSelect={() => onSay(line)}
-          className="min-h-12 min-w-11 rounded-full border-2 border-edge bg-raised px-4 max-sm:min-h-11 max-sm:px-2 max-sm:text-[0.875rem] lg:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
+          className={`${i > 0 && !open ? "hidden " : ""}min-h-12 min-w-11 rounded-full border-2 border-edge bg-raised px-4 max-sm:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px`}
         >
           {line}
         </Selectable>
       ))}
+      {lines.length > 1 && (
+        <Selectable
+          group="floor"
+          order={lines.length}
+          onSelect={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={open ? "Fewer phrases" : "More phrases"}
+          className="flex min-h-12 min-w-11 items-center gap-1.5 rounded-full border-2 border-edge bg-ground px-4 text-label font-bold text-muted transition-[border-color] duration-150 hover:border-ink max-sm:px-3"
+        >
+          {open ? "Fewer" : "More"}
+          <CaretDown aria-hidden="true" size={16} weight="bold" className={open ? "rotate-180" : undefined} />
+        </Selectable>
+      )}
     </div>
   );
 }

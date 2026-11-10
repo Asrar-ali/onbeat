@@ -82,14 +82,15 @@ function deviceLocale(): string {
  * scan it needs a second press (see use-scanning.tsx); in step scan one press is enough. It is not a "stop"
  * control, which would make the Stop button in the Select bar press it.
  */
-export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, className = "", labelled = false }: { card: EmergencyCard; locale?: string; ready?: boolean; onBeforeSpeak?: () => void; className?: string; labelled?: boolean }) {
+export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, className = "", labelled = false }: { card: EmergencyCard; locale?: string; ready?: boolean; onBeforeSpeak?: () => void; className?: string; labelled?: boolean | "always" }) {
   const [open, setOpen] = useState(false);
   const lang = locale ?? deviceLocale();
   const number = emergencyNumber(lang);
   const deviceCanSpeak = canSpeak();
   // The siren is named in words for the first few sessions, then it is the siren alone. Until the page has hydrated the word's room is kept (unseen), so the bar does not shift.
   const first = useFirstSessions(3);
-  const showWord = labelled && first !== false;
+  // "always": the word stays on the conversation screen's Emergency button at every session (UX2-F6); a bare siren is a guess.
+  const showWord = labelled === "always" || (labelled && first !== false);
 
   const [stopped, setStopped] = useState(false);
   const say = () => {
@@ -119,7 +120,7 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
       >
         {/* The top bar has to stay one row, so the button is the siren alone; its name is there for everyone who reads it. */}
         <Siren aria-hidden="true" size={24} weight="fill" />
-        <span className={showWord ? `text-label font-bold max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only ${first === null ? "text-transparent" : ""}` : "sr-only"}>Emergency</span>
+        <span className={showWord ? `text-label font-bold max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only ${first === null && labelled !== "always" ? "text-transparent" : ""}` : "sr-only"}>Emergency</span>
       </Selectable>
       <Sheet
         open={open}
