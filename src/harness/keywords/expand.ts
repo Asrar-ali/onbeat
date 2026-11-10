@@ -69,6 +69,21 @@ export function parseSentences(output: string): string[] {
 
 const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
+/** The sentence has every word of every keyword, as typed (case aside): no word is left out and none is swapped for another form. */
+export function hasEveryKeyword(sentence: string, keywords: string[]): boolean {
+  const words = new Set(tokenize(sentence));
+  return keywords.every((k) => tokenize(k).every((w) => words.has(w)));
+}
+
+/** The keywords as one line, each its own short sentence: "Night. Stiff. Not pain." Adds no word. */
+export function joinKeywords(keywords: string[]): string {
+  return keywords
+    .map((k) => oneLine(k).replace(/[.!?]+$/, ""))
+    .filter(Boolean)
+    .map((k) => `${k[0].toUpperCase()}${k.slice(1)}.`)
+    .join(" ");
+}
+
 /** Cleaned sentences that fit the word limit and pass the meaning guard, no repeats, at most `limit`. */
 export function keepSentences(candidates: string[], keywords: string[], notes: string[], limit: number, maxWords: number): string[] {
   const kept: string[] = [];
@@ -76,6 +91,7 @@ export function keepSentences(candidates: string[], keywords: string[], notes: s
   for (const candidate of candidates) {
     const sentence = oneLine(candidate).replace(/^["'“”]+|["'“”]+$/g, "").trim();
     if (!sentence || wordCount(sentence) > maxWords) continue;
+    if (!hasEveryKeyword(sentence, keywords)) continue;
     const key = sentence.toLowerCase().replace(/[^\p{L}\d' ]/gu, "").trim();
     if (!key || seen.has(key)) continue;
     if (!meaningGuard(sentence, keywords, notes).ok) continue;
@@ -105,7 +121,7 @@ function pickEntries(body: KeywordsRequest, deps: ExpandDeps): { task: RouterTas
 /**
  * Up to as many sentences as the capacity mode shows, each at most its word limit, built from the
  * person's keywords. A sentence that adds negation, a number, a name, a health term or a date is
- * dropped, so the list can be empty. Throws AllProvidersFailedError when no model answers.
+ * dropped, as is one that leaves out a picked word; when none is left, the keywords joined as one line. Throws AllProvidersFailedError when no model answers.
  */
 export async function expandKeywords(body: KeywordsRequest, deps: ExpandDeps): Promise<string[]> {
   const { options, maxReplyWords } = adaptation(body.mode, DEFAULT_ABILITY);
@@ -121,5 +137,8 @@ export async function expandKeywords(body: KeywordsRequest, deps: ExpandDeps): P
     maxTokens: 300,
     temperature: 0.4,
   });
-  return keepSentences(parseSentences(text), body.keywords, body.notes.map((n) => n.text), options, maxReplyWords);
+  const kept = keepSentences(parseSentences(text), body.keywords, body.notes.map((n) => n.text), options, maxReplyWords);
+  // Nothing the model wrote keeps every picked word: the words themselves, as one line, are the only safe offer.
+  const joined = joinKeywords(body.keywords);
+  return kept.length || !joined ? kept : [joined];
 }

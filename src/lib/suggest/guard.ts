@@ -100,6 +100,38 @@ function healthWordAsked(sentence: string): boolean {
 
 const asksAboutThem = (s: string) => ASKS.test(s) && (TOPIC.test(s) || healthWordAsked(s));
 
+/** Joining words that make one sentence two questions ("Would you like tea and do you take any pills?"). */
+const HALF_JOIN = /\s*,?\s*\b(?:and|also|plus|then)\b\s+/i;
+const halvesOf = (line: string) => sentences(line).flatMap((s) => s.split(HALF_JOIN)).map((h) => h.trim()).filter(Boolean);
+
+/**
+ * A line that puts a health, identity or consent question and an ordinary question together. `held` is the
+ * health half (OnBeat never answers it for the person); `others` are the halves that can be answered. Null
+ * when the line is not both.
+ */
+export function heldHalf(line: string): { held: string; others: string[] } | null {
+  const halves = halvesOf(line);
+  const held = halves.find(asksAboutThem);
+  const others = halves.filter((h) => !asksAboutThem(h) && ASKS.test(h));
+  return held && others.length ? { held, others } : null;
+}
+
+/** The cue shown, never spoken, for the half OnBeat holds. */
+export const heldCue = (line: string): string | null => {
+  const split = line ? heldHalf(line) : null;
+  return split ? `Type your answer to: ${split.held.replace(/[.!]+$/, "")}` : null;
+};
+
+const notContent = (w: string) => FUNCTION_WORDS.has(w) || POLARITY.includes(w) || ["please", "thanks", "thank"].includes(w);
+
+/** A reply that says something of its own, nothing about health, and nothing about the held half's topics. */
+function answersOtherHalf(reply: string, held: string): boolean {
+  if (TOPIC.test(reply) || healthWordAsked(reply)) return false;
+  const [mine, theirs] = [topicsOf(reply), topicsOf(held)];
+  if ([...mine].some((t) => theirs.has(t))) return false;
+  return tokenize(reply).some((w) => w.length > 1 && !notContent(w));
+}
+
 /** One of the partner's sentences asks about the person's health, identity or consent to care. */
 export function isSensitiveQuestion(partnerSaid: string): boolean {
   return sentences(partnerSaid).some(asksAboutThem);
@@ -505,7 +537,7 @@ const FUNCTION_WORDS = new Set(
  * words that say something, back every reply: replies to typed words keep their meaning, even
  * in other words. One such word backs the replies that use it. Pronouns and function words back nothing.
  */
-function typedBacks(typed: string, reply: string): boolean {
+export function typedBacks(typed: string, reply: string): boolean {
   const words = tokenize(typed);
   const last = words.at(-1) ?? "";
   const polarity = words.some((w) => POLARITY.includes(w)) || (last.length >= 2 && POLARITY.some((p) => p.startsWith(last)));
@@ -521,6 +553,9 @@ function typedBacks(typed: string, reply: string): boolean {
  */
 export function guardReply<R extends Guarded>(reply: R, ctx: GuardContext): R {
   if (reply.source === "phrase" || !isSensitiveQuestion(ctx.partnerSaid)) return reply;
+  // A line with a health half and an ordinary half: a reply that is plainly about the ordinary half stands.
+  const split = heldHalf(ctx.partnerSaid);
+  if (split && answersOtherHalf(reply.text, split.held)) return reply;
   const noted = reply.noteIds.some((id) => {
     const note = ctx.notes?.get(id) ?? reply.noteTexts?.[id];
     return note !== undefined && noteSpeaksTo(note, ctx.partnerSaid, reply.text);

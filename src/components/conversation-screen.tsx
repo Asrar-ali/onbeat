@@ -94,6 +94,7 @@ import { ProfilePicker } from "./profile-picker";
 import { ProfileSetup } from "./profile-setup";
 import { PhraseRow } from "./phrase-row";
 import { ReactionBar } from "./reaction-bar";
+import { HeldCue } from "./held-cue";
 import { ReplyList } from "./reply-list";
 import { SettingsButton, SettingsDrawer } from "./settings-drawer";
 import { SuggestedNotes } from "./suggested-notes";
@@ -1289,6 +1290,7 @@ function Screen() {
               aside={<ReactionBar reactions={reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
               below={
                 <>
+                  <HeldCue line={asking} />
                   <PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />
                   <PackPhrases packId={packId} onSpeak={(text) => speak(text, { quick: true })} />
                 </>

@@ -5,6 +5,7 @@ import { readEvents } from "@/harness/agent/events";
 import { AGENT_LIMITS, CUT_NOTE, FAILED_MESSAGE, MESSAGE_MAX_CHARS, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
 import type { KeptLine } from "@/harness/policy/types";
 import { DEFAULT_POLICY } from "@/harness/policy/types";
+import { LIMIT_MESSAGES, refusalOf } from "@/lib/limit-messages";
 import { localNowText } from "@/lib/local-time";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
@@ -84,10 +85,9 @@ interface Stored {
 }
 
 /** Error text for an answer the route refused. */
-function refusal(status: number): string {
-  if (status === 503) return "The helper is switched off right now. Talk and your phrases still work.";
-  if (status === 429) return "That was a lot of requests. Try again in a minute.";
-  return FAILED_MESSAGE;
+async function refusal(res: Response): Promise<string> {
+  const known = await refusalOf(res);
+  return known ? LIMIT_MESSAGES[known] : FAILED_MESSAGE;
 }
 
 /**
@@ -361,7 +361,7 @@ export class AgentSession {
       reached = true;
       if (!current()) return;
       if (!res.ok || !res.body) {
-        this.push({ t: "stop", reason: "error", message: refusal(res.status) });
+        this.push({ t: "stop", reason: "error", message: await refusal(res) });
         return this.setStatus("error");
       }
       for await (const e of readEvents(res.body)) {

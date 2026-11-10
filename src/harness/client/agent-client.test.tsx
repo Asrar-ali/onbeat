@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeEvent } from "@/harness/agent/events";
 import type { AgentEvent, AgentTurnRequest, ProposedAction } from "@/harness/agent/types";
+import { LIMIT_MESSAGES } from "@/lib/limit-messages";
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import { MemoryStore } from "@/lib/memory/store";
 import { useAgentSession, type AgentSessionDeps } from "./agent-client";
@@ -482,5 +483,22 @@ describe("useAgentSession: a request that takes too long, and the lines the pers
     expect(bodies[1].approvals).toEqual([{ actionId: "c1", token: "tok", kept: [{ i: 0 }] }]);
     const record = bodies[2].messages.find((m) => m.role === "tool" && m.toolCallId === "c1");
     expect(JSON.parse(record!.content).args).toEqual({ title: "Physio", lines: ["My arm is worse at night."] });
+  });
+});
+
+describe("useAgentSession: refusals say what the shared texts say (limit-messages)", () => {
+  const refuse = (status: number, error: string) => async () => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } });
+  it.each([
+    [429, "daily_cap", LIMIT_MESSAGES.daily_cap],
+    [429, "rate_limited", LIMIT_MESSAGES.rate_limited],
+    [503, "paused", LIMIT_MESSAGES.paused],
+  ])("%i %s", async (status, error, message) => {
+    replies = [refuse(status, error)];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("physio tomorrow"));
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "error", message });
   });
 });

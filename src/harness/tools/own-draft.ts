@@ -5,7 +5,7 @@ import { normalize, tokenize } from "@/lib/text";
 export const NO_DRAFT = "I could not make a draft from these words. Edit your line or type a new one.";
 
 const FEELING = /^(?:feel|feels|feeling|felt|sad|happy|scared|worried|worry|afraid|upset|angry|frustrated|sorry|nervous|lonely|stressed|unwell|ill|awful|terrible|miserable)$/;
-const TIME = /^(?:\d[\d:.]*|am|pm|today|tonight|tomorrow|yesterday|morning|afternoon|evening|night|nights|week|weeks|month|months|day|days|hour|hours|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|since|until|always|never|lately|recently)$/;
+const TIME = /^(?:\d[\d:.]*|am|pm|today|tonight|tomorrow|yesterday|morning|afternoon|evening|night|nights|week|weeks|month|months|day|days|hour|hours|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|june|july|august|september|october|november|december|since|until|always|never|lately|recently)$/;
 
 /** The person's last turn, if it can stand as the first line of a draft: it must say something. */
 export function lastTurn(userTexts: string[]): string | undefined {
