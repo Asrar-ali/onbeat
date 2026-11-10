@@ -15,6 +15,8 @@ export interface LedgerEntry {
   tool?: string;
   textHash: string;
   text?: string;
+  /** Milliseconds from the partner's last line to this line being said, when it answered one. A time, not words. */
+  replyMs?: number;
 }
 
 const EntrySchema = z.object({
@@ -25,6 +27,7 @@ const EntrySchema = z.object({
   tool: z.string().max(60).optional(),
   textHash: z.string().regex(/^[0-9a-f]{64}$/),
   text: z.string().max(5000).optional(),
+  replyMs: z.number().int().nonnegative().optional(),
 }) satisfies z.ZodType<LedgerEntry>;
 
 export const ledgerKey = (profileId: string) => `ledger:${profileId}`;

@@ -20,10 +20,10 @@ export function ledgerHow(opts: { isReaction?: boolean; quick?: boolean } | unde
  */
 export function useSpokenLedger({ profileId, offTheRecord, kv }: { profileId: string | null; offTheRecord: boolean; kv?: KeyValue }) {
   return useCallback(
-    (text: string, how: Pick<LedgerEntry, "how" | "aiDrafted">) => {
+    (text: string, how: Pick<LedgerEntry, "how" | "aiDrafted">, replyMs?: number) => {
       if (!profileId || offTheRecord) return;
       void hashText(text)
-        .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", ...how, textHash, text }, kv))
+        .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", ...how, textHash, text, ...(replyMs === undefined ? {} : { replyMs }) }, kv))
         .catch(() => {});
     },
     [profileId, offTheRecord, kv],

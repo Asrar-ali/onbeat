@@ -1,6 +1,7 @@
 import { abilityKey, firstDayKey } from "@/harness/ability/keys";
 import { agentSessionKey } from "@/harness/client/session-key";
 import { emergencyKey } from "@/harness/emergency/store";
+import { ledgerEventsKey } from "@/harness/ledger/events";
 import { keepWordsKey, ledgerKey } from "@/harness/ledger/ledger";
 import { scriptsKey } from "@/harness/scripts/keys";
 import { learningKeys } from "@/lib/learning/keys";
@@ -108,7 +109,7 @@ export class ProfileRegistry {
     await this.kv.del(scriptsKey(id));
     // Everything else kept for this person: the emergency card and contacts, the Ask conversation, the record of
     // spoken lines and whether words were kept, the energy answers, and anything a later feature names with their id.
-    for (const key of [emergencyKey(id), agentSessionKey(id), ledgerKey(id), keepWordsKey(id)]) await this.kv.del(key);
+    for (const key of [emergencyKey(id), agentSessionKey(id), ledgerKey(id), keepWordsKey(id), ledgerEventsKey(id)]) await this.kv.del(key);
     for (const key of (await this.kv.keys?.().catch(() => [])) ?? []) if (key.split(":").includes(id)) await this.kv.del(key);
     forgetInBrowserStorage(id);
     await this.write({ ...this.state, activeId, profiles });

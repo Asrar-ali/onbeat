@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Handoff, ProposedAction } from "@/harness/agent/types";
 import { useAgentSession, type AgentSessionApi, type AgentSessionDeps } from "@/harness/client/agent-client";
+import { appendLedgerEvent } from "@/harness/ledger/events";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
 import type { KeptLine } from "@/harness/policy/types";
 import type { EpisodeLine } from "@/harness/memory/episodes";
@@ -116,7 +117,15 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
   }, [offer]);
   const dismissOffer = useCallback(() => setOffer(null), []);
 
-  const { events, status, send, deny, stop, clear } = session;
+  const { events, status, send, deny: denyInSession, stop, clear } = session;
+  // Saying no is counted (a time, nothing else) for the session summary, unless off the record.
+  const deny = useCallback(
+    (id: string) => {
+      if (!latest.current.offTheRecord) void appendLedgerEvent(profileId, { at: Date.now(), event: "declined" }, ledgerKv).catch(() => {});
+      denyInSession(id);
+    },
+    [denyInSession, profileId, ledgerKv],
+  );
   useEffect(() => {
     onState({ session: { events, status, send, approve, deny, stop, clear }, offer, openOffer, dismissOffer });
   }, [events, status, send, approve, deny, stop, clear, offer, openOffer, dismissOffer, onState]);
