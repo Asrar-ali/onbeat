@@ -1,7 +1,7 @@
 "use client";
 
 import { PhoneCall, Siren } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { emergencyNumber } from "@/harness/emergency/numbers";
 import { canSpeak, speakEmergency, stopEmergency } from "@/harness/emergency/speak";
 import { telHref, type EmergencyCard } from "@/harness/emergency/store";
@@ -12,6 +12,60 @@ import { primaryButton, secondaryButton } from "./ui";
 
 const callLink =
   "flex min-h-16 items-center gap-3 rounded-control border-2 border-ink bg-raised px-5 text-reply font-bold shadow-lift";
+
+/** How long "Press again to call" stays open. */
+const CONFIRM_MS = 4000;
+
+/**
+ * The call link for the local emergency number. A call is the one thing here that cannot be undone, so one
+ * press only asks: "Press again to call 911" for 4 seconds, and the second press calls. A tap, a click, a
+ * switch and dwell all go through this. Scanning and dwell hold their own wait (data-scan-confirm) and mark
+ * the second press as confirmed; anything else that happens in between cancels.
+ */
+function CallEmergency({ number }: { number: string }) {
+  const [asking, setAsking] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (!asking) return;
+    const cancel = (e: Event) => {
+      if (e.target instanceof Node && link.current?.contains(e.target)) return;
+      setAsking(false);
+    };
+    document.addEventListener("pointerdown", cancel, true);
+    document.addEventListener("keydown", cancel, true);
+    return () => {
+      document.removeEventListener("pointerdown", cancel, true);
+      document.removeEventListener("keydown", cancel, true);
+    };
+  }, [asking]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const ask = `Press again to call ${number}`;
+  return (
+    <a
+      ref={link}
+      href={telHref(number)}
+      aria-label={asking ? ask : `Call ${number}`}
+      data-scan-confirm={ask}
+      onBlur={() => setAsking(false)}
+      onClick={(e) => {
+        const confirmed = e.currentTarget.dataset.confirmed === "1";
+        clearTimeout(timer.current);
+        if (confirmed || asking) {
+          setAsking(false);
+          return;
+        }
+        e.preventDefault();
+        setAsking(true);
+        timer.current = setTimeout(() => setAsking(false), CONFIRM_MS);
+      }}
+      className={`${callLink} bg-cue text-on-cue`}
+    >
+      <PhoneCall aria-hidden="true" size={28} weight="fill" />
+      <span aria-live="polite">{asking ? ask : `Call ${number}`}</span>
+    </a>
+  );
+}
 
 /** The device's language and region, e.g. "en-CA". */
 function deviceLocale(): string {
@@ -37,12 +91,15 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
   const first = useFirstSessions(3);
   const showWord = labelled && first !== false;
 
+  const [stopped, setStopped] = useState(false);
   const say = () => {
     onBeforeSpeak?.();
+    setStopped(false);
     speakEmergency(card.message, lang);
   };
   const stop = () => {
     stopEmergency();
+    setStopped(true);
   };
 
   return (
@@ -67,6 +124,7 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
         open={open}
         onClose={() => {
           stop();
+          setStopped(false);
           setOpen(false);
         }}
         title="Emergency"
@@ -85,6 +143,11 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
           <button type="button" onClick={() => setOpen(false)} className={`${secondaryButton} min-h-14`}>
             Close
           </button>
+          {stopped && (
+            <p aria-live="polite" className="self-center text-body font-bold">
+              Stopped
+            </p>
+          )}
           {deviceCanSpeak && (
             <button type="button" onClick={say} className={`${secondaryButton} min-h-14`}>
               Say it again
@@ -92,10 +155,7 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
           )}
         </div>
         <nav aria-label="Call for help" className="flex flex-col gap-3">
-          <a href={telHref(number)} aria-label={`Call ${number}`} className={`${callLink} bg-cue text-on-cue`}>
-            <PhoneCall aria-hidden="true" size={28} weight="fill" />
-            Call {number}
-          </a>
+          <CallEmergency number={number} />
           {card.contacts.map((c) => (
             <a key={`${c.name}:${c.phone}`} href={telHref(c.phone)} aria-label={`Call ${c.name}`} className={callLink}>
               <PhoneCall aria-hidden="true" size={28} />

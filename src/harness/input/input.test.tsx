@@ -227,7 +227,7 @@ describe("scanning the rest of the screen", () => {
     key(" ");
     expect(where()).toBe("Type a reply");
     key(" ");
-    expect(where()).toBe("Menu");
+    expect(where()).toBe("Top bar: Settings");
   });
 
   it("scans the entries of the open More menu, and Select presses one", async () => {

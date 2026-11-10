@@ -76,6 +76,7 @@ export function MoreMenu({ actions, note }: { actions: MenuAction[]; note?: stri
         title="More"
         aria-expanded={open}
         aria-controls={`${id}-panel`}
+        data-scan-menu-button=""
         onClick={() => setOpen((o) => !o)}
         className={`grid size-12 shrink-0 place-items-center rounded-full border-2 shadow-lift transition-[border-color] duration-150 hover:border-ink ${
           note ? "border-ink bg-ink text-ground" : "border-edge bg-raised"
@@ -84,7 +85,7 @@ export function MoreMenu({ actions, note }: { actions: MenuAction[]; note?: stri
         <DotsThree aria-hidden="true" size={26} weight="bold" />
       </button>
       {open && (
-        <div id={`${id}-panel`} className="absolute top-full right-0 z-20 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray">
+        <div id={`${id}-panel`} data-scan-menu="" className="absolute top-full right-0 z-20 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray">
           <MenuActions
             actions={actions}
             onPick={() => {
@@ -93,6 +94,17 @@ export function MoreMenu({ actions, note }: { actions: MenuAction[]; note?: stri
               setOpen(false);
             }}
           />
+          {/* Last in the scan: a switch can always leave the menu. */}
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              toggleRef.current?.focus();
+            }}
+            className={`${secondaryButton} w-full`}
+          >
+            Close menu
+          </button>
         </div>
       )}
     </div>

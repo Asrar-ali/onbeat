@@ -7,6 +7,7 @@ import type { MemoryStore } from "@/lib/memory/store";
 import { fieldLabel, hint, primaryButton, screenCard, secondaryButton } from "@/components/ui";
 import { ApprovalCard } from "@/components/ask/approval-card";
 import { FieldReview, type FieldAnswer } from "./field-review";
+import { ScanRegion } from "@/harness/input/selectable";
 import { FilledPrint } from "./filled-print";
 import { readResults } from "./results";
 import { READ_ACCEPT, uploadDocument, type UploadResult } from "./upload";
@@ -101,6 +102,8 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
   const noteText = (noteId: string) => memory.getNote(noteId)?.text;
 
   return (
+    // Every control on this screen can be reached by a switch, so the form is not out of reach behind the menu.
+    <ScanRegion group="composer">
     <section aria-labelledby={`${id}-h`} className={`${screenCard} flex max-w-[54rem] flex-col gap-5`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id={`${id}-h`} ref={heading} tabIndex={-1} className="text-caption font-bold outline-none">
@@ -127,6 +130,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
             </label>
             <input
               id={`${id}-file`}
+              data-scan-label="Choose a file"
               type="file"
               accept={READ_ACCEPT}
               disabled={reading}
@@ -261,5 +265,6 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
 
       {started && stage === "print" && <FilledPrint answers={answers} onBack={() => setStage("fields")} onDone={again} />}
     </section>
+    </ScanRegion>
   );
 }
