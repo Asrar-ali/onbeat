@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLayout, clampPos, describePos, distanceToBox, nearTargets, startPos, stepScan, type ScanItem, type ScanLayout } from "./scan";
+import { BACK_ID, buildLayout, clampPos, describePos, distanceToBox, nearTargets, startPos, stepScan, type ScanItem, type ScanLayout } from "./scan";
 
 const items: ScanItem[] = [
   { id: "top1", group: "top", order: 0 },
@@ -16,12 +16,12 @@ describe("buildLayout", () => {
   });
 
   it("orders choices inside a group by order, then by page order", () => {
-    expect(buildLayout(items)[1].ids).toEqual(["r1", "r2"]);
+    expect(buildLayout(items)[1].ids).toEqual(["r1", "r2", BACK_ID]);
     const tie = buildLayout([
       { id: "b", group: "floor", order: 0 },
       { id: "a", group: "floor", order: 0 },
     ]);
-    expect(tie[0].ids).toEqual(["b", "a"]);
+    expect(tie[0].ids).toEqual(["b", "a", BACK_ID]);
   });
 
   it("scans only the question when it is open, and only a panel when one is open", () => {
@@ -81,7 +81,7 @@ describe("Stop and waiting cards", () => {
   it("puts the stop controls first while something is running, Stop first in it", () => {
     const layout = buildLayout([...base, { id: "stop", group: "top", order: 5, priority: "stop" }, { id: "card", group: "cards", order: 0 }]);
     expect(layout.map((g) => g.group)).toEqual(["stop", "replies", "floor", "top"]);
-    expect(layout[0].ids).toEqual(["stop", "card"]);
+    expect(layout[0].ids).toEqual(["stop", "card", BACK_ID]);
     // It is in the first group only.
     expect(layout[3].ids).toEqual(["top1"]);
   });
@@ -175,5 +175,45 @@ describe("nearTargets", () => {
     expect(nearTargets(50, 49, "a", targets)).toEqual(["b"]);
     expect(nearTargets(50, 10, "a", targets)).toEqual([]);
     expect(nearTargets(50, 42, "a", targets)).toEqual([]);
+  });
+});
+
+describe("Back", () => {
+  const two: ScanItem[] = [
+    { id: "f1", group: "floor", order: 0 },
+    { id: "f2", group: "floor", order: 1 },
+    { id: "c1", group: "composer", order: 0 },
+  ];
+
+  it("ends every group with more than one choice, and only those", () => {
+    const layout = buildLayout(two);
+    expect(layout[0].ids).toEqual(["f1", "f2", BACK_ID]);
+    expect(layout[1].ids).toEqual(["c1"]);
+  });
+
+  it("is not in a panel, a question or an open menu", () => {
+    for (const group of ["dialog", "confirm", "menu"] as const) {
+      const layout = buildLayout([{ id: "a", group, order: 0 }, { id: "b", group, order: 1 }]);
+      expect(layout[0].ids).toEqual(["a", "b"]);
+    }
+  });
+
+  it("selecting it goes back to the group and presses nothing", () => {
+    const layout = buildLayout(two);
+    const step = stepScan({ level: "item", g: 0, i: 2 }, "select", layout);
+    expect(step.activate).toBeUndefined();
+    expect(step.pos).toEqual({ level: "group", g: 0 });
+    expect(step.consumed).toBe(true);
+  });
+
+  it("is reached by stepping through the choices and wraps to the first", () => {
+    const layout = buildLayout(two);
+    expect(stepScan({ level: "item", g: 0, i: 1 }, "next", layout).pos).toEqual({ level: "item", g: 0, i: 2 });
+    expect(stepScan({ level: "item", g: 0, i: 2 }, "next", layout).pos).toEqual({ level: "item", g: 0, i: 0 });
+  });
+
+  it("does not show in the top bar's name", () => {
+    const layout = buildLayout([{ id: "a", group: "top", order: 0 }, { id: "b", group: "top", order: 1 }]);
+    expect(describePos({ level: "group", g: 0 }, layout, (id) => id)).toBe("Top bar: a, b");
   });
 });

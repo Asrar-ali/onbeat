@@ -7,7 +7,7 @@ import { useCapacity } from "@/harness/ability/capacity-context";
 import { useDwell } from "./dwell";
 import { layoutIsSettling } from "./layout-shift";
 import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
-import { buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
+import { BACK_ID, BACK_LABEL, buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
 import { ScanContext, type ScanApi, type ScanEntry } from "./scan-context";
 import { Selectable } from "./selectable";
 
@@ -123,7 +123,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: groupOf(e), order: e.order, priority: e.priority }))),
       stop: list.some((e) => e.priority === "stop"),
       byId: new Map(list.map((e) => [idOf(e.el), e])),
-      labels: Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])),
+      labels: { [BACK_ID]: BACK_LABEL, ...Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])) },
     };
   }, [live]);
 
