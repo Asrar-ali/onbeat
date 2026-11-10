@@ -7,6 +7,8 @@ const shots = process.env.U2_SHOTS;
 async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
+  // The sheet slides in over 200 ms.
+  await page.waitForTimeout(450);
   await page.screenshot({ path: `${shots}/${name}.png`, fullPage: false });
 }
 
@@ -79,7 +81,13 @@ for (const size of SIZES) {
       await prepare(page, theme);
       await page.setViewportSize(size);
       await startWithMaya(page);
-      await page.getByRole("button", { name: "Settings" }).click();
+      // Phones keep Settings in the profile menu, wider windows have the gear.
+      const gear = page.getByRole("button", { name: "Settings", exact: true });
+      if (await gear.isVisible().catch(() => false)) await gear.click();
+      else {
+        await page.getByRole("button", { name: "Demo: Maya" }).first().click();
+        await page.getByRole("button", { name: "Settings", exact: true }).click();
+      }
       const sheet = page.getByRole("dialog", { name: "Settings" });
       await expect(sheet).toBeVisible();
       await expect(sheet.getByRole("heading", { name: "Look" })).toBeVisible();
@@ -132,7 +140,8 @@ for (const scale of [1.5, 2]) {
     }, scale);
     await page.goto("/");
     await expect(page.getByRole("button", { name: "Emergency" })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const wide = await page.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).map((e) => `${e.tagName}.${String(e.className).slice(0, 60)}`).slice(0, 5));
+    expect(wide).toEqual([]);
     await shoot(page, `setup-zoom${scale * 100}`);
   });
 }

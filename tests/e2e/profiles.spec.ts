@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, theySaid, settle } from "./helpers";
+import { prepare, theySaid, settle, openMore } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
@@ -187,10 +187,12 @@ test("abilities are asked in setup and kept after a reload; the energy question 
   await expect(page.getByLabel("Type a reply")).toBeVisible();
   await expect(question).toBeHidden();
   await page.getByRole("button", { name: "Settings" }).click();
+  await openMore(page);
   await expect(page.getByRole("radio", { name: "Left hand only" })).toBeChecked();
   await page.getByRole("checkbox", { name: "Fewer, simpler replies" }).check();
   await page.reload();
   await page.getByRole("button", { name: "Settings" }).click();
+  await openMore(page);
   await expect(page.getByRole("checkbox", { name: "Fewer, simpler replies" })).toBeChecked();
 });
 

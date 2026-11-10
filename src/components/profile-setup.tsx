@@ -136,7 +136,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
   return (
     <section aria-labelledby="setup-heading" className={`${screenCard} flex max-w-2xl flex-col gap-6`}>
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <p className={hint}>Step {step + 1} of {HEADINGS.length}</p>
           {emergency}
         </div>

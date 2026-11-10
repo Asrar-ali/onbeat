@@ -141,8 +141,11 @@
   --text-card--line-height: 2rem;
   --text-body: 1.25rem;
   --text-body--line-height: 1.875rem;
-  --text-label: 1.125rem;
-  --text-label--line-height: 1.625rem;
+  --text-label: 1rem;
+  --text-label--line-height: 1.5rem;
+  /* Status, hints and instructions a person acts on: never smaller than 18 px. */
+  --text-note: 1.125rem;
+  --text-note--line-height: 1.625rem;
 }
 
 html {

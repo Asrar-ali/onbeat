@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { expectBarSteadyWhenStopAppears, expectTappable, expectThreadAboveTray, neverEndingVoice, prepare, startWithMaya, theySaid, settle } from "./helpers";
+import { expectBarSteadyWhenStopAppears, expectTappable, expectThreadAboveTray, neverEndingVoice, prepare, startWithMaya, theySaid, settle, openMore } from "./helpers";
 
 test("a partner line produces checked replies that can be spoken", async ({ page }) => {
   await prepare(page);
@@ -140,6 +140,7 @@ test("number keys can be turned off for voice control users", async ({ page }) =
   await prepare(page);
   await startWithMaya(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await page.getByRole("checkbox", { name: /Number keys speak replies/ }).uncheck();
   await page.getByRole("button", { name: "Close settings" }).click();
   await theySaid(page, "What size would you like?");

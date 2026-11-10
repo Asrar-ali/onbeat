@@ -195,7 +195,7 @@ export function SettingsPanel({
       <SettingsGroup title="Look">
       <Segmented stackNarrow legend="Theme" name="theme" value={theme} order={THEMES} labels={THEME_LABELS} onChange={onTheme} />
       <Segmented legend="Caption size" name="caption-size" value={captionSize} order={CAPTION_SIZES} labels={SIZE_LABELS} onChange={onCaptionSize} describedBy="caption-size-hint">
-        <p id="caption-size-hint" className="text-label text-muted">
+        <p id="caption-size-hint" className="text-note text-muted">
           Changes the other person&apos;s captions and the lines in the conversation.
         </p>
       </Segmented>
@@ -218,11 +218,11 @@ export function SettingsPanel({
             </button>
           </div>
           {voiceBasic && (
-            <p className="text-label text-muted">
+            <p className="text-note text-muted">
               Using your device&apos;s voice
             </p>
           )}
-          <p className="text-label text-muted">
+          <p className="text-note text-muted">
             {voiceEngine === "server"
               ? "Lines you say are sent through OnBeat to our voice service to be spoken. They aren't stored."
               : "Lines you say are spoken on this device. They aren't sent to our voice service."}
@@ -247,7 +247,7 @@ export function SettingsPanel({
               />
               {TONE_LABELS[tone]}
             </label>
-            <p id={`floor-tone-${tone}`} className="pl-9 text-label text-muted">
+            <p id={`floor-tone-${tone}`} className="pl-9 text-note text-muted">
               {holdLine(tone)}
             </p>
           </div>
@@ -290,11 +290,11 @@ export function SettingsPanel({
               />
               Fewer, simpler replies
             </label>
-            <p id="simple-language-hint" className="text-label text-muted">
+            <p id="simple-language-hint" className="text-note text-muted">
               Replies are kept to fewer words, so there is less to read.
             </p>
           </div>
-          <p className="text-label text-muted">OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
+          <p className="text-note text-muted">OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
           <AbilityFields value={ability} onChange={onAbility} idPrefix="settings-ability" />
           <InputSettings input={ability.input} />
         </section>
@@ -312,7 +312,7 @@ export function SettingsPanel({
           />
           Auto-hold when I start typing
         </label>
-        <p id="auto-hold-hint" className="text-label text-muted">
+        <p id="auto-hold-hint" className="text-note text-muted">
           If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
         </p>
       </div>
@@ -322,7 +322,7 @@ export function SettingsPanel({
             <input type="checkbox" checked={buzz} onChange={(e) => onBuzz(e.target.checked)} aria-describedby="buzz-hint" className="size-6 shrink-0 accent-ink" />
             Buzz when they speak
           </label>
-          <p id="buzz-hint" className="text-label text-muted">
+          <p id="buzz-hint" className="text-note text-muted">
             Your phone buzzes for each new line from the other person. Some phones can&apos;t buzz from a web page.
           </p>
         </div>
@@ -338,7 +338,7 @@ export function SettingsPanel({
           />
           Number keys speak replies
         </label>
-        <p id="digit-keys-hint" className="text-label text-muted">
+        <p id="digit-keys-hint" className="text-note text-muted">
           Turn this off if you use voice control, so saying a number
           doesn&apos;t speak a reply.
         </p>
@@ -354,7 +354,7 @@ export function SettingsPanel({
           />
           Keep the other person&apos;s pauses in one line
         </label>
-        <p id="join-lines-hint" className="text-label text-muted">
+        <p id="join-lines-hint" className="text-note text-muted">
           When they pause for a moment and carry on, their words stay in one
           line, so replies answer the whole thing.
         </p>
@@ -372,7 +372,7 @@ export function SettingsPanel({
           />
           Clearer captions
         </label>
-        <p id="cloud-captions-hint" className="text-label text-muted">
+        <p id="cloud-captions-hint" className="text-note text-muted">
           {CLOUD_CAPTIONS_HINT}
         </p>
       </div>
@@ -387,7 +387,7 @@ export function SettingsPanel({
           />
           Suggest notes from my conversations
         </label>
-        <p id="learning-hint" className="text-label text-muted">
+        <p id="learning-hint" className="text-note text-muted">
           {LEARNING_HINT}
         </p>
       </div>

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, theySaid, settle } from "./helpers";
+import { prepare, theySaid, settle, openMore } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
@@ -18,6 +18,7 @@ async function setUp(page: Page) {
 /** Suggested notes are off until chosen: this chooses them in Settings. */
 async function turnOnSuggestedNotes(page: Page) {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await page.getByRole("checkbox", { name: "Suggest notes from my conversations" }).check();
   await page.getByRole("button", { name: "Close settings" }).click();
 }
@@ -86,5 +87,6 @@ test("nothing is sent for suggested notes until they are turned on", async ({ pa
   await page.waitForTimeout(500);
   expect(learnRequests).toEqual([]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await expect(page.getByRole("checkbox", { name: "Suggest notes from my conversations" })).not.toBeChecked();
 });

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { expectThreadAboveTray, installFakeHearing, listen, prepare, settle, startWithMaya, theySaid } from "./helpers";
+import { expectThreadAboveTray, installFakeHearing, listen, prepare, settle, startWithMaya, theySaid, openMore } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const THEMES = [undefined, "dark", "contrast"] as const;
@@ -86,6 +86,7 @@ test("auto-hold says the hold line once while the other person talks and the use
   await installFakeHearing(page);
   await startWithMaya(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await page.getByRole("checkbox", { name: "Auto-hold when I start typing" }).check();
   await page.getByRole("button", { name: "Close settings" }).click();
   await listen(page);
@@ -223,6 +224,7 @@ for (const theme of THEMES) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await startWithMaya(page);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await openMore(page);
     await expect(page.getByRole("region", { name: "What leaves this device" })).toBeVisible();
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);

@@ -7,7 +7,7 @@ export const linkButton = "min-h-12 self-start text-body font-bold underline und
 export const fieldLabel = "text-label font-bold";
 export const textField = "min-h-12 w-full rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted";
 export const textArea = "min-h-28 w-full rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted";
-export const hint = "text-label text-muted";
+export const hint = "text-note text-muted";
 /** The lifted card each non-conversation screen sits on. Edge to edge on phones, so narrow screens keep their width. */
 export const screenCard =
   "mx-auto w-full rounded-card border border-edge bg-surface p-5 shadow-tray max-sm:-mx-4 max-sm:w-auto max-sm:rounded-none max-sm:border-x-0 max-sm:px-4 sm:p-8";
