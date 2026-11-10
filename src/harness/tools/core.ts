@@ -37,6 +37,9 @@ export async function reviewLines(lines: string[], ctx: ToolContext, opts?: { ma
       if (isInstructionLine(text, ctx.userTexts)) return { text, source: "added", detail: "instruction" };
       // The person's own turn, but too long to say as one line: they cut it down first, so it is not ticked.
       if (opts?.maxWords !== undefined && text.split(/\s+/).filter(Boolean).length > opts.maxWords) return { text, source: "added", detail: "long" };
+      // The person's earlier turn, led because their last one only answered OnBeat: theirs, but never ticked.
+      const led = leadOf(ctx.userTexts);
+      if (led?.earlier && text === led.lead) return { text, source: "earlier" };
       const line = groundLine(text, groundSources(ctx));
       if (line.source === "added" || !health) return line;
       return (await ctx.checkHealth!(text)) === "invented" ? { text, source: "added", detail: "a health detail" } : line;

@@ -4,9 +4,10 @@
  * Where a line OnBeat proposes comes from. "you": every word that carries meaning is one the person
  * typed in this conversation. "notes": the rest comes from their notes. "added": OnBeat wrote it, or it
  * adds a fact (a symptom, a name, a number, a day, a health word, a "no") that neither backs.
+ * "earlier": the person's own earlier turn, offered when their last turn only answered OnBeat; never ticked.
  * Only "you" lines are ticked by default: nothing else is saved, said or handed over unless the person ticks it.
  */
-export type LineSource = "you" | "notes" | "added";
+export type LineSource = "you" | "earlier" | "notes" | "added";
 
 export interface ReviewLine {
   text: string;
@@ -17,6 +18,7 @@ export interface ReviewLine {
 
 export const SOURCE_LABEL: Record<LineSource, string> = {
   you: "You said this",
+  earlier: "You said this earlier",
   notes: "From your notes",
   added: "Added by OnBeat",
 };

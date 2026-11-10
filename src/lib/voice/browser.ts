@@ -215,12 +215,21 @@ export async function speakViaServer(req: { text: string; voice: string; speed: 
   }
 }
 
+/** Set once the warm call is refused with 503 paused or unconfigured; no more warm calls this session. */
+let warmRefusal: string | null = null;
+/** For tests. */
+export function resetWarmRefusal(): void {
+  warmRefusal = null;
+}
+
 /**
  * Starts the voice server; true once it answers that it's ready, false when it is down or doesn't
  * answer within a minute. Rejects with a SpeakError when the call was refused (4xx: no session, rate
  * limited; 503 that says the voice is paused or not set up): that is a refusal, not an outage.
  */
 export async function warmServer(): Promise<boolean> {
+  // The server already said the voice is paused or not set up: that holds for the session, so don't ask again.
+  if (warmRefusal) throw new SpeakError(503, warmRefusal);
   let res: Response;
   try {
     // The route gives a cold start 55 s; a stalled connection must not leave the voice waking.
@@ -231,7 +240,10 @@ export async function warmServer(): Promise<boolean> {
   if (res.status >= 400 && res.status < 500) throw new SpeakError(res.status, await reasonOf(res));
   if (res.status === 503) {
     const reason = await reasonOf(res);
-    if (reason === "paused" || reason === "unconfigured") throw new SpeakError(503, reason);
+    if (reason === "paused" || reason === "unconfigured") {
+      warmRefusal = reason;
+      throw new SpeakError(503, reason);
+    }
   }
   return res.ok;
 }
