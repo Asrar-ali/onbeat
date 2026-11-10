@@ -13,6 +13,23 @@ const sheet = {
   ],
 };
 
+describe("AskPrepSheet medications (final review)", () => {
+  const withMed = { ...sheet, offered: [{ text: "baclofen 10 mg", source: "notes" as const, part: "medications" as const }] };
+
+  it("leaves an offered medication off what is printed or shared until the person ticks it", async () => {
+    const onShare = vi.fn();
+    const onPrint = vi.fn();
+    render(<AskPrepSheet sheet={withMed} onPrint={onPrint} onShare={onShare} />);
+    const box = screen.getByRole("checkbox", { name: "baclofen 10 mg" });
+    expect(box).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Print" }));
+    expect(onPrint).toHaveBeenLastCalledWith("Visit sheet\n\nWhat changed\n- My arm is worse at night.");
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(onShare).toHaveBeenLastCalledWith("Visit sheet\n\nMy medications\n- baclofen 10 mg\n\nWhat changed\n- My arm is worse at night.");
+  });
+});
+
 describe("AskPrepSheet (UX-01)", () => {
   it("puts only the person's own words on the sheet, and lists the rest unticked with why", async () => {
     const onShare = vi.fn();

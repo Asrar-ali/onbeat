@@ -40,11 +40,9 @@ describe("appointment tools", () => {
 });
 
 describe("visit.prepare", () => {
-  it("puts the person's own questions and changes on the sheet, with medications from the notes", async () => {
+  it("puts the person's own questions and changes on the sheet; a medication from the notes is offered, unticked", async () => {
     const asked = await run("visit.prepare", { questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: [] }, ctx({ userTexts: ["is swallowing harder at dinner?"] }));
-    expect(asked).toEqual({ questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: [] });
-    const told = await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] }, ctx({ userTexts: ["swallowing is harder at dinner"] }));
-    expect(told).toEqual({ questions: [], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] });
+    expect(asked).toEqual({ questions: ["Is swallowing harder at dinner?"], medications: [], changes: [], offered: [{ text: "baclofen 10 mg", source: "notes", part: "medications" }] });
   });
 
   it("leaves a question or change OnBeat wrote off the sheet, and offers it unticked with where it came from", async () => {
@@ -65,35 +63,59 @@ describe("visit.prepare", () => {
       questions: ["Can I walk further?"],
       medications: ["baclofen 10 mg", "warfarin 5 mg", "Tylenol"],
       changes: [],
-    })) as { medications: string[]; notInNotes?: string[] };
-    expect(sheet.medications).toEqual(["baclofen 10 mg"]);
+    })) as { medications: string[]; notInNotes?: string[]; offered: { text: string; part: string }[] };
+    expect(sheet.medications).toEqual([]);
+    expect(sheet.offered.filter((o) => o.part === "medications").map((o) => o.text)).toEqual(["baclofen 10 mg"]);
     expect(sheet.notInNotes).toEqual(["warfarin 5 mg", "Tylenol"]);
   });
 
   it("drops a known medication with a dose the notes do not give", async () => {
-    const sheet = (await run("visit.prepare", { questions: [], medications: ["baclofen 20 mg", "Baclofen 10mg", "baclofen"], changes: [] })) as { medications: string[] };
-    expect(sheet.medications).toEqual(["Baclofen 10mg", "baclofen"]);
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["baclofen 20 mg", "Baclofen 10mg", "baclofen"], changes: [] })) as { offered: { text: string }[] };
+    expect(sheet.offered.map((o) => o.text)).toEqual(["Baclofen 10mg", "baclofen"]);
   });
 
-  it("keeps a medication only as the notes word it: the same words in the same order", async () => {
-    const sheet = (await run("visit.prepare", { questions: [], medications: ["10 mg baclofen", "baclofen for stiffness", "baclofen 10 mg"], changes: [] })) as { medications: string[]; notInNotes?: string[] };
-    expect(sheet.medications).toEqual(["baclofen 10 mg"]);
+  it("offers a medication only as the notes word it: the same words in the same order", async () => {
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["10 mg baclofen", "baclofen for stiffness", "baclofen 10 mg"], changes: [] })) as { offered: { text: string }[]; notInNotes?: string[] };
+    expect(sheet.offered.map((o) => o.text)).toEqual(["baclofen 10 mg"]);
     expect(sheet.notInNotes).toEqual(["10 mg baclofen", "baclofen for stiffness"]);
   });
 
   it("does not stitch a medication together from two different notes", async () => {
     const c = ctx({ notes: [{ id: "a", kind: "about-me", text: "I take baclofen." }, { id: "b", kind: "about-me", text: "10 mg is the dose I was told about." }] });
-    const sheet = (await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: [] }, c)) as { medications: string[] };
-    expect(sheet.medications).toEqual([]);
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: [] }, c)) as { offered?: unknown[] };
+    expect(sheet.offered).toBeUndefined();
   });
 
   it("drops filler that only looks like a medication, and numbers alone", async () => {
-    const sheet = (await run("visit.prepare", { questions: [], medications: ["10", "some pills", "my vitamins"], changes: [] })) as { medications: string[] };
-    expect(sheet.medications).toEqual([]);
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["10", "some pills", "my vitamins"], changes: [] })) as { offered?: unknown[] };
+    expect(sheet.offered).toBeUndefined();
   });
 
   it("leaves notInNotes out when nothing was dropped", async () => {
     expect(await run("visit.prepare", { questions: [], medications: ["baclofen"], changes: [] })).not.toHaveProperty("notInNotes");
+  });
+
+  it.each([
+    "I am allergic to penicillin and take baclofen 10 mg.",
+    "I stopped taking baclofen 10 mg last year.",
+    "I no longer take baclofen 10 mg.",
+    "I was on baclofen 10 mg after my stroke.",
+    "Previously I took baclofen 10 mg.",
+    "I used to take baclofen 10 mg.",
+    "My mum takes baclofen 10 mg.",
+    "My husband gets baclofen 10 mg.",
+    "I take baclofen 10 mg but my sister takes none.",
+  ])("never offers a medication from a note about allergy, the past or someone else: %s", async (text) => {
+    const c = ctx({ notes: [{ id: "x", kind: "about-me", text }] });
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: [] }, c)) as { medications: string[]; offered?: unknown[] };
+    expect(sheet.medications).toEqual([]);
+    expect(sheet.offered).toBeUndefined();
+  });
+
+  it("offers a medication from a safe note even when another note is risky", async () => {
+    const c = ctx({ notes: [{ id: "x", kind: "about-me", text: "My mum takes baclofen 10 mg." }, { id: "y", kind: "about-me", text: "I take baclofen 10 mg every morning." }] });
+    const sheet = (await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: [] }, c)) as { offered: { text: string }[] };
+    expect(sheet.offered.map((o) => o.text)).toEqual(["baclofen 10 mg"]);
   });
 
   it("never puts a health fact nothing backs on the sheet", async () => {

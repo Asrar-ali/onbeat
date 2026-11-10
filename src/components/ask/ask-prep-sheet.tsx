@@ -8,7 +8,7 @@ import type { PrepSheet as Sheet } from "@/harness/tools/appointments";
 import { PrepSheet, prepSheetText } from "../prep-sheet";
 
 /**
- * The visit sheet in Ask OnBeat. Only the person's own questions and changes are on it. Lines OnBeat
+ * The visit sheet in Ask OnBeat. Medications never go on it by themselves: one the notes name is offered, unticked, like the lines below. Only the person's own questions and changes are on it. Lines OnBeat
  * wrote (or took from the notes) are listed under it, unticked; ticking one puts it on the sheet that
  * is printed or shared.
  */
@@ -17,8 +17,8 @@ export function AskPrepSheet({ sheet, onPrint, onShare }: { sheet: Sheet; onPrin
   const target = Math.max(48, useCapacity().adaptation.targetPx);
   const offered = sheet.offered ?? [];
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
-  const extra = (part: "questions" | "changes") => offered.filter((o, i) => o.part === part && ticked.has(i)).map((o) => o.text);
-  const shown: Sheet = { ...sheet, questions: [...sheet.questions, ...extra("questions")], changes: [...sheet.changes, ...extra("changes")] };
+  const extra = (part: "questions" | "changes" | "medications") => offered.filter((o, i) => o.part === part && ticked.has(i)).map((o) => o.text);
+  const shown: Sheet = { ...sheet, questions: [...sheet.questions, ...extra("questions")], medications: [...sheet.medications, ...extra("medications")], changes: [...sheet.changes, ...extra("changes")] };
   const text = () => prepSheetText(shown);
 
   return (
