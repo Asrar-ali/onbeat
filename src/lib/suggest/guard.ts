@@ -100,6 +100,54 @@ function healthWordAsked(sentence: string): boolean {
 
 const asksAboutThem = (s: string) => ASKS.test(s) && (TOPIC.test(s) || healthWordAsked(s));
 
+/** Joining words that make one sentence two questions ("Would you like tea and do you take any pills?"). */
+const HALF_JOIN = /\s*,?\s*\b(?:and|also|plus|then)\b\s+/i;
+const halvesOf = (line: string) => sentences(line).flatMap((s) => s.split(HALF_JOIN)).map((h) => h.trim()).filter(Boolean);
+
+/**
+ * A line that puts a health, identity or consent question and an ordinary question together. `held` is the
+ * health half (OnBeat never answers it for the person); `others` are the halves that can be answered. Null
+ * when the line is not both.
+ */
+export function heldHalf(line: string): { held: string; others: string[] } | null {
+  const halves = halvesOf(line);
+  const held = halves.find(asksAboutThem);
+  const others = halves.filter((h) => !asksAboutThem(h) && ASKS.test(h));
+  return held && others.length ? { held, others } : null;
+}
+
+/** The cue shown, never spoken, for the half OnBeat holds. */
+export const heldCue = (line: string): string | null => {
+  const split = line ? heldHalf(line) : null;
+  return split ? `Type your answer to: ${split.held.replace(/[.!]+$/, "")}` : null;
+};
+
+const YES_WORDS = ["yes", "yeah", "yep", "yup"];
+const NO_WORDS = ["no", "nope", "nah"];
+/** Could answer either half; a word of the ordinary half rescues these. */
+const SOFT = new Set([...YES_WORDS, ...NO_WORDS, "not", "sure", "ok", "okay", "fine"]);
+/** Take in both halves: always held. */
+const HARD = new Set(["both", "all", "them", "either", "neither", "those", "these", "everything", "anything", "none", "nothing"]);
+const AMBIGUOUS = new Set([...SOFT, ...HARD]);
+const notContent = (w: string) => FUNCTION_WORDS.has(w) || POLARITY.includes(w) || ["please", "thanks", "thank"].includes(w);
+
+/** A reply that says something of its own, nothing about health, and nothing about the held half's topics. */
+function answersOtherHalf(reply: string, held: string, others: string[]): boolean {
+  if (TOPIC.test(reply) || healthWordAsked(reply)) return false;
+  const [mine, theirs] = [topicsOf(reply), topicsOf(held)];
+  if ([...mine].some((t) => theirs.has(t))) return false;
+  const words = tokenize(reply);
+  const own = (w: string) => w.length > 1 && !notContent(w) && !AMBIGUOUS.has(w);
+  // A word of the health half in the reply: it may be about that half.
+  const heldWords = new Set(tokenize(held).filter(own));
+  if (words.some((w) => heldWords.has(w))) return false;
+  // Yes, no, both, all, either could answer either half: held, unless the reply names a word of the ordinary half.
+  const ordinary = new Set(others.flatMap((o) => tokenize(o)).filter((w) => own(w) && !["like", "want", "would", "some"].includes(w)));
+  if (words.some((w) => HARD.has(w))) return false;
+  if (words.some((w) => SOFT.has(w)) && !words.some((w) => ordinary.has(w))) return false;
+  return words.some(own);
+}
+
 /** One of the partner's sentences asks about the person's health, identity or consent to care. */
 export function isSensitiveQuestion(partnerSaid: string): boolean {
   return sentences(partnerSaid).some(asksAboutThem);
@@ -500,13 +548,22 @@ const FUNCTION_WORDS = new Set(
   ).split(" "),
 );
 
+/** "yes" or "no" when the words say one and not the other. */
+export function signOf(words: string[]): "yes" | "no" | undefined {
+  const [yes, no] = [words.some((w) => YES_WORDS.includes(w)), words.some((w) => NO_WORDS.includes(w))];
+  return yes === no ? undefined : yes ? "yes" : "no";
+}
+
 /**
  * What the person typed backs a reply. A yes or no (or one still being typed, like "ye"), or two
  * words that say something, back every reply: replies to typed words keep their meaning, even
  * in other words. One such word backs the replies that use it. Pronouns and function words back nothing.
  */
-function typedBacks(typed: string, reply: string): boolean {
+export function typedBacks(typed: string, reply: string): boolean {
   const words = tokenize(typed);
+  // A typed no never backs a yes, and the other way round.
+  const [said, meant] = [signOf(words), signOf(tokenize(reply).slice(0, 2))];
+  if (said && meant && said !== meant) return false;
   const last = words.at(-1) ?? "";
   const polarity = words.some((w) => POLARITY.includes(w)) || (last.length >= 2 && POLARITY.some((p) => p.startsWith(last)));
   const content = words.filter((w) => w.length > 1 && !FUNCTION_WORDS.has(w) && !POLARITY.includes(w));
@@ -521,6 +578,9 @@ function typedBacks(typed: string, reply: string): boolean {
  */
 export function guardReply<R extends Guarded>(reply: R, ctx: GuardContext): R {
   if (reply.source === "phrase" || !isSensitiveQuestion(ctx.partnerSaid)) return reply;
+  // A line with a health half and an ordinary half: a reply that is plainly about the ordinary half stands.
+  const split = heldHalf(ctx.partnerSaid);
+  if (split && answersOtherHalf(reply.text, split.held, split.others)) return reply;
   const noted = reply.noteIds.some((id) => {
     const note = ctx.notes?.get(id) ?? reply.noteTexts?.[id];
     return note !== undefined && noteSpeaksTo(note, ctx.partnerSaid, reply.text);

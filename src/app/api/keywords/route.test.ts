@@ -19,7 +19,7 @@ function post(body: unknown, headers: Record<string, string> = {}) {
   });
 }
 
-const base = { keywords: ["pain", "left arm", "night"], notes: [], mode: "full" as const };
+const base = { keywords: ["left arm", "hurts", "night"], notes: [], mode: "full" as const };
 
 describe("POST /api/keywords", () => {
   beforeEach(() => {
@@ -31,13 +31,13 @@ describe("POST /api/keywords", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("returns sentences that keep to the person's words", async () => {
-    streamCompletion.mockResolvedValue(answer("My left arm hurts at night.", "I have pain in my left arm at night.", "Night is when my left arm hurts."));
+    streamCompletion.mockResolvedValue(answer("My left arm hurts at night.", "At night my left arm hurts.", "Night is when my left arm hurts."));
     const { POST } = await import("./route");
     const res = await POST(post(base));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toEqual({
-      sentences: ["My left arm hurts at night.", "I have pain in my left arm at night.", "Night is when my left arm hurts."],
+      sentences: ["My left arm hurts at night.", "At night my left arm hurts.", "Night is when my left arm hurts."],
     });
   });
 
@@ -57,34 +57,47 @@ describe("POST /api/keywords", () => {
     expect((await (await POST(post(base))).json()).sentences).toEqual(["My left arm hurts at night."]);
   });
 
-  it("returns an empty list, not an error, when nothing passes", async () => {
+  it("offers the keywords joined as one line, not an error, when nothing passes", async () => {
     streamCompletion.mockResolvedValue(answer("My left arm doesn't hurt."));
     const { POST } = await import("./route");
     const res = await POST(post(base));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sentences: [] });
+    expect(await res.json()).toEqual({ sentences: ["Left arm. Hurts. Night."] });
+  });
+
+  it("drops a sentence that leaves out any picked word, even a harmless one (Raj)", async () => {
+    streamCompletion.mockResolvedValue(answer("My arm hurts at night.", "My left arm hurt at night.", "My left arm hurts at Night.", "My left arm hurts in the morning."));
+    const { POST } = await import("./route");
+    expect((await (await POST(post(base))).json()).sentences).toEqual(["My left arm hurts at Night."]);
+  });
+
+  it("joins the keywords as typed when no sentence has them all, and adds no word", async () => {
+    streamCompletion.mockResolvedValue(answer("I have a stiff arm at night.", "Not pain at night."));
+    const { POST } = await import("./route");
+    const res = await POST(post({ ...base, keywords: ["night", "stiff", "not pain"] }));
+    expect((await res.json()).sentences).toEqual(["Night. Stiff. Not pain."]);
   });
 
   it("shows no more sentences than the capacity mode allows, each within its word limit", async () => {
-    const four = ["My left arm hurts.", "My left arm hurts at night.", "I have pain in my left arm.", "I have pain at night."];
+    const four = ["My left arm hurts at night.", "At night my left arm hurts.", "My left arm hurts a lot at night.", "Left arm hurts at night."];
     streamCompletion.mockResolvedValue(answer(...four));
     const { POST } = await import("./route");
     expect((await (await POST(post({ ...base, mode: "full" }))).json()).sentences).toHaveLength(3);
     streamCompletion.mockResolvedValue(answer(...four));
     expect((await (await POST(post({ ...base, mode: "minimal" }))).json()).sentences).toHaveLength(2);
     // Minimal allows 8 words.
-    streamCompletion.mockResolvedValue(answer("I have a lot of pain in my left arm at night.", "My left arm hurts at night."));
+    streamCompletion.mockResolvedValue(answer("My left arm hurts so much at night when I try to sleep.", "My left arm hurts at night."));
     expect((await (await POST(post({ ...base, mode: "minimal" }))).json()).sentences).toEqual(["My left arm hurts at night."]);
   });
 
   it("reads one sentence per line when the model does not answer in JSON", async () => {
-    streamCompletion.mockResolvedValue({ provider: "groq", deltas: chunks("1. My left arm hurts at night.\n", "2. I have pain in my left arm.\n") });
+    streamCompletion.mockResolvedValue({ provider: "groq", deltas: chunks("1. My left arm hurts at night.\n", "2. At night my left arm hurts.\n") });
     const { POST } = await import("./route");
-    expect((await (await POST(post(base))).json()).sentences).toEqual(["My left arm hurts at night.", "I have pain in my left arm."]);
+    expect((await (await POST(post(base))).json()).sentences).toEqual(["My left arm hurts at night.", "At night my left arm hurts."]);
   });
 
   it("gives the model the words and the last thing the other person said, and a short answer budget", async () => {
-    streamCompletion.mockResolvedValue(answer("My left arm hurts."));
+    streamCompletion.mockResolvedValue(answer("My left arm hurts at night."));
     const { POST } = await import("./route");
     await POST(post({ ...base, lastPartnerLine: "Where does it hurt?", notes: [{ id: "n1", text: "I have a sister named Rita." }] }));
     const prompt = streamCompletion.mock.calls[0][0].at(-1).content as string;

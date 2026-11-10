@@ -9,6 +9,7 @@ import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from
 import { fetchWithSession } from "@/lib/session-client";
 import { guardReactions, guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
 import { notSureReplies } from "./local-answers";
+import { routeFor } from "@/harness/packs/packs";
 import { shapeReplies } from "./shape";
 import { isNearDuplicate, knownNoteIds, validateReply, type ValidationSources } from "./validate";
 
@@ -196,7 +197,7 @@ export class SuggestClient {
         if (accepted.some((r) => isNearDuplicate(r.text, reply.text))) return;
         accepted.push(reply);
         // Unbacked answers to such a question become "One moment, let me type that.", shown once.
-        replies = shapeReplies(guardReplies(accepted, sources).slice(0, 3), sources.partnerSaid);
+        replies = shapeReplies(guardReplies(accepted, sources).slice(0, 3), sources.partnerSaid, sources.typed, routeFor(body.pack).health);
       }
       if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
     };

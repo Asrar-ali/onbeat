@@ -207,3 +207,50 @@ describe("more health topics", () => {
     });
   });
 });
+
+describe("a health question joined to an ordinary one", () => {
+  const line = "Would you like some tea and do you take any pills?";
+  it("finds the held half and words the cue", async () => {
+    const { heldCue, heldHalf } = await import("./guard");
+    expect(heldHalf(line)?.held).toBe("do you take any pills?");
+    expect(heldCue(line)).toBe("Type your answer to: do you take any pills?");
+    expect(heldCue("Do you take any pills?")).toBeNull();
+    expect(heldCue("Would you like some tea and some toast?")).toBeNull();
+  });
+  it("lets an answer to the ordinary half stand, and holds one that touches the health half", () => {
+    expect(shown(line, "Tea, please.")).toBe("Tea, please.");
+    expect(shown(line, "Yes, I take baclofen.")).toBe(HOLD_ON_REPLY);
+    // A bare yes answers both halves, so it is held.
+    expect(shown(line, "Yes.")).toBe(HOLD_ON_REPLY);
+  });
+});
+
+describe("fix round 1: held compound lines", () => {
+  const line = "Would you like some tea and do you take any pills?";
+  it("holds replies that could answer both halves", () => {
+    for (const text of ["Yes, both please.", "No thanks.", "All of them.", "Either one.", "Those, please."]) expect(shown(line, text), text).toBe(HOLD_ON_REPLY);
+    expect(shown(line, "Tea, please.")).toBe("Tea, please.");
+  });
+  it("a typed no does not back a yes", () => {
+    expect(shown("Are you in pain?", "Yes, a lot.", "no")).toBe(HOLD_ON_REPLY);
+  });
+});
+
+describe("fix round 2: the ordinary half", () => {
+  const line = "Would you like some tea and do you take any pills?";
+  it("lets a yes or no stand when it names the ordinary half", () => {
+    expect(shown(line, "Yes, tea please.")).toBe("Yes, tea please.");
+    expect(shown(line, "No tea, thanks.")).toBe("No tea, thanks.");
+  });
+  it("holds a bare yes or no, both, or a word from the health half", () => {
+    for (const t of ["No thanks.", "Yes please.", "Yes, both please.", "Yes, tea and my pills."]) expect(shown(line, t), t).toBe(HOLD_ON_REPLY);
+  });
+});
+
+describe("fix round 3: both, all, either are always held", () => {
+  const line = "Would you like some tea and do you take any pills?";
+  it("holds them even with a word of the ordinary half", () => {
+    for (const t of ["Yes, both, tea please.", "All of it, tea please.", "Either, tea please.", "Those, tea please."]) expect(shown(line, t), t).toBe(HOLD_ON_REPLY);
+    expect(shown(line, "Yes, tea please.")).toBe("Yes, tea please.");
+  });
+});

@@ -110,6 +110,7 @@ function LinesCard({ action, token, position = 0, onApprove, onDeny, id, items }
         </p>
       )}
       <p className="text-body font-bold break-words">{heading(action)}</p>
+      {action.note && <p className="text-body">{action.note}</p>}
       <p id={`${id}-how`} className="text-body">
         Tick the lines to keep. {local ? "Nothing is saved until you tick it." : "Nothing goes out until you tick it."}
       </p>

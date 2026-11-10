@@ -4,6 +4,8 @@ import { groundLine, titleFromPerson, type GroundSources, type ReviewLine } from
 import { HEALTH_PACKS, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
 import { PHONE } from "@/lib/phone";
+import { lastTurn, leadOf } from "./own-draft";
+import { draftLines, isInstructionLine, joinLines, NO_DRAFT, ownDraft, ownLines } from "./own-draft";
 import { registerTool } from "./registry";
 import {
   HandoffShareArgs,
@@ -27,10 +29,14 @@ export const groundSources = (ctx: ToolContext): SpokenSources & GroundSources =
  * Each line tagged by where it came from: the person's words, their notes, or OnBeat. In a health pack
  * a line that passes is also put to the agent.check pass, and one it calls invented counts as added.
  */
-export async function reviewLines(lines: string[], ctx: ToolContext): Promise<ReviewLine[]> {
+export async function reviewLines(lines: string[], ctx: ToolContext, opts?: { maxWords?: number }): Promise<ReviewLine[]> {
   const health = !!ctx.pack && HEALTH_PACKS.has(ctx.pack) && !!ctx.checkHealth;
   return Promise.all(
     lines.map(async (text): Promise<ReviewLine> => {
+      // What the person told OnBeat to do ("text my daughter") is never words to say or send: not ticked.
+      if (isInstructionLine(text, ctx.userTexts)) return { text, source: "added", detail: "instruction" };
+      // The person's own turn, but too long to say as one line: they cut it down first, so it is not ticked.
+      if (opts?.maxWords !== undefined && text.split(/\s+/).filter(Boolean).length > opts.maxWords) return { text, source: "added", detail: "long" };
       const line = groundLine(text, groundSources(ctx));
       if (line.source === "added" || !health) return line;
       return (await ctx.checkHealth!(text)) === "invented" ? { text, source: "added", detail: "a health detail" } : line;
@@ -56,6 +62,18 @@ export function sentences(text: string): string[] {
     .filter(Boolean);
   return all.length <= MAX_LINES ? all : [...all.slice(0, MAX_LINES - 1), all.slice(MAX_LINES - 1).join(" ")];
 }
+
+/** A draft whose first line is the person's own last turn, whole; model sentences that state what they did not say are dropped. */
+const backing = (ctx: ToolContext) => [...(ctx.ownWords ?? []), ...ctx.notes.map((n) => n.text)];
+export const ownFirst = (text: string, ctx: ToolContext) => ownDraft(text, sentences, ctx.userTexts, backing(ctx));
+const ownScript = (lines: string[], ctx: ToolContext) => ownLines(lines, ctx.userTexts, backing(ctx), ctx.maxReplyWords);
+const one = (t: string) => (t.trim() ? [t.trim()] : []);
+const noDraft = (d: { dropped: number; kept: number }, ctx: ToolContext) => {
+  const empty = leadOf(ctx.userTexts)?.empty;
+  return (d.dropped > 0 || empty) && d.kept === 0 ? NO_DRAFT : undefined;
+};
+const draftNotice = (text: string, ctx: ToolContext) => noDraft(ownFirst(text, ctx), ctx);
+const draftWith = <A extends { text: string }>(a: A, kept: string[]): A => ({ ...a, text: joinLines(keptLines(kept)) });
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -112,8 +130,10 @@ const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
   tier: "local",
   where: "client",
   args: NotesProposeArgs,
-  lines: (a) => [a.text],
-  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
+  normalize: (a, ctx) => ({ ...a, text: ownFirst(a.text, ctx).text }),
+  lines: (a, ctx) => draftLines(a.text, one, ctx?.userTexts ?? []),
+  notice: (a, ctx) => draftNotice(a.text, ctx),
+  withLines: draftWith,
   run: inBrowser("notes.propose"),
   summary: (a) => `Add a note: "${short(a.text)}"`,
   preview: (a) => a.text,
@@ -126,8 +146,10 @@ const phraseSave: ToolDef<z.infer<typeof PhraseSaveArgs>, never> = {
   tier: "local",
   where: "client",
   args: PhraseSaveArgs,
-  lines: (a) => [a.text],
-  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
+  normalize: (a, ctx) => ({ ...a, text: ownFirst(a.text, ctx).text }),
+  lines: (a, ctx) => draftLines(a.text, one, ctx?.userTexts ?? []),
+  notice: (a, ctx) => draftNotice(a.text, ctx),
+  withLines: draftWith,
   run: inBrowser("phrase.save"),
   summary: (a) => `Save "${short(a.text)}" to your phrases.`,
   preview: (a) => a.text,
@@ -153,8 +175,10 @@ const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to
   tier: "draft",
   where: "server",
   args: MessageDraftArgs,
-  lines: (a) => sentences(a.text),
-  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
+  normalize: (a, ctx) => ({ ...a, text: ownFirst(a.text, ctx).text }),
+  lines: (a, ctx) => draftLines(a.text, sentences, ctx?.userTexts ?? []),
+  notice: (a, ctx) => draftNotice(a.text, ctx),
+  withLines: draftWith,
   async run(args) {
     return args.to ? { text: args.text, to: args.to } : { text: args.text };
   },
@@ -168,12 +192,16 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   where: "client",
   args: ScriptPrepareArgs,
   // A title the person didn't give becomes "My script".
-  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, datedScriptTitle(ctx), ctx) }),
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, datedScriptTitle(ctx), ctx), lines: ownScript(a.lines, ctx).lines }),
   // A line too long to say is refused (again after the person edits it); the rest are tagged, never silently saved.
-  async precheck(args, ctx) {
-    checkWords(args.lines, ctx.maxReplyWords);
+  async precheck(args, ctx, phase) {
+    // A proposal may hold the person's own turn too long to say (they shorten it on the card); what they keep may not.
+    const typed = lastTurn(ctx.userTexts);
+    const lines = phase === "propose" ? args.lines.filter((l) => !typed || l !== typed) : args.lines;
+    checkWords(lines, ctx.maxReplyWords);
   },
   lines: (a) => a.lines,
+  notice: (a, ctx) => noDraft(ownScript(a.lines, ctx), ctx),
   withLines: (a, kept) => ({ ...a, lines: keptLines(kept) }),
   run: inBrowser("script.prepare"),
   summary: (a) => `Save the script "${short(a.title, 40)}" (${a.lines.length} ${a.lines.length === 1 ? "line" : "lines"}) to your scripts.`,
@@ -212,12 +240,13 @@ const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
   where: "server",
   args: HandoffShareArgs,
   // The words leave the device: each sentence is tagged on the card, and only ticked ones go. A title they didn't give is "Message".
-  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Message", ctx) }),
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Message", ctx), text: ownFirst(a.text, ctx).text }),
   async precheck(args) {
     handoffHref(args);
   },
-  lines: (a) => sentences(a.text),
-  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
+  lines: (a, ctx) => draftLines(a.text, sentences, ctx?.userTexts ?? []),
+  notice: (a, ctx) => draftNotice(a.text, ctx),
+  withLines: draftWith,
   preview(a) {
     const to = { sms: "Text message to", email: "Email to", call: "Call", share: "", print: "" }[a.kind];
     const lines = [`Title: ${a.title}`, "", a.text];

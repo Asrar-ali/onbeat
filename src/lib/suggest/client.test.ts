@@ -322,7 +322,7 @@ describe("SuggestClient", () => {
     expect(final?.replies.map((r) => r.text)).toEqual(["Large, please.", "What sizes do you have?"]);
   });
 
-  it("shows one 'One moment, let me type that.' for unbacked answers to a health question", async () => {
+  it("leaves unbacked answers to a health question out, and the hold line out of the numbered replies", async () => {
     const fetchImpl = vi.fn(async () =>
       streamResponse([
         '{"reply": "No, I\'m fine, thank you.", "notes": []}',
@@ -332,19 +332,16 @@ describe("SuggestClient", () => {
     );
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
     const final = await client.request({ ...input, partnerSaid: "Are you in any pain right now?" }, () => {});
-    expect(final?.replies).toEqual([
-      { text: "One moment, let me type that.", noteIds: [], source: "model" },
-      { text: "Can you ask me later?", noteIds: [], source: "model" },
-    ]);
+    expect(final?.replies.map((r) => r.text)).toEqual(["Can you ask me later?", "Not sure."]);
   });
 
-  it("offers 'One moment, let me type that.' when every answer to a health question names something unbacked", async () => {
+  it("offers Not sure and Let me type that when every answer to a health question names something unbacked", async () => {
     const fetchImpl = vi.fn(async () =>
       streamResponse(['{"reply": "I take Percocet.", "notes": []}', '{"reply": "Just the oxycodone.", "notes": []}', '{"reply": "Lisinopril, mostly.", "notes": []}']),
     );
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
     const final = await client.request({ ...input, partnerSaid: "What medications are you taking?" }, () => {});
-    expect(final?.replies).toEqual([{ text: "One moment, let me type that.", noteIds: [], source: "model" }]);
+    expect(final?.replies.map((r) => r.text)).toEqual(["Not sure.", "Let me type that."]);
   });
 
   it("keeps a reply that names the current partner without citing a note", async () => {
