@@ -118,9 +118,15 @@ export async function expectThreadAboveTray(page: Page) {
  * so axe checks the colours people see rather than a frame halfway through a fade.
  */
 export async function settle(page: Page) {
-  await page.waitForFunction(() =>
-    document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
-  );
+  const still = () =>
+    page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
+    );
+  // Twice, a moment apart: a change that lands just after the first check (replies turning fresh again fade back
+  // over 150 ms) would otherwise be measured mid-fade.
+  await still();
+  await page.waitForTimeout(250);
+  await still();
 }
 
 /** Replaces the real hearing engine (see src/lib/hearing/browser.ts); tests drive it with `window.__hear`. */
