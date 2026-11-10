@@ -90,8 +90,11 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   const card = page.getByRole("region", { name: "Needs your OK" });
   await expect(card).toBeVisible();
   const lines = ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"];
-  // OnBeat wrote every one of these, so none is ticked until the person ticks it.
+  // The person's own turn leads the card, ticked (it is word for word theirs). OnBeat wrote every other line, so none is ticked until the person ticks it.
+  const own = card.getByRole("checkbox", { name: "help me write what to tell my physio about my arm" });
+  await expect(own).toBeChecked();
   for (const line of lines) await expect(card.getByRole("checkbox", { name: line })).not.toBeChecked();
+  await own.uncheck();
   await expect(card.getByRole("button", { name: "Save on this phone" })).toBeDisabled();
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
@@ -104,6 +107,7 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: "Ask OnBeat" }).click();
   const again = page.getByRole("region", { name: "Needs your OK" });
+  await again.getByRole("checkbox", { name: "help me write what to tell my physio about my arm" }).uncheck();
   for (const line of lines) await again.getByRole("checkbox", { name: line }).check();
   await again.getByRole("button", { name: "Save on this phone" }).click();
   await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
@@ -156,17 +160,21 @@ test("says you're offline, and the rest of OnBeat still works", async ({ page, c
   await context.setOffline(false);
 });
 
-test("arm worse night: every line arrives unticked, the pain line tagged, nothing saved until a tick, and the saved script lacks the pain line (UX-01)", async ({ page }) => {
+test("arm worse night: every line arrives unticked, the pain line left out, nothing saved until a tick, and the saved script lacks the pain line (UX-01)", async ({ page }) => {
   await setUp(page);
-  // Telegraphic words: no line OnBeat writes from them is what was typed, so none arrives ticked.
+  // Telegraphic words: no line OnBeat writes from them is what was typed, so none of those arrives ticked.
   await say(page, "physio tomorrow arm worse night");
   const card = page.getByRole("region", { name: "Needs your OK" });
   const own = card.getByRole("checkbox", { name: "My arm is worse at night." });
   const added = card.getByRole("checkbox", { name: "My arm pain is worse at night." });
   await expect(own).not.toBeChecked();
   await expect(own).toHaveAccessibleDescription(/Added by OnBeat/);
-  await expect(added).not.toBeChecked();
-  await expect(added).toHaveAccessibleDescription(/Added by OnBeat.*"pain"/);
+  // The pain line says something the person did not type, so OnBeat leaves it out of the card altogether.
+  await expect(added).toHaveCount(0);
+  // Only the person's own turn, which leads the card, arrives ticked. Untick it: nothing is saved until a tick.
+  const turn = card.getByRole("checkbox", { checked: true });
+  await expect(turn).toHaveCount(1);
+  await turn.uncheck();
   await expect(card.getByRole("checkbox", { checked: true })).toHaveCount(0);
   const save = card.getByRole("button", { name: "Save on this phone" });
   await expect(save).toBeDisabled();

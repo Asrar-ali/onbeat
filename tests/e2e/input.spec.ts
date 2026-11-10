@@ -57,14 +57,17 @@ test.describe("switch scanning", () => {
     await setUpWith(page, ["A switch"], { "onbeat:scan-mode": "step" });
     // No replies yet, so scanning starts at the floor lines, and the emergency button comes last.
     await expect(where(page)).toHaveText("Floor lines");
-    for (const group of ["Type a reply", "Menu"]) {
+    for (const group of ["Type a reply", /^Top bar: /]) {
       await page.keyboard.press("Space");
       await expect(where(page)).toHaveText(group);
     }
-    // Into the menu and on to the Settings button, and open it with the Select area.
+    // Into the top bar, on to the Menu button and open it; then on to the Settings button.
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Next" }).click();
-    for (let i = 0; i < 10 && (await where(page).textContent()) !== "Settings"; i++) await page.getByRole("button", { name: "Next" }).click();
+    for (let i = 0; i < 12 && (await where(page).textContent()) !== "Menu"; i++) await page.getByRole("button", { name: "Next" }).click();
+    await expect(where(page)).toHaveText("Menu");
+    // Select opens the menu; its first control is highlighted.
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    for (let i = 0; i < 12 && (await where(page).textContent()) !== "Settings"; i++) await page.getByRole("button", { name: "Next" }).click();
     await expect(where(page)).toHaveText("Settings");
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();

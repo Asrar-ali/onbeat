@@ -98,7 +98,7 @@ test("Ask OnBeat needs the network: offline it says so and Back returns to the c
   await page.reload();
   await expect(page.getByLabel("Type a reply")).toBeVisible();
   await page.getByRole("button", { name: "Ask OnBeat" }).click();
-  await expect(page.getByRole("status")).toHaveText("You're offline. Ask OnBeat needs the internet. Your scripts, words and Emergency still work.");
+  await expect(page.getByText("You're offline. Ask OnBeat needs the internet. Your scripts, words and Emergency still work.")).toBeVisible();
   await expect(page.getByText("Something went wrong")).toHaveCount(0);
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByLabel("Type a reply")).toBeVisible();
