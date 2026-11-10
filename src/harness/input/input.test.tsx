@@ -335,7 +335,7 @@ describe("scanning the rest of the screen", () => {
     expect(box).not.toHaveFocus();
   });
 
-  it("choosing the type box with the switch goes into it, and the switch keeps scanning", () => {
+  it("choosing the type box with the switch goes into it, and typing keys still type", () => {
     switchUser(composer());
     key(" ");
     expect(screen.getByRole("status")).toHaveTextContent("Type a reply");
@@ -343,10 +343,10 @@ describe("scanning the rest of the screen", () => {
     key("Enter");
     const box = screen.getByLabelText("Type a reply");
     expect(box).toHaveFocus();
-    // The switch's keys are not typed into the box: they go on moving the highlight.
+    // Keys that type still type, even in a box the switch chose (a keyboard, dictation).
     const space = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
     box.dispatchEvent(space);
-    expect(space.defaultPrevented).toBe(true);
+    expect(space.defaultPrevented).toBe(false);
   });
 
   it("a switch still works when the screen put focus in the type box by itself", () => {

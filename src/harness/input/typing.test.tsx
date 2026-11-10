@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "@/components/composer";
 import { adaptation } from "@/harness/ability/capacity";
@@ -48,7 +49,8 @@ describe("a text box the switch went into", () => {
     enter();
     expect(screen.getByRole("button", { name: "Done typing" })).toBeInTheDocument();
     expect(where()).toBe("Done typing");
-    tap("Enter");
+    // Enter types in the box now; the on-screen Done typing leaves it.
+    fireEvent.click(screen.getByRole("button", { name: "Done typing" }));
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
     expect(screen.queryByRole("button", { name: "Done typing" })).toBeNull();
     expect(where()).toBe("Type a reply");
@@ -68,7 +70,8 @@ describe("a text box the switch went into", () => {
     expect(where()).not.toBe("Done typing");
     for (let i = 0; i < 10 && where() !== "Done typing"; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(600)));
     expect(where()).toBe("Done typing");
-    tap("x");
+    // A switch key that cannot type (here F9) selects.
+    tap("F9");
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
   });
 
@@ -126,21 +129,23 @@ describe("a text box the switch went into", () => {
 
 describe("a bouncing switch is one press", () => {
   it("a second select inside the pause is ignored, and one after it counts", () => {
-    setScanMode("step");
+    setScanMode("auto");
     setSelectDebounceMs(250);
     vi.useFakeTimers();
     switchUser(composer());
     const wait = () => act(() => void vi.advanceTimersByTime(300));
-    tap("Enter");
+    tap("x");
     wait();
-    tap("Enter");
-    expect(screen.getByLabelText("Type a reply")).toHaveFocus();
-    // A bounce right after: still one press. Done typing is lit and was not chosen.
-    tap("Enter");
+    tap("x");
     expect(screen.getByLabelText("Type a reply")).toHaveFocus();
     wait();
-    tap("Enter");
+    // Done typing is lit. A switch key that cannot type, twice at once, is one press.
+    tap("F9");
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
+    expect(where()).toBe("Type a reply");
+    tap("F9");
+    expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
+    expect(where()).toBe("Type a reply");
   });
 });
 
@@ -165,5 +170,48 @@ describe("the Dwell again prompt", () => {
     act(() => void vi.advanceTimersByTime(900));
     const prompt = screen.getByText("Dwell again to call 911");
     expect(prompt.closest("dialog")).not.toBeNull();
+  });
+});
+
+describe("typing in a box the switch chose", () => {
+  function Typed() {
+    const [value, setValue] = useState("");
+    const [spoken, setSpoken] = useState<string[]>([]);
+    return (
+      <>
+        <Composer value={value} onChange={setValue} onSpeak={(t) => setSpoken((s) => [...s, t])} onFocusReplies={vi.fn()} />
+        <p data-testid="spoken">{spoken.join("|")}</p>
+      </>
+    );
+  }
+
+  it("auto: typing hello types hello, presses nothing and speaks nothing", async () => {
+    setScanMode("auto");
+    setScanMs(600);
+    switchUser(<Typed />);
+    const userEvent = (await import("@testing-library/user-event")).default;
+    // Two presses: into the group, then the box.
+    tap("x");
+    tap("x");
+    const box = screen.getByLabelText("Type a reply") as HTMLTextAreaElement;
+    await vi.waitFor(() => expect(box).toHaveFocus());
+    await userEvent.keyboard("hello");
+    expect(box.value).toBe("hello");
+    expect(box).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Done typing" })).toBeInTheDocument();
+    expect(screen.getByTestId("spoken")).toHaveTextContent("");
+  });
+
+  it("input method keys type too", () => {
+    setScanMode("auto");
+    switchUser(<Typed />);
+    tap("x");
+    tap("x");
+    for (const init of [{ key: "Unidentified", keyCode: 229 }, { key: "a", isComposing: true }, { key: "Backspace" }, { key: "ArrowLeft" }]) {
+      const ev = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      screen.getByLabelText("Type a reply").dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    expect(screen.getByLabelText("Type a reply")).toHaveFocus();
   });
 });

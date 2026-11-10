@@ -46,6 +46,10 @@ export const LONG_SELECT_MS = 1500;
 const confirmOf = (el: HTMLElement): string | null => el.getAttribute("data-scan-confirm");
 /** The button that opens a menu: it says it controls a panel that is marked as a scannable menu. */
 const isMenuToggle = (el: Element | null): el is HTMLElement => !!el && el.hasAttribute("data-scan-menu-button") && el.hasAttribute("aria-expanded");
+/** Keys that edit or move in a text box. */
+const EDITING_KEYS = new Set(["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", "Enter", "Unidentified", "Process", "Dead", "Clear", "Insert"]);
+/** A key that types or edits text, including one from an input method. */
+const typesText = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229 || e.key.length === 1 || EDITING_KEYS.has(e.key);
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"]);
 
 let nextId = 0;
@@ -330,8 +334,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!scanning) return;
     const swallowed = new Set<string>();
-    /** A key held in a box the switch went into: it is a press when let go, and a way out of the box when held. */
-    let pending: { code: string; event: ScanEvent; timer: ReturnType<typeof setTimeout>; fired: boolean } | null = null;
+    /** Space or Enter held in a box the switch went into: held long enough, it leaves the box. */
+    let pending: { code: string; timer: ReturnType<typeof setTimeout> } | null = null;
     let tabbed = 0;
     const swallow = (e: KeyboardEvent) => {
       e.preventDefault();
@@ -367,6 +371,16 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey || MODIFIER_KEYS.has(e.key)) return;
+      // In a box the switch chose, the keys that type still type (a keyboard, a switch keyboard, dictation). Space and Enter type
+      // too; held for the long press time they leave the box. Only a key that cannot type is a switch press here.
+      const inBox = scanEntered.current && entered.current instanceof HTMLElement && document.activeElement === entered.current ? entered.current : null;
+      if (inBox) {
+        if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+          if (pending) clearTimeout(pending.timer);
+          pending = { code: e.code, timer: setTimeout(() => inBox.blur(), settingsRef.current.longPressMs) };
+        }
+        if (typesText(e)) return;
+      }
       // A menu button that is lit and has the focus is pressed by the switch key, as Select would: Space does not just move on.
       // Focus alone is not enough: after a menu closes, focus goes back to its button, and the next Space must move on.
       const focused = document.activeElement;
@@ -379,29 +393,14 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       const event: ScanEvent | null = mode === "auto" ? "select" : e.key === " " ? "next" : e.key === "Enter" ? "select" : null;
       if (!event) return;
       swallow(e);
-      const box = scanEntered.current && entered.current instanceof HTMLElement && document.activeElement === entered.current ? entered.current : null;
-      if (box) {
-        // Held long enough, the key leaves the box; let go sooner, it is the press it always was.
-        if (!e.repeat) {
-          if (pending) clearTimeout(pending.timer);
-          const held = { code: e.code, event, fired: false, timer: setTimeout(() => {
-            held.fired = true;
-            box.blur();
-          }, settingsRef.current.longPressMs) };
-          pending = held;
-        }
-        return;
-      }
       // A held switch repeats: it counts once.
       if (!e.repeat) step(event);
     };
     // Space presses a focused button when it is let go, so that is stopped too.
     const onKeyUp = (e: KeyboardEvent) => {
       if (pending && pending.code === e.code) {
-        const done = pending;
+        clearTimeout(pending.timer);
         pending = null;
-        clearTimeout(done.timer);
-        if (!done.fired) step(done.event);
       }
       if (swallowed.delete(e.code)) e.preventDefault();
     };
