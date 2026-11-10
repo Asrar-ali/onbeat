@@ -20,6 +20,7 @@ interface Leave {
  * It must never throw itself, so everything that touches storage sits in a try.
  */
 function EmergencyFallback() {
+  const say = useRef<HTMLButtonElement>(null);
   const [message, setMessage] = useState(DEFAULT_EMERGENCY_MESSAGE);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -44,12 +45,16 @@ function EmergencyFallback() {
       clearTimeout(timer);
     };
   }, []);
+  // Focus goes to the emergency button as soon as it can be pressed, so a switch mapped to Space or Enter reaches it without the scanning provider.
+  useEffect(() => {
+    if (ready) say.current?.focus();
+  }, [ready]);
   const lang = typeof navigator === "undefined" ? "" : (navigator.language ?? "");
   return (
     <div className="flex flex-col gap-3 border-t-2 border-ink pt-4">
       <p className="text-caption font-bold break-words">{message}</p>
       {canSpeak() && (
-        <button type="button" disabled={!ready} onClick={() => speakEmergency(message, lang)} className={`${primaryButton} min-h-16 text-reply`}>
+        <button ref={say} type="button" disabled={!ready} onClick={() => speakEmergency(message, lang)} className={`${primaryButton} min-h-16 text-reply`}>
           Say emergency message
         </button>
       )}
@@ -61,7 +66,9 @@ function EmergencyFallback() {
 /** The card that takes the place of a part of the app that stopped working. Focus goes to Try again, because what had it is gone. */
 function Failed({ onRetry, leave, emergency }: { onRetry: () => void; leave?: Leave; emergency?: boolean }) {
   const retry = useRef<HTMLButtonElement>(null);
-  useEffect(() => retry.current?.focus(), []);
+  useEffect(() => {
+    if (!emergency) retry.current?.focus();
+  }, [emergency]);
   return (
     <section role="alert" className={`${screenCard} flex max-w-3xl flex-col gap-4`}>
       <p className="text-body font-bold">Something went wrong. Your conversation is safe.</p>

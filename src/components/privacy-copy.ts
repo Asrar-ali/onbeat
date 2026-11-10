@@ -80,7 +80,7 @@ export const SERVICE_FOR_ENV: Record<string, string> = {
 };
 
 const SERVICES_SENTENCE =
-  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Your voice is made by Modal. Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them only gets what the rows above say. None is sent your profile, and none is told who you are.";
+  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal.";
 
 /**
  * Every way words or sound leave the device, in plain sentences: the rows of "What leaves this device" in

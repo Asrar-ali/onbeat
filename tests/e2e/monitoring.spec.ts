@@ -18,6 +18,9 @@ test("an error report needs the session, and the app's own errors arrive scrubbe
 
   await prepare(page);
   await page.goto("/");
+  // The reporter listens once the page has hydrated; an error thrown before that is not seen.
+  await expect(page.getByLabel("What's your name?")).toBeVisible();
+  await page.waitForLoadState("networkidle");
   const sent = page.waitForRequest((r) => r.url().endsWith("/api/report") && r.method() === "POST");
   await page.evaluate(() => {
     window.dispatchEvent(new ErrorEvent("error", { error: new TypeError('Cannot read "I miss my daughter" of 1235850') }));

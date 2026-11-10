@@ -95,6 +95,12 @@ describe("problem reports and the services that handle data", () => {
     const row = rows.get("Services that handle your data")!;
     for (const name of ["Vercel", "Upstash", "Modal", "Groq", "Cloudflare", "Deepgram"]) expect(row, name).toContain(name);
     expect(row).toMatch(/2 hours/);
+    // Not "none is told who you are": the AI service gets the notes that fit and the name of the person you talk with.
+    expect(row).toMatch(/only what the rows above list, and that can include names and notes you wrote/);
+    expect(row).not.toMatch(/none is sent your profile|none is told who you are/i);
+    // The voice service is Modal only when it is used.
+    expect(row).toMatch(/If you use OnBeat's voice service, it runs on Modal/);
+    expect(row).not.toMatch(/Your voice is made by Modal/);
   });
 
   it("has a named row for every provider environment variable the server code reads", () => {

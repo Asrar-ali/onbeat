@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { uniqueAddress } from "./helpers";
 import type { AgentEvent, AgentTurnRequest } from "../../src/harness/agent/types";
 
 /**
@@ -14,6 +15,7 @@ test.setTimeout(240_000);
 
 /** A session cookie, the way a visitor gets one: by opening a page (any page). */
 async function withCookie(page: Page): Promise<APIRequestContext> {
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": uniqueAddress() });
   await page.goto(`${base}/agent-e2e-cookie`, { timeout: 180_000 });
   return page.request;
 }

@@ -90,11 +90,10 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   const card = page.getByRole("region", { name: "Needs your OK" });
   await expect(card).toBeVisible();
   const lines = ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"];
-  // The person's own turn leads the card, ticked (it is word for word theirs). OnBeat wrote every other line, so none is ticked until the person ticks it.
+  // The person's own turn leads the card, but this one is an instruction to OnBeat, not words to say, so it arrives unticked too. Nothing is ticked.
   const own = card.getByRole("checkbox", { name: "help me write what to tell my physio about my arm" });
-  await expect(own).toBeChecked();
+  await expect(own).not.toBeChecked();
   for (const line of lines) await expect(card.getByRole("checkbox", { name: line })).not.toBeChecked();
-  await own.uncheck();
   await expect(card.getByRole("button", { name: "Save on this phone" })).toBeDisabled();
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
@@ -107,7 +106,6 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: "Ask OnBeat" }).click();
   const again = page.getByRole("region", { name: "Needs your OK" });
-  await again.getByRole("checkbox", { name: "help me write what to tell my physio about my arm" }).uncheck();
   for (const line of lines) await again.getByRole("checkbox", { name: line }).check();
   await again.getByRole("button", { name: "Save on this phone" }).click();
   await expect(page.getByRole("region", { name: "Done" })).toBeVisible();

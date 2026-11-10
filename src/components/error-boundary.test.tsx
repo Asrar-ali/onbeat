@@ -199,6 +199,8 @@ describe("ErrorBoundary in the root: Emergency still works", () => {
     });
     rootFails();
     expect(await screen.findByText("I am Maya. Call my sister.")).toBeVisible();
+    // Focus is on the emergency button, so Space or Enter from a switch presses it.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Say emergency message" })).toHaveFocus());
     await userEvent.click(screen.getByRole("button", { name: "Say emergency message" }));
     expect(emergency.speak).toHaveBeenCalledTimes(1);
     expect(emergency.speak.mock.calls[0]).toEqual(expect.arrayContaining(["I am Maya. Call my sister."]));
