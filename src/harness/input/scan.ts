@@ -35,6 +35,8 @@ export const GROUP_NAMES: Record<AnyGroup, string> = {
  */
 export const BACK_ID = "scan:back";
 export const BACK_LABEL = "Back";
+/** What leaves a text box the switch went into is called. */
+export const DONE_TYPING = "Done typing";
 
 /** A tap this close to a second target could have been meant for either. */
 export const AMBIGUOUS_PX = 8;
@@ -140,6 +142,8 @@ export function describePos(pos: ScanPos | null, layout: ScanLayout, labelOf: (i
     const names = group.ids.filter((id) => id !== BACK_ID).map(labelOf);
     return `Top bar: ${names.slice(0, 4).join(", ")}${names.length > 4 ? `, and ${names.length - 4} more` : ""}`;
   }
+  // Leaving a text box is called by its own name, not "Stop".
+  if (group.group === "stop" && group.ids.length === 1 && labelOf(group.ids[0]) === DONE_TYPING) return DONE_TYPING;
   return GROUP_NAMES[group.group];
 }
 

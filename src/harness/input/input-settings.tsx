@@ -1,7 +1,7 @@
 "use client";
 
 import type { AbilityProfile } from "@/harness/ability/types";
-import { DWELL_MS, SCAN_MS, setDwellMs, setScanMode, setScanMs, type ScanMode } from "@/lib/settings";
+import { DWELL_MS, LONG_PRESS_MS, SCAN_MS, SELECT_DEBOUNCE_MS, setDwellMs, setLongPressMs, setScanMode, setScanMs, setSelectDebounceMs, type ScanMode } from "@/lib/settings";
 import { useInputSettings } from "./use-input-settings";
 
 const MODE_LABELS: Record<ScanMode, { name: string; hint: string }> = {
@@ -38,7 +38,7 @@ function Slider({ id, label, hint, range, value, onChange }: { id: string; label
 
 /** Scan speed and mode for a switch, and dwell time for hovering or looking. Shows only what the person's input needs. */
 export function InputSettings({ input }: { input: AbilityProfile["input"] }) {
-  const { scanMode, scanMs, dwellMs } = useInputSettings();
+  const { scanMode, scanMs, dwellMs, longPressMs, selectDebounceMs } = useInputSettings();
   if (input === "switch") {
     return (
       <>
@@ -67,6 +67,8 @@ export function InputSettings({ input }: { input: AbilityProfile["input"] }) {
         {scanMode === "auto" && (
           <Slider id="scan-speed" label="Scan speed" hint="How long the highlight stays on each choice." range={SCAN_MS} value={scanMs} onChange={setScanMs} />
         )}
+        <Slider id="long-press" label="Hold to finish typing" hint="Hold the switch this long to leave a text box." range={LONG_PRESS_MS} value={longPressMs} onChange={setLongPressMs} />
+        <Slider id="select-pause" label="Pause after a press" hint="Presses closer together than this count as one." range={SELECT_DEBOUNCE_MS} value={selectDebounceMs} onChange={setSelectDebounceMs} />
       </>
     );
   }
