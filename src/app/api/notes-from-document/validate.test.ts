@@ -283,3 +283,27 @@ describe("checkDocumentNotes: abbreviations, written dates and the document's ow
     expect(iso(documentDate("Date of birth: 14 March 1958\nDate of letter: 2 Oct 2026", today))).toBe("2026-10-02");
   });
 });
+
+describe("documentDate and a birth date", () => {
+  const iso = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+  const filler = (n: number) => "Some line of the letter.\n".repeat(n);
+
+  it("never takes a DOB, born or birth line as the document's date", () => {
+    const doc = `Discharge letter\nName: Raj Mehta\nDOB: 12 May 1950\n${filler(15)}Discharged: 23 Sep 2026\n`;
+    expect(iso(documentDate(doc, today))).toBe("2026-09-23");
+    for (const line of ["DOB: 12 May 1950", "D.O.B. 12 May 1950", "Born 12 May 1950", "Date: Birth 12 May 1950", "Patient born on 1950-05-12"]) {
+      expect(iso(documentDate(`Letter\n${line}\n${filler(3)}`, today)), line).toBeNull();
+    }
+  });
+
+  it("says no date when the only date is a birth date", () => {
+    expect(documentDate("DOB: 12 May 1950\nHe likes tea.", today)).toBeNull();
+  });
+});
+
+describe("the word no", () => {
+  it("is not an abbreviation: a sentence ending in no still splits", () => {
+    const r = checkDocumentNotes([{ kind: "about-me", text: "I said no. I left the room quietly." }], DOC, new Date(Date.UTC(2026, 8, 24)));
+    expect(r.notes.map((n) => n.text)).toEqual(["I said no.", "I left the room quietly."]);
+  });
+});

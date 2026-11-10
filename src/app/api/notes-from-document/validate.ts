@@ -36,6 +36,7 @@ const latest = (dates: Date[]) => dates.reduce<Date | null>((a, b) => (!a || b >
 /** A line that dates the document ("Date: ...", "Date of discharge: ..."), not a birth date. */
 const DATE_LINE = /^\s*date(?!\s+of\s+birth)[^:\n]{0,20}:/i;
 const HEAD_LINES = 8;
+const BIRTH_LINE = /dob|d\.o\.b|born|birth/i;
 
 /**
  * The date of the document, not after today, or null. A "Date:" line wins; then the latest date in the first
@@ -44,7 +45,9 @@ const HEAD_LINES = 8;
  */
 export function documentDate(text: string, today: Date = new Date()): Date | null {
   const notAfterToday = (dates: Date[]) => dates.filter((d) => d.getTime() <= today.getTime());
-  const lines = text.split(/\r?\n/);
+  // A line about birth (DOB, born, birth) never dates the document, wherever it is.
+  const lines = text.split(/\r?\n/).filter((l) => !BIRTH_LINE.test(l));
+  text = lines.join("\n");
   return (
     latest(notAfterToday(lines.filter((l) => DATE_LINE.test(l)).flatMap(datesIn))) ??
     latest(notAfterToday(datesIn(lines.slice(0, HEAD_LINES).join("\n")))) ??
@@ -160,7 +163,7 @@ function checkOne(note: DraftNote, doc: string, date: Date | null, today: Date, 
 const FOLLOWS_ON = /^(?:she|he|they|it|her|his|their|its|this|that|these|those|also|and|but|then)\b/i;
 
 /** Words after which a full stop does not end a sentence. */
-const ABBREVIATIONS = new Set(["dr", "mr", "mrs", "ms", "mx", "st", "prof", "jr", "sr", "no", "vs", "etc", "approx", "dept", "inc", "ltd", "mt", "fr", "rev"]);
+const ABBREVIATIONS = new Set(["dr", "mr", "mrs", "ms", "mx", "st", "prof", "jr", "sr", "vs", "etc", "approx", "dept", "inc", "ltd", "mt", "fr", "rev"]);
 
 /** Splits at the end of a sentence (a capital follows) or a semicolon; never after an abbreviation, an initial or "e.g.". */
 function sentences(text: string): string[] {
