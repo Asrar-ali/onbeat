@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { readEvents } from "@/harness/agent/events";
 import { AGENT_LIMITS, CUT_NOTE, FAILED_MESSAGE, MESSAGE_MAX_CHARS, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
+import type { KeptLine } from "@/harness/policy/types";
 import { DEFAULT_POLICY } from "@/harness/policy/types";
 import { localNowText } from "@/lib/local-time";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
@@ -35,7 +36,15 @@ export interface AgentSessionDeps {
    * text), unless it was private. The app uses it to suggest an episode note when Suggest notes is on.
    */
   onEnd?: (lines: EpisodeLine[]) => void;
+  /** How long OnBeat may work on one request before it gives up (45 s). */
+  timeoutMs?: number;
+  /** Words the person saved themselves (their emergency card's message), sent so lines built from them count as theirs. */
+  ownWords?: () => Promise<string[]>;
 }
+
+/** What the person sees when OnBeat works too long on one request. */
+export const TOO_LONG_MESSAGE = "This is taking too long. Try again, or type fewer words.";
+export const AGENT_TIMEOUT_MS = 45_000;
 
 export interface SendOptions {
   untrusted?: boolean;
@@ -53,7 +62,8 @@ export interface AgentSessionApi {
    * `instruction`: what the person is asking for, sent as their own message before the untrusted text.
    */
   send(text: string, opts?: SendOptions): void;
-  approve(a: ProposedAction, token: string): void;
+  /** `kept`: for a card with lines, the lines the person kept, in order, as they left them. */
+  approve(a: ProposedAction, token: string, kept?: KeptLine[]): void;
   deny(actionId: string): void;
   stop(): void;
   /** Forgets the conversation: what is kept on this device and any pending approvals. */
@@ -104,6 +114,10 @@ export class AgentSession {
   private loaded: Promise<void> | null = null;
   /** Something was said while nothing may be kept: the conversation stays off this device until it is cleared. */
   private unkept = false;
+  /** Gives up on a request that runs too long. */
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The messages the last send added, while nothing has come back for them: a Stop or time-out takes them back, so sending again doesn't repeat them. */
+  private unanswered: number | null = null;
 
   constructor(
     private readonly profileId: string,
@@ -146,6 +160,8 @@ export class AgentSession {
     this.generation++;
     this.controller?.abort();
     this.controller = null;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 
   send = (text: string, opts: SendOptions = {}): void => {
@@ -165,12 +181,13 @@ export class AgentSession {
     if (!this.keeping()) this.unkept = true;
     // Kept in order with what comes back, so the conversation reads the same after a reload.
     this.push({ t: "user", text: content, ...(opts.untrusted ? { untrusted: true } : {}), ...(context.length ? { withContext: true } : {}) });
+    this.unanswered = (instruction ? 1 : 0) + context.length + 1;
     void this.turn();
   };
 
-  approve = (a: ProposedAction, token: string): void => {
+  approve = (a: ProposedAction, token: string, kept?: KeptLine[]): void => {
     if (!this.pending.delete(a.id)) return;
-    this.grants.push({ actionId: a.id, token });
+    this.grants.push({ actionId: a.id, token, ...(kept ? { kept } : {}) });
     if (!this.pending.size) void this.turn();
   };
 
@@ -190,6 +207,7 @@ export class AgentSession {
     this.results = [];
     this.messages = [];
     this.events = [];
+    this.unanswered = null;
     this.steps = 0;
     this.sessionId = crypto.randomUUID();
     this.unkept = false;
@@ -201,6 +219,7 @@ export class AgentSession {
 
   stop = (): void => {
     this.dispose();
+    this.dropUnanswered();
     this.pending.clear();
     this.grants = [];
     this.results = [];
@@ -215,10 +234,41 @@ export class AgentSession {
 
   private setStatus(status: AgentStatus): void {
     this.status = status;
+    if (status !== "running" && this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    } else if (status === "running" && !this.timer) {
+      this.timer = setTimeout(() => this.tooLong(), this.deps.timeoutMs ?? AGENT_TIMEOUT_MS);
+    }
+    this.emit();
+  }
+
+  /** Nothing came of the request in time: it is dropped, and the person is told in plain words. */
+  private tooLong(): void {
+    this.timer = null;
+    if (this.status !== "running") return;
+    this.dispose();
+    this.dropUnanswered();
+    this.pending.clear();
+    this.grants = [];
+    this.results = [];
+    this.push({ t: "stop", reason: "error", message: TOO_LONG_MESSAGE });
+    this.setStatus("error");
+    void this.persist();
+  }
+
+  /** Takes back a message nothing came back for (the screen gives its words back to the person). */
+  private dropUnanswered(): void {
+    const n = this.unanswered;
+    this.unanswered = null;
+    if (!n || this.events.at(-1)?.t !== "user") return;
+    this.messages = this.messages.slice(0, -n);
+    this.events = this.events.slice(0, -1);
     this.emit();
   }
 
   private push(e: AgentEvent): void {
+    if (e.t !== "user") this.unanswered = null;
     // A reply that arrives while nothing may be kept keeps the whole conversation off this device.
     if (!this.keeping()) this.unkept = true;
     this.events = [...this.events, e];
@@ -232,7 +282,10 @@ export class AgentSession {
     if (e.t === "text") {
       if (last?.role === "assistant") last.content += e.delta;
       else this.messages.push({ role: "assistant", content: e.delta });
-    } else if (e.t === "tool_call" || e.t === "client_tool") {
+    } else if (e.t === "client_tool") {
+      // After a card with lines, the browser runs the lines the person kept: the record says so.
+      this.recordCall(e.id, { tool: e.tool, args: e.args }, true);
+    } else if (e.t === "tool_call") {
       this.recordCall(e.id, { tool: e.tool, args: e.args });
     } else if (e.t === "needs_approval") {
       this.recordCall(e.action.id, { tool: e.action.tool, args: e.action.args });
@@ -246,8 +299,10 @@ export class AgentSession {
     }
   }
 
-  private recordCall(id: string, record: ToolRecord): void {
-    if (this.messages.some((m) => m.role === "tool" && m.toolCallId === id)) return;
+  private recordCall(id: string, record: ToolRecord, replace = false): void {
+    const existing = this.messages.find((m) => m.role === "tool" && m.toolCallId === id);
+    if (existing && replace) existing.content = JSON.stringify(record);
+    if (existing) return;
     this.messages.push({ role: "tool", toolCallId: id, content: JSON.stringify(record) });
   }
 
@@ -256,6 +311,8 @@ export class AgentSession {
     const lastUser = [...this.messages].reverse().find((m) => m.role === "user" && !m.untrusted)?.content ?? "";
     const notes = (await memory.searchNotes(lastUser, { now: new Date() }, AGENT_LIMITS.notes)).map((n) => ({ id: n.id, kind: n.kind, text: n.text.slice(0, 2000) }));
     const pack = typeof this.deps.pack === "function" ? this.deps.pack() : this.deps.pack;
+    // Not sent in private mode: there the conversation is all that goes.
+    const ownWords = this.deps.privateMode ? [] : ((await this.deps.ownWords?.().catch(() => [])) ?? []);
     const body: AgentTurnRequest = {
       sessionId: this.sessionId,
       messages: this.messages.slice(-AGENT_LIMITS.messages),
@@ -267,6 +324,7 @@ export class AgentSession {
       ...(pack ? { pack } : {}),
       // The device's own date and time, so "Tuesday" and "next week" are worked out from the right day.
       localNow: localNowText(),
+      ...(ownWords.length ? { ownWords: ownWords.slice(0, 3).map((w) => w.slice(0, 300)) } : {}),
       ...(this.deps.privateMode ? { privateMode: true } : {}),
       ...(this.steps > 0 ? { continuation: { steps: this.steps } } : {}),
     };
@@ -391,6 +449,13 @@ function browserDeps(profileId: string): AgentSessionDeps {
     },
     kv: idbKeyValue(),
     online: () => typeof navigator === "undefined" || navigator.onLine !== false,
+    // The emergency message, only once the person has saved one of their own in Settings (not the default).
+    async ownWords() {
+      const { emergencyKey, DEFAULT_EMERGENCY_MESSAGE } = await import("@/harness/emergency/store");
+      const card = await idbKeyValue().get<{ message?: unknown }>(emergencyKey(profileId));
+      const message = typeof card?.message === "string" ? card.message.trim() : "";
+      return message && message !== DEFAULT_EMERGENCY_MESSAGE ? [message] : [];
+    },
   };
 }
 

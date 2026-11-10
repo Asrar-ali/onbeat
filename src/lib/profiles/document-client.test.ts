@@ -10,6 +10,11 @@ describe("notesFromDocument", () => {
     expect(r).toEqual({ ok: true, notes: [{ kind: "about-me", text: "Hi" }], truncated: false });
   });
 
+  it("passes on how many items were not suggested", async () => {
+    const r = await notesFromDocument(file, reply(200, { notes: [{ kind: "about-me", text: "Hi" }], truncated: false, notSuggested: 4 }));
+    expect(r).toEqual({ ok: true, notes: [{ kind: "about-me", text: "Hi" }], truncated: false, notSuggested: 4 });
+  });
+
   it("checks size and type before sending", async () => {
     const f = vi.fn();
     expect(await notesFromDocument(new File(["x"], "a.doc"), f)).toMatchObject({ ok: false, message: expect.stringContaining("Word (.docx)") });

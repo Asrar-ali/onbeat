@@ -15,6 +15,8 @@ describe("buildInstructions", () => {
     expect(at("You are not the person's voice")).toBeGreaterThan(-1);
     expect(at("Never invent health facts")).toBeGreaterThan(-1);
     expect(at("Ask instead of guessing")).toBeGreaterThan(-1);
+    expect(at("Never put words in the person's mouth")).toBeGreaterThan(-1);
+    expect(at("Added by OnBeat")).toBeGreaterThan(-1);
     expect(at("8 words or fewer")).toBeGreaterThan(-1);
     expect(at("Rules:")).toBeLessThan(at("About the person: Capacity: minimal"));
     expect(at("About the person")).toBeLessThan(at("- physio-appointment:"));

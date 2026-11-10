@@ -39,8 +39,13 @@ try {
   const checked = await page.locator("ul li input[type=checkbox]").evaluateAll((els) => els.map((e) => e.checked));
   k.log.push("default ticked: " + JSON.stringify(checked));
 
-  await k.step("D: keep the notes Raj wants (all as suggested)", async () => {
-    await page.getByRole("button", { name: /^Save \d+ notes?$/ }).click();
+  await k.step("D: Raj ticks the notes he wants (nothing is ticked to begin with)", async () => {
+    // UX-02: every box starts unticked and Keep waits for a tick.
+    if (checked.some(Boolean)) k.log.push("FAIL: a suggested note was ticked by default");
+    await page.getByRole("button", { name: "Keep 0 notes" }).waitFor();
+    const boxes = page.locator("ul li input[type=checkbox]");
+    for (const i of [0, 1]) await boxes.nth(i).check();
+    await page.getByRole("button", { name: "Keep 2 notes" }).click();
     await page.getByText(/notes? from your document will be added/).waitFor();
   });
   await k.shot("after saving suggested notes");

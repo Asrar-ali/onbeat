@@ -32,6 +32,24 @@ describe("skills", () => {
     expect(text).not.toContain("description:");
   });
 
+  it("asks with choices and writes only from the person's words (UX-01)", () => {
+    for (const { name } of listSkills()) {
+      const text = loadSkill(name)!;
+      expect(text, name).toMatch(/choice/i);
+      // No skill tells the agent to write a symptom or a who-I-am line the person did not give.
+      expect(text, name).not.toMatch(/^\s*-\s*Pain:/im);
+      expect(text, name).not.toMatch(/I had a stroke/);
+    }
+    expect(loadSkill("physio-appointment")).toContain('"arm worse night" is "My arm is worse at night."');
+    // Text to send goes straight to one card, not a draft card and then a share card.
+    for (const name of ["pharmacy-refill", "government-form"]) expect(loadSkill(name), name).not.toMatch(/message_draft/);
+    // A phrase OnBeat wrote is an option to tick, never saved for the person (review C2).
+    for (const { name } of listSkills()) {
+      const text = loadSkill(name)!;
+      if (text.includes("phrase_save")) expect(text, name).toMatch(/unticked unless they typed it/);
+    }
+  });
+
   it("returns null for anything that isn't a skill", () => {
     for (const name of ["nope", "../index", "physio-appointment.md", "", "PHYSIO-APPOINTMENT"]) expect(loadSkill(name)).toBeNull();
   });

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
-import { checkSpoken, HEALTH_PACKS, HEALTH_REJECTED, type SpokenSources } from "@/harness/policy/hooks";
+import { groundLine, titleFromPerson, type GroundSources, type ReviewLine } from "@/harness/policy/grounding";
+import { HEALTH_PACKS, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
 import { PHONE } from "@/lib/phone";
 import { registerTool } from "./registry";
@@ -19,14 +20,73 @@ export class ToolError extends Error {}
 
 export const short = (text: string, max = 80) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
-const sources = (ctx: ToolContext): SpokenSources => ({ notes: ctx.notes, userTexts: ctx.userTexts, partnerSaid: ctx.partnerSaid });
+/** What backs a line: the person's own saved words (first, so a later turn wins a tie), what they typed, their notes. */
+export const groundSources = (ctx: ToolContext): SpokenSources & GroundSources => ({ notes: ctx.notes, userTexts: [...(ctx.ownWords ?? []), ...ctx.userTexts], partnerSaid: ctx.partnerSaid });
 
-/** The reply guard, and in a health pack the agent.check pass, for text the person will say or send. */
-export async function checkDraft(text: string, ctx: ToolContext, maxWords?: number, label = "The draft"): Promise<void> {
-  const checked = checkSpoken(text, sources(ctx), maxWords);
-  if (!checked.ok) throw new ToolError(`${label}: ${checked.reason}`);
-  if (ctx.pack && HEALTH_PACKS.has(ctx.pack) && ctx.checkHealth && (await ctx.checkHealth(text)) === "invented") {
-    throw new ToolError(`${label}: ${HEALTH_REJECTED}`);
+/**
+ * Each line tagged by where it came from: the person's words, their notes, or OnBeat. In a health pack
+ * a line that passes is also put to the agent.check pass, and one it calls invented counts as added.
+ */
+export async function reviewLines(lines: string[], ctx: ToolContext): Promise<ReviewLine[]> {
+  const health = !!ctx.pack && HEALTH_PACKS.has(ctx.pack) && !!ctx.checkHealth;
+  return Promise.all(
+    lines.map(async (text): Promise<ReviewLine> => {
+      const line = groundLine(text, groundSources(ctx));
+      if (line.source === "added" || !health) return line;
+      return (await ctx.checkHealth!(text)) === "invented" ? { text, source: "added", detail: "a health detail" } : line;
+    }),
+  );
+}
+
+/** The lines the person kept. None kept is nothing to save. */
+export function keptLines(kept: string[]): string[] {
+  const lines = kept.map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) throw new ToolError("The person kept none of these lines, so nothing was saved.");
+  return lines;
+}
+
+/** Most lines a card shows: the kept-line index the server accepts stops at 30. */
+export const MAX_LINES = 30;
+
+/** A message as lines for the card: one sentence (or written line) each; past 30, the rest is one last line. */
+export function sentences(text: string): string[] {
+  const all = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return all.length <= MAX_LINES ? all : [...all.slice(0, MAX_LINES - 1), all.slice(MAX_LINES - 1).join(" ")];
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * "My script, 9 Nov": a plain script title that still tells one script from another, on the person's
+ * clock (the browser's localNow). Without it, plain "My script": never the server's clock.
+ */
+export function datedScriptTitle(ctx: ToolContext): string {
+  const m = ctx.localNow ? /^\d{4}-(\d{2})-(\d{2})/.exec(ctx.localNow) : null;
+  return m ? `My script, ${Number(m[2])} ${MONTHS[Number(m[1]) - 1]}` : "My script";
+}
+const DATED_SCRIPT = /^my script(?:,? \d{1,2} [a-z]{3,9})?\.?$/i;
+
+/**
+ * A label (a script's or message's title) is kept only if it is an unbroken run of words from one
+ * clause the person typed (or their saved words) with no negation, modal or question in that clause;
+ * otherwise it is replaced by a plain one, so no words of OnBeat's ride along unticked. A title the
+ * model wrote in the plain dated form is replaced too (its date is not the person's), unless it is
+ * exactly the plain title for today. Gives the same answer twice.
+ */
+export function plainTitle(title: string, fallback: string, ctx: ToolContext): string {
+  if (title === fallback) return title;
+  if (DATED_SCRIPT.test(title.trim())) return fallback;
+  return titleFromPerson(title, groundSources(ctx).userTexts) ? title : fallback;
+}
+
+/** Refuses a line too long to say. */
+export function checkWords(lines: string[], max: number): void {
+  for (const [i, line] of lines.entries()) {
+    const words = line.split(/\s+/).filter(Boolean).length;
+    if (words > max) throw new ToolError(`Line ${i + 1}: It is ${words} words long. Keep each line to ${max} words or fewer.`);
   }
 }
 
@@ -47,10 +107,13 @@ const notesSearch: ToolDef<z.infer<typeof NotesSearchArgs>, never> = {
 
 const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
   name: "notes.propose",
-  description: "Suggest a new note for the person to keep, in their own words. It is saved only if they agree.",
+  description:
+    "Suggest a new note for the person to keep, in their own words. It is saved only if they agree. Words they did not give are marked Added by OnBeat and are not saved unless they tick them.",
   tier: "local",
   where: "client",
   args: NotesProposeArgs,
+  lines: (a) => [a.text],
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   run: inBrowser("notes.propose"),
   summary: (a) => `Add a note: "${short(a.text)}"`,
   preview: (a) => a.text,
@@ -58,10 +121,13 @@ const notesPropose: ToolDef<z.infer<typeof NotesProposeArgs>, never> = {
 
 const phraseSave: ToolDef<z.infer<typeof PhraseSaveArgs>, never> = {
   name: "phrase.save",
-  description: "Save a line to the person's quick phrases so it is one tap away next time.",
+  description:
+    "Save a line to the person's quick phrases so it is one tap away next time. A phrase with words they did not give is marked Added by OnBeat and is not saved unless they tick it.",
   tier: "local",
   where: "client",
   args: PhraseSaveArgs,
+  lines: (a) => [a.text],
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   run: inBrowser("phrase.save"),
   summary: (a) => `Save "${short(a.text)}" to your phrases.`,
   preview: (a) => a.text,
@@ -82,12 +148,14 @@ const skillLoad: ToolDef<z.infer<typeof SkillLoadArgs>, { name: string; text: st
 
 const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to?: string }> = {
   name: "message.draft",
-  description: "Draft a message or a written answer for the person to check. It is not sent.",
+  description:
+    "Draft a message or a written answer for the person to check, from their own words. It is not sent. Sentences they did not give are marked Added by OnBeat and are left out unless they tick them.",
   tier: "draft",
   where: "server",
   args: MessageDraftArgs,
-  async run(args, ctx) {
-    await checkDraft(args.text, ctx);
+  lines: (a) => sentences(a.text),
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
+  async run(args) {
     return args.to ? { text: args.text, to: args.to } : { text: args.text };
   },
 };
@@ -95,14 +163,18 @@ const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to
 const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
   name: "script.prepare",
   description:
-    "Prepare short lines the person can say one by one, in order (at an appointment, on a call). The person reads them first; they are saved to their scripts only if they agree.",
+    "Prepare short lines the person can say one by one, in order (at an appointment, on a call), made from their own words. The person ticks the lines to keep; a line with words they did not give is marked Added by OnBeat and is not saved unless they tick it.",
   tier: "local",
   where: "client",
   args: ScriptPrepareArgs,
-  // The lines are words the person will say, so they get the same checks as a reply, before anything is put to them.
+  // A title the person didn't give becomes "My script".
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, datedScriptTitle(ctx), ctx) }),
+  // A line too long to say is refused (again after the person edits it); the rest are tagged, never silently saved.
   async precheck(args, ctx) {
-    for (const [i, line] of args.lines.entries()) await checkDraft(line, ctx, ctx.maxReplyWords, `Line ${i + 1}`);
+    checkWords(args.lines, ctx.maxReplyWords);
   },
+  lines: (a) => a.lines,
+  withLines: (a, kept) => ({ ...a, lines: keptLines(kept) }),
   run: inBrowser("script.prepare"),
   summary: (a) => `Save the script "${short(a.title, 40)}" (${a.lines.length} ${a.lines.length === 1 ? "line" : "lines"}) to your scripts.`,
   preview: (a) => [a.title, "", ...a.lines.map((l, i) => `${i + 1}. ${l}`)].join("\n"),
@@ -139,14 +211,13 @@ const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: HandoffShareArgs,
-  // The words leave the device, so they get the same checks as words the person says (no word limit).
-  async precheck(args, ctx) {
-    // A title is a label in title case, not a sentence, so its capitals aren't read as names;
-    // medications, doses and body parts in it are still checked.
-    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
-    await checkDraft(args.text, ctx, undefined, "The message");
+  // The words leave the device: each sentence is tagged on the card, and only ticked ones go. A title they didn't give is "Message".
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Message", ctx) }),
+  async precheck(args) {
     handoffHref(args);
   },
+  lines: (a) => sentences(a.text),
+  withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   preview(a) {
     const to = { sms: "Text message to", email: "Email to", call: "Call", share: "", print: "" }[a.kind];
     const lines = [`Title: ${a.title}`, "", a.text];

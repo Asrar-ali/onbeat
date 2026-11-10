@@ -97,13 +97,13 @@ test("shares only after approval, once, and gives a receipt with the handoff", a
   const asked = await post(api, first);
   const ask = asked.events.find((e) => e.t === "needs_approval");
   if (ask?.t !== "needs_approval") throw new Error("expected an approval card");
-  expect(ask.action).toMatchObject({ tool: "handoff.share", tier: "external", args: { kind: "share", title: "From OnBeat", text: "Can I walk further?" } });
+  expect(ask.action).toMatchObject({ tool: "handoff.share", tier: "external", args: { kind: "share", title: "Message", text: "Can I walk further?" } });
   expect(asked.events.some((e) => e.t === "receipt" || e.t === "tool_result")).toBe(false);
   expect(asked.events.at(-1)).toEqual({ t: "stop", reason: "needs_approval", steps: 1 });
 
   const approved = turn({
     messages: [...first.messages, { role: "tool", toolCallId: ask.action.id, content: JSON.stringify({ tool: ask.action.tool, args: ask.action.args }) }],
-    approvals: [{ actionId: ask.action.id, token: ask.token }],
+    approvals: [{ actionId: ask.action.id, token: ask.token, kept: [{ i: 0 }] }],
   });
   const ran = await post(api, approved);
   expect(ran.events.find((e) => e.t === "receipt")).toMatchObject({ tool: "handoff.share", handoff: { kind: "share", text: "Can I walk further?" } });
@@ -135,7 +135,7 @@ test("a yes from another browser session does not work", async ({ page, browser 
   const stolen = await post(otherApi, {
     ...first,
     messages: [...first.messages, { role: "tool", toolCallId: ask.action.id, content: JSON.stringify({ tool: ask.action.tool, args: ask.action.args }) }],
-    approvals: [{ actionId: ask.action.id, token: ask.token }],
+    approvals: [{ actionId: ask.action.id, token: ask.token, kept: [{ i: 0 }] }],
   });
   expect(stolen.events[0]).toMatchObject({ t: "tool_result", ok: false });
   expect(stolen.events.some((e) => e.t === "receipt")).toBe(false);

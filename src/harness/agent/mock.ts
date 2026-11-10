@@ -11,6 +11,9 @@ import type { ModelEntry } from "@/harness/router/types";
  * - "/draft <text>": calls message_draft
  * - "/script <title>: <line> | <line>": calls script_prepare
  * - "help me write what to tell my physio ...": calls script_prepare with a short physio script
+ * - "physio tomorrow arm worse night": calls script_prepare with a restated line and one that adds
+ *   "pain" (the no-invention gate tags both Added by OnBeat: neither is what was typed)
+ * - "/wait": never answers (the browser's time limit and Cancel)
  * - a document (untrusted text with lines like "Name: ____"): document_read and form_extract, then
  *   form_fill from the notes in the prompt, then "Check each answer."
  * - anything else: "You said: <text>"
@@ -137,12 +140,15 @@ function answer(prompt: Prompt): StreamPart[] {
     return textChunks(failed ? "That didn't happen." : `Done: ${result?.type === "tool-result" ? result.toolName : "tool"}.`);
   }
   const said = lastUserText(prompt).trim();
-  const [, command, rest = ""] = /^\/(share|search|draft|script)\s*([\s\S]*)$/.exec(said) ?? [];
+  const [, command, rest = ""] = /^\/(share|search|draft|script|wait)\s*([\s\S]*)$/.exec(said) ?? [];
   if (command === "share") return callChunks("handoff_share", { kind: "share", title: "From OnBeat", text: rest || "Hello" });
   if (command === "search") return callChunks("notes_search", { query: rest || "notes" });
   if (command === "draft") return callChunks("message_draft", { text: rest || "Hello" });
   if (!command && /^help me write what to tell my physio/i.test(said)) {
-    return callChunks("script_prepare", { title: "Physio visit", lines: ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"] });
+    return callChunks("script_prepare", { title: "Physio", lines: ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"] });
+  }
+  if (!command && /^physio tomorrow,? arm worse (?:at )?night$/i.test(said)) {
+    return callChunks("script_prepare", { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] });
   }
   if (command === "script") {
     const [title, ...lines] = rest.split(/[:|]/).map((x) => x.trim()).filter(Boolean);
@@ -151,8 +157,15 @@ function answer(prompt: Prompt): StreamPart[] {
   return textChunks(`You said: ${said}`);
 }
 
+/** "/wait" as the person's last message: a model that never answers (closed only when the turn is aborted). */
+const waits = (prompt: Prompt) => /^\/wait\b/.test(lastUserText(prompt).trim());
+
 export function scriptedModel(): LanguageModel {
   return new MockLanguageModelV4({
-    doStream: async ({ prompt }) => ({ stream: simulateReadableStream({ chunks: answer(prompt) }) }),
+    doStream: async ({ prompt, abortSignal }) => ({
+      stream: waits(prompt)
+        ? new ReadableStream<StreamPart>({ start: (c) => abortSignal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError"))) })
+        : simulateReadableStream({ chunks: answer(prompt) }),
+    }),
   });
 }

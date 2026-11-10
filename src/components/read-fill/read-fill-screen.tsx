@@ -5,6 +5,7 @@ import { useAgentSession, type AgentSessionDeps } from "@/harness/client/agent-c
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
 import { fieldLabel, hint, primaryButton, screenCard, secondaryButton } from "@/components/ui";
+import { ApprovalCard } from "@/components/ask/approval-card";
 import { FieldReview, type FieldAnswer } from "./field-review";
 import { FilledPrint } from "./filled-print";
 import { readResults } from "./results";
@@ -186,6 +187,12 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
           )}
 
           {results.waiting.map(({ action, token }) => (
+            action.items?.length ? (
+              // Words to hand over: the same tick-to-keep card as Ask OnBeat, so only the lines the person keeps go.
+              <div key={action.id} role="group" aria-label="Needs your yes">
+                <ApprovalCard action={action} token={token} onApprove={(a, t, kept) => session.approve(a, t, kept)} onDeny={(id) => session.deny(id)} />
+              </div>
+            ) : (
             <div key={action.id} role="group" aria-label="Needs your yes" className="flex flex-col gap-3 rounded-control border-2 border-ink p-4">
               <p className="text-body font-bold">{action.summary}</p>
               <pre className="whitespace-pre-wrap break-words text-body font-sans">{action.preview}</pre>
@@ -198,6 +205,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
                 </button>
               </div>
             </div>
+            )
           ))}
 
           {results.receipts.map((r) => (

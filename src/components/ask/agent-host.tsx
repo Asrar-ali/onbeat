@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Handoff, ProposedAction } from "@/harness/agent/types";
 import { useAgentSession, type AgentSessionApi, type AgentSessionDeps } from "@/harness/client/agent-client";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
+import type { KeptLine } from "@/harness/policy/types";
 import type { EpisodeLine } from "@/harness/memory/episodes";
 import type { MemoryStore } from "@/lib/memory/store";
 import type { KeyValue } from "@/lib/profiles/kv";
@@ -67,16 +68,17 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
   });
 
   /** Actions the person said yes to, so their receipts open the handoff and join the record. */
-  const approved = useRef(new Map<string, { action: ProposedAction; offTheRecord: boolean }>());
+  const approved = useRef(new Map<string, { action: ProposedAction; offTheRecord: boolean; kept?: string[] }>());
   const handled = useRef(new Set<string>());
   const [offer, setOffer] = useState<Handoff | null>(null);
 
   const { approve: approveInSession } = session;
   const approve = useCallback(
-    (a: ProposedAction, token: string) => {
-      // Whether it goes in the record is decided now, when the person said yes.
-      approved.current.set(a.id, { action: a, offTheRecord: latest.current.offTheRecord });
-      approveInSession(a, token);
+    (a: ProposedAction, token: string, kept?: KeptLine[]) => {
+      // Whether it goes in the record, and which lines, is decided now, when the person said yes.
+      const words = kept?.map((k) => k.text ?? a.items?.[k.i]?.text ?? "");
+      approved.current.set(a.id, { action: a, offTheRecord: latest.current.offTheRecord, kept: words });
+      approveInSession(a, token, kept);
     },
     [approveInSession],
   );
@@ -99,7 +101,8 @@ export function AgentHost({ profileId, memory, offTheRecord, autoOpen, announce,
       } else say(`Done. ${e.summary}`);
       // Off the record when it was approved: nothing is added to the record.
       if (entry.offTheRecord) continue;
-      const text = ledgerText(entry.action);
+      // Only the lines the person kept, never the ones they left unticked.
+      const text = entry.kept ? entry.kept.join("\n") : ledgerText(entry.action);
       void hashText(text)
         .then((textHash) => appendLedger(profileId, { at: e.at, kind: "action", how: "agent-approved", aiDrafted: true, tool: e.tool, textHash, text }, ledgerKv))
         .catch(() => say("Couldn't add this to your record."));

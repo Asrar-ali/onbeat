@@ -3,8 +3,10 @@ import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 
 /**
  * The emergency card: what the device says out loud for the person, and who to call. It is kept per
- * profile in the profile database on this device, so it works with no network. Nothing about it is
- * ever sent to a server.
+ * profile in the profile database on this device, so it works with no network. The contacts are never
+ * sent to a server. A message the person saved themselves (not the default) is sent with Ask OnBeat
+ * requests as the person's own words, so a line built from it counts as theirs; it is not sent in
+ * private mode.
  */
 export interface EmergencyCard {
   message: string;

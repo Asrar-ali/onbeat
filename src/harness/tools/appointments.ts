@@ -4,7 +4,9 @@ import { meaningGuard } from "@/harness/keywords/meaning-guard";
 import { extractClaims, claimSupported } from "@/lib/suggest/validate";
 import { dayInWords, parseLocal, whenInWords } from "@/lib/local-time";
 import { normalize, tokenize } from "@/lib/text";
-import { checkDraft, PHONE, short, ToolError } from "./core";
+import type { ReviewLine } from "@/harness/policy/lines";
+import { groundLine } from "@/harness/policy/grounding";
+import { checkWords, groundSources, keptLines, PHONE, plainTitle, reviewLines, short, ToolError } from "./core";
 import { registerTool } from "./registry";
 
 /**
@@ -26,12 +28,20 @@ const VisitPrepareArgs = z.object({
 });
 
 export interface PrepSheet {
+  /** The person's own questions and changes: on the sheet. */
   questions: string[];
   medications: string[];
   changes: string[];
   /** Medications the model listed that the notes do not name. They were left off the sheet. Present only when there are some. */
   notInNotes?: string[];
+  /**
+   * Questions and changes that are not the person's own words (OnBeat's, or from their notes). They are
+   * not on the sheet; the person can tick one to add it. Present only when there are some.
+   */
+  offered?: OfferedLine[];
 }
+
+export type OfferedLine = ReviewLine & { part: "questions" | "changes" };
 
 /** "10mg" and "10 mg" are the same dose: put a space between a number and what follows it. */
 const spaced = (s: string) => normalize(s).replace(/(\d)(\p{L})/gu, "$1 $2");
@@ -54,20 +64,22 @@ function namedInNotes(entry: string, notes: { text: string }[]): boolean {
 const visitPrepare: ToolDef<z.infer<typeof VisitPrepareArgs>, PrepSheet> = {
   name: "visit.prepare",
   description:
-    "Make the sheet for a visit: the person's questions, their medications (only ones their notes name; others are dropped) and what has changed since last time. Words the person will say or hand over are checked like a reply.",
+    "Make the sheet for a visit: the person's questions, their medications (only ones their notes name; others are dropped) and what has changed since last time, in the person's own words. A question or change with words they did not give is left off the sheet and offered to them, unticked.",
   tier: "draft",
   where: "server",
   args: VisitPrepareArgs,
   async run(args, ctx) {
-    // Questions and changes are words the person hands over, so they get the reply checks (and, in a health pack, the second check).
-    await Promise.all([
-      ...args.questions.map((q, i) => checkDraft(q, ctx, undefined, `Question ${i + 1}`)),
-      ...args.changes.map((c, i) => checkDraft(c, ctx, undefined, `Change ${i + 1}`)),
-    ]);
+    // Questions and changes are words the person hands over: only their own go on the sheet. The rest are offered, unticked.
+    const [questions, changes] = await Promise.all([reviewLines(args.questions, ctx), reviewLines(args.changes, ctx)]);
+    const own = (lines: ReviewLine[]) => lines.filter((l) => l.source === "you").map((l) => l.text);
+    const offered: OfferedLine[] = [
+      ...questions.filter((l) => l.source !== "you").map((l) => ({ ...l, part: "questions" as const })),
+      ...changes.filter((l) => l.source !== "you").map((l) => ({ ...l, part: "changes" as const })),
+    ];
     const kept: string[] = [];
     const dropped: string[] = [];
     for (const m of args.medications) (namedInNotes(m, ctx.notes) ? kept : dropped).push(m);
-    return { questions: args.questions, medications: kept, changes: args.changes, ...(dropped.length ? { notInNotes: dropped } : {}) };
+    return { questions: own(questions), medications: kept, changes: own(changes), ...(dropped.length ? { notInNotes: dropped } : {}), ...(offered.length ? { offered } : {}) };
   },
 };
 
@@ -249,11 +261,13 @@ const reminderIcs: ToolDef<z.infer<typeof ReminderIcsArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: ReminderIcsArgs,
+  // A title the person didn't give is "Appointment"; a note or place they didn't type as a whole turn is left off.
+  normalize(a, ctx) {
+    const theirs = (text?: string) => !!text && groundLine(text, groundSources(ctx)).source === "you";
+    return { ...a, title: plainTitle(a.title, "Appointment", ctx), location: theirs(a.location) ? a.location : undefined, notes: theirs(a.notes) ? a.notes : undefined };
+  },
   async precheck(args, ctx) {
     checkAhead(parseStart(args.start), ctx);
-    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
-    if (args.location) await checkDraft(args.location, ctx, undefined, "The place");
-    if (args.notes) await checkDraft(args.notes, ctx, undefined, "The note");
   },
   preview(a) {
     const start = parseStart(a.start);
@@ -286,11 +300,14 @@ const handoffCall: ToolDef<z.infer<typeof HandoffCallArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: HandoffCallArgs,
+  // The lines are tagged on the card and only ticked ones are kept; a title the person didn't give is "Phone call".
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Phone call", ctx) }),
   async precheck(args, ctx) {
     if (!PHONE.test(args.to)) throw new ToolError("That needs a phone number. Ask the person for it.");
-    await checkDraft(args.title.toLowerCase(), ctx, undefined, "The title");
-    for (const [i, line] of args.script.entries()) await checkDraft(line, ctx, ctx.maxReplyWords, `Line ${i + 1}`);
+    checkWords(args.script, ctx.maxReplyWords);
   },
+  lines: (a) => a.script,
+  withLines: (a, kept) => ({ ...a, script: keptLines(kept) }),
   preview: (a) => [`Call ${a.to}`, `Title: ${a.title}`, "", "What you can say:", numbered(a.script)].join("\n"),
   summary: (a) => `Call ${a.to} from your phone. Your lines are ready.`,
   async run(args) {

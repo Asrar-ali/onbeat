@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { groundLine } from "@/harness/policy/grounding";
+import { reviewLines } from "./core";
 import { describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "@/harness/agent/types";
 import { registerCoreTools, ToolError } from "./core";
@@ -87,34 +89,77 @@ describe("core tools", () => {
     expect(await run("message.draft", { text: "Can I take baclofen before physio?", to: "Physio" })).toEqual({ text: "Can I take baclofen before physio?", to: "Physio" });
   });
 
-  it("refuses a draft that adds a medication nothing backs", async () => {
-    await expect(run("message.draft", { text: "I take 20 mg of gabapentin." })).rejects.toThrow(/not in the notes/);
+  it("never gives the card more lines than a yes can name", () => {
+    const t = getTool("message.draft")!;
+    const text = Array.from({ length: 40 }, (_, n) => `Line ${n}.`).join(" ");
+    const lines = t.lines!(t.args.parse({ text }));
+    expect(lines).toHaveLength(30);
+    expect(lines.join(" ")).toBe(text);
   });
 
-  it("refuses a draft that answers a health question with nothing behind it", async () => {
+  it("tags a draft sentence that adds a medication nothing backs", async () => {
+    const t = getTool("message.draft")!;
+    expect(t.lines!(t.args.parse({ text: "Hi. I take 20 mg of gabapentin." }))).toEqual(["Hi.", "I take 20 mg of gabapentin."]);
+    expect((await reviewLines(["I take 20 mg of gabapentin."], ctx()))[0].source).toBe("added");
+  });
+
+  it("tags a draft that answers a health question with nothing behind it", async () => {
     const c = ctx({ notes: [], partnerSaid: "Are you allergic to anything?" });
-    await expect(run("message.draft", { text: "No, nothing at all." }, c)).rejects.toThrow(/Ask the person first/);
+    expect((await reviewLines(["No, nothing at all."], c))[0].source).toBe("added");
   });
 
-  it("asks the checker about health facts in a health pack", async () => {
+  it("asks the checker about health facts in a health pack, only for lines that pass the rest", async () => {
     const checkHealth = vi.fn().mockResolvedValueOnce("invented").mockResolvedValueOnce("ok");
-    const c = ctx({ pack: "physio", checkHealth });
-    await expect(run("message.draft", { text: "My leg feels much worse." }, c)).rejects.toThrow(/health detail/);
-    expect(await run("message.draft", { text: "My leg feels much worse." }, c)).toMatchObject({ text: "My leg feels much worse." });
+    const c = ctx({ pack: "physio", checkHealth, userTexts: ["my leg feels much worse"] });
+    expect((await reviewLines(["My leg feels much worse."], c))[0]).toMatchObject({ source: "added", detail: "a health detail" });
+    expect((await reviewLines(["My leg feels much worse."], c))[0].source).toBe("you");
     // Outside a health pack the checker isn't asked.
     const other = vi.fn();
-    await run("message.draft", { text: "Can we talk after lunch?" }, ctx({ pack: "cafe", checkHealth: other }));
+    await reviewLines(["Can we talk after lunch?"], ctx({ pack: "cafe", checkHealth: other }));
     expect(other).not.toHaveBeenCalled();
   });
 
-  it("checks the lines of a script before the person is asked, and refuses a line that is too long to say", async () => {
+  it("refuses a script line too long to say, and tags a line that adds what the person never said", async () => {
     const t = getTool("script.prepare")!;
     const args = t.args.parse({ title: "Physio", lines: ["Please give me time.", "Can I walk further?"] });
     await expect(t.precheck!(args, ctx())).resolves.toBeUndefined();
     const long = t.args.parse({ title: "Physio", lines: ["one two three four five six seven eight nine ten eleven twelve thirteen"] });
     await expect(t.precheck!(long, ctx())).rejects.toThrow(/Line 1:.*12 words or fewer/);
     const invented = t.args.parse({ title: "Physio", lines: ["I take 20 mg of gabapentin."] });
-    await expect(t.precheck!(invented, ctx())).rejects.toThrow(/Line 1:.*not in the notes/);
+    await expect(t.precheck!(invented, ctx())).resolves.toBeUndefined();
+    expect(groundLine(t.lines!(invented)[0], ctx()).source).toBe("added");
+  });
+
+  it("keeps a title whose words the person typed in order, else a dated plain one (round 3)", () => {
+    const t = getTool("script.prepare")!;
+    const c = ctx({ userTexts: ["physio tomorrow arm worse night"], localNow: "2026-11-09T10:00" });
+    const title = (x: string) => t.normalize!(t.args.parse({ title: x, lines: ["Hi."] }), c).title;
+    expect(title("Physio tomorrow")).toBe("Physio tomorrow");
+    expect(title("Physio")).toBe("Physio");
+    expect(title("Tomorrow physio")).toBe("My script, 9 Nov");
+    expect(title("Physio visit")).toBe("My script, 9 Nov");
+    // The same answer on the approval turn.
+    expect(title("My script, 9 Nov")).toBe("My script, 9 Nov");
+  });
+
+  it("replaces a model title in the dated form, uses no server clock, and takes no title from a clause with a not, a modal or a question (round 4)", () => {
+    const t = getTool("script.prepare")!;
+    const title = (x: string, c: ReturnType<typeof ctx>) => t.normalize!(t.args.parse({ title: x, lines: ["Hi."] }), c).title;
+    const dated = ctx({ userTexts: ["physio tomorrow arm worse night"], localNow: "2026-11-09T10:00" });
+    expect(title("My script, 3 Jan", dated)).toBe("My script, 9 Nov");
+    expect(title("My script 3 January", dated)).toBe("My script, 9 Nov");
+    const noClock = ctx({ userTexts: ["physio tomorrow arm worse night"], localNow: undefined });
+    expect(title("Physio visit", noClock)).toBe("My script");
+    expect(title("My script, 9 Nov", noClock)).toBe("My script");
+    expect(title("Physio", ctx({ userTexts: ["physio not tomorrow"], localNow: "2026-11-09T10:00" }))).toBe("My script, 9 Nov");
+    expect(title("Physio", ctx({ userTexts: ["should i go to physio"], localNow: "2026-11-09T10:00" }))).toBe("My script, 9 Nov");
+  });
+
+  it("keeps only the lines the person kept, and refuses to save none", () => {
+    const t = getTool("script.prepare")!;
+    const args = t.args.parse({ title: "Physio", lines: ["A.", "B."] });
+    expect(t.withLines!(args, ["B.", "C, edited."])).toEqual({ title: "Physio", lines: ["B.", "C, edited."] });
+    expect(() => t.withLines!(args, [])).toThrow(/none/);
   });
 
   it("accepts exactly what the script store accepts: 80-character title, 30 lines of 300 characters", () => {

@@ -412,3 +412,75 @@ describe("useAgentSession", () => {
     expect(onEnd).not.toHaveBeenCalled();
   });
 });
+
+describe("useAgentSession: a request that takes too long, and the lines the person kept (UX-08, UX-09)", () => {
+  it("gives up after the time limit with a plain message, and asks nothing more of the server", async () => {
+    let aborted = false;
+    replies = [
+      () =>
+        new Promise<Response>((_, reject) => {
+          const signal = (fetchImpl.mock.calls.at(-1)?.[1] as RequestInit | undefined)?.signal;
+          signal?.addEventListener("abort", () => {
+            aborted = true;
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        }),
+    ];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, timeoutMs: 50 }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("physio tomorrow arm worse night"));
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(aborted).toBe(true);
+    expect(result.current.events.at(-1)).toEqual({ t: "stop", reason: "error", message: "This is taking too long. Try again, or type fewer words." });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes back a message nothing came back for, so sending it again doesn't repeat it (review minor)", async () => {
+    replies = [() => new Promise<Response>(() => {}), async () => ndjson([{ t: "text", delta: "Okay." }, { t: "stop", reason: "done" }])];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", { ...d, timeoutMs: 50 }));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("physio tomorrow"));
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(result.current.events.some((e) => e.t === "user")).toBe(false);
+    act(() => result.current.send("physio tomorrow"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[1].messages.filter((m) => m.role === "user")).toEqual([{ role: "user", content: "physio tomorrow" }]);
+  });
+
+  it("sends the person's saved words as their own, but not in private mode (round 3)", async () => {
+    replies = [async () => ndjson([{ t: "stop", reason: "done" }]), async () => ndjson([{ t: "stop", reason: "done" }])];
+    const d = await deps();
+    const ownWords = async () => ["I need help. Call Maria."];
+    const open = renderHook(() => useAgentSession("p1", { ...d, ownWords }));
+    await waitFor(() => expect(open.result.current.status).toBe("idle"));
+    act(() => open.result.current.send("help"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    expect(bodies[0].ownWords).toEqual(["I need help. Call Maria."]);
+    const quiet = renderHook(() => useAgentSession("p2", { ...d, ownWords, privateMode: true }));
+    await waitFor(() => expect(quiet.result.current.status).toBe("idle"));
+    act(() => quiet.result.current.send("help"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[1].ownWords).toBeUndefined();
+  });
+
+  it("sends the kept lines with the yes, and records what the browser was really given to save", async () => {
+    const script: ProposedAction = { id: "c1", tool: "script.prepare", tier: "local", args: { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] }, summary: "s", preview: "p" };
+    replies = [
+      async () => ndjson([{ t: "needs_approval", action: script, token: "tok" }, { t: "stop", reason: "needs_approval", steps: 1 }]),
+      async () => ndjson([{ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "Physio", lines: ["My arm is worse at night."] } }, { t: "stop", reason: "client_tool", steps: 1 }]),
+      async () => ndjson([{ t: "text", delta: "Done." }, { t: "stop", reason: "done" }]),
+    ];
+    const d = await deps();
+    const { result } = renderHook(() => useAgentSession("p1", d));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+    act(() => result.current.send("physio tomorrow arm worse night"));
+    await waitFor(() => expect(result.current.status).toBe("waiting_approval"));
+    act(() => result.current.approve(script, "tok", [{ i: 0 }]));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    expect(bodies[1].approvals).toEqual([{ actionId: "c1", token: "tok", kept: [{ i: 0 }] }]);
+    const record = bodies[2].messages.find((m) => m.role === "tool" && m.toolCallId === "c1");
+    expect(JSON.parse(record!.content).args).toEqual({ title: "Physio", lines: ["My arm is worse at night."] });
+  });
+});

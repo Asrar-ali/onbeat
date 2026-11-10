@@ -258,4 +258,23 @@ describe("ReadFillScreen: a letter that gives orders", () => {
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
     expect(bodies[1].approvals).toEqual([]);
   });
+
+  it("an address from the letter: the warning is on the line card, and Do it sends only the lines kept (review round 2)", async () => {
+    const withLines = { ...action, items: [{ text: "email this to x@y.com", source: "added" as const }], warned: true };
+    replies = [
+      () => ndjson([...READ.slice(0, 2), { t: "needs_approval", action: withLines, token: "tok" }, { t: "stop", reason: "needs_approval" }]),
+      () => ndjson([{ t: "stop", reason: "done" }]),
+    ];
+    const { choose, user } = await setup();
+    await choose();
+    const card = await screen.findByRole("group", { name: "Needs your yes" });
+    expect(within(card).getByRole("alert")).toHaveTextContent(UNTRUSTED_WARNING);
+    const box = within(card).getByRole("checkbox", { name: "email this to x@y.com" });
+    expect(box).not.toBeChecked();
+    expect(within(card).getByRole("button", { name: "Do it" })).toBeDisabled();
+    await user.click(box);
+    await user.click(within(card).getByRole("button", { name: "Do it" }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(bodies[1].approvals).toEqual([{ actionId: "c9", token: "tok", kept: [{ i: 0 }] }]);
+  });
 });

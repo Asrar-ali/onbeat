@@ -40,16 +40,23 @@ describe("appointment tools", () => {
 });
 
 describe("visit.prepare", () => {
-  it("lists questions, medications from the notes, and what changed", async () => {
-    const sheet = await run("visit.prepare", {
-      questions: ["Can I walk further?", "Is swallowing harder at dinner normal?"],
-      medications: ["baclofen 10 mg"],
-      changes: ["Swallowing is harder at dinner."],
-    });
+  it("puts the person's own questions and changes on the sheet, with medications from the notes", async () => {
+    const asked = await run("visit.prepare", { questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: [] }, ctx({ userTexts: ["is swallowing harder at dinner?"] }));
+    expect(asked).toEqual({ questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: [] });
+    const told = await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] }, ctx({ userTexts: ["swallowing is harder at dinner"] }));
+    expect(told).toEqual({ questions: [], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] });
+  });
+
+  it("leaves a question or change OnBeat wrote off the sheet, and offers it unticked with where it came from", async () => {
+    const sheet = await run("visit.prepare", { questions: ["Can I walk further?"], medications: [], changes: ["Swallowing is harder at dinner.", "My arm pain is worse."] }, ctx({ userTexts: ["swallowing is harder at dinner"] }));
     expect(sheet).toEqual({
-      questions: ["Can I walk further?", "Is swallowing harder at dinner normal?"],
-      medications: ["baclofen 10 mg"],
+      questions: [],
+      medications: [],
       changes: ["Swallowing is harder at dinner."],
+      offered: [
+        { text: "Can I walk further?", source: "added", part: "questions" },
+        { text: "My arm pain is worse.", source: "added", detail: "pain", part: "changes" },
+      ],
     });
   });
 
@@ -89,14 +96,20 @@ describe("visit.prepare", () => {
     expect(await run("visit.prepare", { questions: [], medications: ["baclofen"], changes: [] })).not.toHaveProperty("notInNotes");
   });
 
-  it("refuses a question or a change that adds a health fact nothing backs", async () => {
-    await expect(run("visit.prepare", { questions: ["Is my ankle swelling normal?"], medications: [], changes: [] })).rejects.toBeInstanceOf(ToolError);
-    await expect(run("visit.prepare", { questions: [], medications: [], changes: ["I fell on Monday."] })).rejects.toBeInstanceOf(ToolError);
+  it("never puts a health fact nothing backs on the sheet", async () => {
+    const a = (await run("visit.prepare", { questions: ["Is my ankle swelling normal?"], medications: [], changes: [] })) as { questions: string[]; offered: unknown[] };
+    expect(a.questions).toEqual([]);
+    expect(a.offered).toHaveLength(1);
+    const b = (await run("visit.prepare", { questions: [], medications: [], changes: ["I fell on Monday."] })) as { changes: string[]; offered: { detail?: string }[] };
+    expect(b.changes).toEqual([]);
+    expect(b.offered[0].detail).toBeTruthy();
   });
 
-  it("asks the health check in a health pack, and refuses what it calls invented", async () => {
+  it("asks the health check in a health pack, and keeps what it calls invented off the sheet", async () => {
     const checkHealth = vi.fn(async (d: string) => (d.includes("dizzy") ? ("invented" as const) : ("ok" as const)));
-    await expect(run("visit.prepare", { questions: [], medications: [], changes: ["I get dizzy."] }, ctx({ checkHealth, userTexts: ["I get dizzy"] }))).rejects.toBeInstanceOf(ToolError);
+    const sheet = (await run("visit.prepare", { questions: [], medications: [], changes: ["I get dizzy."] }, ctx({ checkHealth, userTexts: ["I get dizzy"] }))) as { changes: string[]; offered: unknown[] };
+    expect(sheet.changes).toEqual([]);
+    expect(sheet.offered).toEqual([{ text: "I get dizzy.", source: "added", detail: "a health detail", part: "changes" }]);
     expect(checkHealth).toHaveBeenCalled();
     const front = vi.fn(async () => "invented" as const);
     await run("visit.prepare", { questions: ["Can I park nearby?"], medications: [], changes: [] }, ctx({ pack: "front-desk", checkHealth: front }));
@@ -248,11 +261,16 @@ describe("reminder.ics", () => {
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: day(-5) }), c)).rejects.toBeInstanceOf(ToolError);
   });
 
-  it("checks its words like words the person says", async () => {
+  it("keeps a place, title and note only when the person typed them (round 5: a whole turn, or the start of one for a title)", async () => {
     const t = getTool("reminder.ics")!;
-    await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", location: "12 Elm Street" }), ctx())).rejects.toBeInstanceOf(ToolError);
-    await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", notes: "Take warfarin." }), ctx())).rejects.toBeInstanceOf(ToolError);
-    await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", location: "The clinic" }), ctx())).resolves.toBeUndefined();
+    const at = { start: "2026-11-03T14:30" };
+    const c = ctx({ userTexts: ["physio tuesday, bring the shoes"] });
+    expect(t.normalize!(t.args.parse({ ...at, title: "Physio", location: "12 Elm Street", notes: "Take warfarin." }), c)).toMatchObject({ title: "Physio", location: undefined, notes: undefined });
+    // Part of a turn is not the whole turn.
+    expect(t.normalize!(t.args.parse({ ...at, title: "Stroke rehab review", notes: "Bring the shoes." }), c)).toMatchObject({ title: "Appointment", notes: undefined });
+    expect(t.normalize!(t.args.parse({ ...at, title: "Physio", location: "12 Elm Street" }), ctx({ userTexts: ["12 Elm Street"] }))).toMatchObject({ location: "12 Elm Street" });
+    expect(t.normalize!(t.args.parse({ ...at, title: "Physio", notes: "Bring the shoes." }), ctx({ userTexts: ["bring the shoes"] }))).toMatchObject({ notes: "Bring the shoes." });
+    await expect(t.precheck!(t.args.parse({ ...at, title: "Physio", location: "The clinic" }), ctx())).resolves.toBeUndefined();
   });
 
   it("is external, and its card says when in plain words", () => {
@@ -288,11 +306,12 @@ describe("handoff.call", () => {
     await expect(run("handoff.call", { ...args, to: "" })).rejects.toThrow();
   });
 
-  it("checks each script line before the person is asked", async () => {
+  it("refuses a line too long to say, and puts every line on the card to be ticked", async () => {
     const t = getTool("handoff.call")!;
-    await expect(t.precheck!(t.args.parse({ ...args, script: ["It is for warfarin."] }), ctx())).rejects.toBeInstanceOf(ToolError);
     await expect(t.precheck!(t.args.parse({ ...args, script: ["One two three four five six seven eight nine ten eleven twelve thirteen."] }), ctx())).rejects.toBeInstanceOf(ToolError);
     await expect(t.precheck!(t.args.parse(args), ctx())).resolves.toBeUndefined();
+    expect(t.lines!(t.args.parse({ ...args, script: ["It is for warfarin."] }))).toEqual(["It is for warfarin."]);
+    expect(t.withLines!(t.args.parse(args), ["Hello."])).toMatchObject({ script: ["Hello."] });
   });
 
   it("is external, and its card shows the number and every line", () => {

@@ -38,6 +38,17 @@ describe("POST /api/notes-from-document", () => {
     expect(streamCompletion.mock.calls[0][1]).toMatchObject({ maxTokens: 4000 });
   });
 
+  it("leaves out a medicine note that lost how often, and says how many items were not suggested", async () => {
+    const doc = "Discharged: 23 September 2026\nAspirin 81 mg, once a day, with breakfast.\nWalks with a cane.";
+    streamCompletion.mockResolvedValue({
+      provider: "groq",
+      deltas: chunks('{"kind": "routine", "text": "I take Aspirin 81 mg with breakfast."}\n', '{"kind": "about-me", "text": "I walk with a cane."}\n', '{"skipped": 2}\n'),
+    });
+    const { POST } = await import("./route");
+    const res = await POST(post(new File([doc], "discharge.txt")));
+    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I walk with a cane." }], truncated: false, notSuggested: 3 });
+  });
+
   it("refuses other sites, big files, other types, empty text and no file", async () => {
     const { POST } = await import("./route");
     expect((await POST(post(new File(["x"], "a.txt"), { origin: "https://evil.example" }))).status).toBe(403);
