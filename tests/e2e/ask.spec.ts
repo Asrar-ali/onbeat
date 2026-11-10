@@ -90,8 +90,9 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   const card = page.getByRole("region", { name: "Needs your OK" });
   await expect(card).toBeVisible();
   const lines = ["I use this device to talk.", "Please give me time to answer.", "Can you write that down for me?"];
-  // The person's own turn leads the card, but this one is an instruction to OnBeat, not words to say, so it arrives unticked too. Nothing is ticked.
-  const own = card.getByRole("checkbox", { name: "help me write what to tell my physio about my arm" });
+  // The person's turn is an instruction to OnBeat, not words to say: only what follows the verb is offered, unticked. Nothing is ticked.
+  await expect(card.getByRole("checkbox", { name: "help me write what to tell my physio about my arm" })).toHaveCount(0);
+  const own = card.getByRole("checkbox", { name: "what to tell my physio about my arm", exact: true });
   await expect(own).not.toBeChecked();
   for (const line of lines) await expect(card.getByRole("checkbox", { name: line })).not.toBeChecked();
   await expect(card.getByRole("button", { name: "Save on this phone" })).toBeDisabled();

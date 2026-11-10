@@ -1456,7 +1456,7 @@ describe("ConversationScreen capacity", () => {
   it("asks the reply client for the longest reply the open profile can take, read each time it asks", async () => {
     await setUpPriya();
     expect(maxWords()).toBe(25);
-    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await user.click(await screen.findByRole("button", { name: "Skip" }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
     expect(maxWords()).toBe(12);
