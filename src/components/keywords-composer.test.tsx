@@ -43,7 +43,7 @@ function setup(
   wrap: (ui: React.ReactElement) => React.ReactElement = (ui) => ui,
 ) {
   const kv = memoryKeyValue();
-  const onSpeak = vi.fn();
+  const onSpeak = vi.fn((_text: string, said?: () => void): boolean | void => said?.());
   const mode = capacityMode({ profile });
   const value = { profile, mode, adaptation: adaptation(mode, profile) };
   render(
@@ -186,7 +186,7 @@ describe("making and speaking sentences", () => {
     await pick(user, "pain", "tea");
     await user.click(screen.getByRole("button", { name: "Make sentences" }));
     await user.click(await screen.findByRole("button", { name: "I have pain at night." }));
-    expect(onSpeak).toHaveBeenCalledWith("I have pain at night.");
+    expect(onSpeak).toHaveBeenCalledWith("I have pain at night.", expect.any(Function));
     await waitFor(async () => expect(await readLedger("p1", kv)).toHaveLength(1));
     const [entry] = await readLedger("p1", kv);
     expect(entry).toMatchObject({ kind: "spoken", how: "keywords", aiDrafted: true, textHash: await hashText("I have pain at night.") });
@@ -196,7 +196,7 @@ describe("making and speaking sentences", () => {
     const { user, onSpeak, kv } = setup();
     await pick(user, "pain", "tea");
     await user.click(screen.getByRole("button", { name: "Speak my words" }));
-    expect(onSpeak).toHaveBeenCalledWith("pain, tea");
+    expect(onSpeak).toHaveBeenCalledWith("pain, tea", expect.any(Function));
     await waitFor(async () => expect(await readLedger("p1", kv)).toHaveLength(1));
     expect((await readLedger("p1", kv))[0]).toMatchObject({ how: "keywords", aiDrafted: false, textHash: await hashText("pain, tea") });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -210,7 +210,7 @@ describe("making and speaking sentences", () => {
     expect(await screen.findByText("I could not make a safe sentence from these words. You can say them as they are.")).toBeInTheDocument();
     const line = screen.getByRole("button", { name: "pain, tea" });
     await user.click(line);
-    expect(onSpeak).toHaveBeenCalledWith("pain, tea");
+    expect(onSpeak).toHaveBeenCalledWith("pain, tea", expect.any(Function));
   });
 
   it("says so when the day's allowance is used up, and that the words can still be said", async () => {
@@ -254,16 +254,29 @@ describe("making and speaking sentences", () => {
     expect(screen.queryByRole("button", { name: "My arm hurts." })).toBeNull();
   });
 
+  it("writes to the ledger only once the screen says the line was said, not when it failed to play", async () => {
+    const { user, onSpeak, kv } = setup();
+    // The device could not play it: the screen never calls back.
+    onSpeak.mockImplementation(() => true);
+    await pick(user, "pain");
+    await user.click(screen.getByRole("button", { name: "Speak my words" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await readLedger("p1", kv)).toEqual([]);
+    onSpeak.mockImplementation((_t, said) => said?.());
+    await user.click(screen.getByRole("button", { name: "Speak my words" }));
+    await waitFor(async () => expect(await readLedger("p1", kv)).toHaveLength(1));
+  });
+
   it("writes nothing to the ledger when nothing was said", async () => {
     const { user, onSpeak, kv } = setup();
     onSpeak.mockReturnValue(false);
     await pick(user, "pain");
     await user.click(screen.getByRole("button", { name: "Speak my words" }));
-    expect(onSpeak).toHaveBeenCalledWith("pain");
+    expect(onSpeak).toHaveBeenCalledWith("pain", expect.any(Function));
     // Give a wrongly started write time to land.
     await new Promise((r) => setTimeout(r, 30));
     expect(await readLedger("p1", kv)).toEqual([]);
-    onSpeak.mockReturnValue(true);
+    onSpeak.mockImplementation((_t, said) => said?.());
     await user.click(screen.getByRole("button", { name: "Speak my words" }));
     await waitFor(async () => expect(await readLedger("p1", kv)).toHaveLength(1));
   });
@@ -307,7 +320,7 @@ describe("making and speaking sentences", () => {
     const { user, onSpeak, kv } = setup({ record: false });
     await pick(user, "pain");
     await user.click(screen.getByRole("button", { name: "Speak my words" }));
-    expect(onSpeak).toHaveBeenCalledWith("pain");
+    expect(onSpeak).toHaveBeenCalledWith("pain", expect.any(Function));
     await new Promise((r) => setTimeout(r, 30));
     expect(await readLedger("p1", kv)).toEqual([]);
   });
@@ -316,7 +329,7 @@ describe("making and speaking sentences", () => {
     const { user, onSpeak, kv } = setup({ profileId: null });
     await pick(user, "pain");
     await user.click(screen.getByRole("button", { name: "Speak my words" }));
-    expect(onSpeak).toHaveBeenCalledWith("pain");
+    expect(onSpeak).toHaveBeenCalledWith("pain", expect.any(Function));
     expect(await readLedger("p1", kv)).toEqual([]);
   });
 

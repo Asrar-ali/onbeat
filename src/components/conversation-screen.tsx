@@ -472,7 +472,7 @@ function Screen() {
 
   const recordSpoken = useSpokenLedger({ profileId: activeProfileId, offTheRecord: settings.offTheRecord });
   const speak = useCallback(
-    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean; ledgered?: boolean }): boolean => {
+    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean; ledgered?: boolean; onSaid?: () => void }): boolean => {
       const t = text.trim();
       // Whether the line is being said, for callers that record it.
       if (!t || !voice) return false;
@@ -492,7 +492,7 @@ function Screen() {
       if (!opts?.ledgered) {
         const how = ledgerHow(opts, t, state.replies);
         void said.then(() => recordSpoken(t, how), () => {});
-      } else void said.catch(() => {});
+      } else void said.then(() => opts?.onSaid?.(), () => {});
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
       if (opts?.isReaction) return true;
@@ -995,7 +995,7 @@ function Screen() {
               record={!settings.offTheRecord}
               notes={notes}
               lastPartnerLine={heldPartnerTurn?.text}
-              onSpeak={(text) => speak(text, { quick: true, savePhrase: false, ledgered: true })}
+              onSpeak={(text, onSaid) => speak(text, { quick: true, savePhrase: false, ledgered: true, onSaid })}
             />
   );
 
@@ -1299,7 +1299,7 @@ function Screen() {
               profileId={activeProfileId}
               record={!settings.offTheRecord}
               // Script steps are the person's own prepared words: not learned from, and not saved as phrases.
-              onSay={(text) => speak(text, { quick: true, savePhrase: false, ledgered: true })}
+              onSay={(text, onSaid) => speak(text, { quick: true, savePhrase: false, ledgered: true, onSaid })}
               onStop={stop}
               speaking={state.speaking !== null}
               partnerLineId={lastPartnerTurn?.id ?? null}
