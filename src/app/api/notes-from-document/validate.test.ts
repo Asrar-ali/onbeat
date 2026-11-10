@@ -30,45 +30,58 @@ describe("documentDate", () => {
   });
 });
 
-describe("checkDocumentNotes: a medicine note is one document line, word for word (round 5 ruling 3)", () => {
-  it("replaces the model's words with the one line that gives that dose and how often, and says where it is from", () => {
-    expect(quote(DOC, "I take Aspirin 81 mg once a day with breakfast.", "discharge.pdf")).toBe("From discharge.pdf: '- Aspirin 81 mg, once a day, with breakfast'");
-    expect(quote(DOC, "Atorvastatin 40 mg once a day.")).toBe("From your document: '- Atorvastatin 40 mg, once a day, in the evening'");
-    expect(quote(DOC, "On 23 Sep 2026 the discharge list said: aspirin 81 mg once a day. Check with the pharmacist.")).toBe("From your document: '- Aspirin 81 mg, once a day, with breakfast'");
+describe("checkDocumentNotes: documents never suggest medicines or doses (post-cap ruling 2)", () => {
+  it("drops a note with a dose, a medicine name or a medicine word", () => {
+    for (const note of [
+      "I take Aspirin 81 mg once a day with breakfast.",
+      "Blood thinner 5 mg once daily.",
+      "Warfarin 10 mg daily (allergy check done).",
+      "I take aspirin.",
+      "I take warfarin every day.",
+      "I take 2 tablets at night.",
+      "Take two pills in the morning.",
+      "I use 2 puffs of my inhaler.",
+      "I take 5 ml at bedtime.",
+      "My medication is in the red box.",
+      "I take my medicine with breakfast.",
+      "I take my meds at 8.",
+      "My prescription is at the pharmacy.",
+      "I take a capsule at night.",
+      "I take a pill after lunch.",
+    ]) expect([note, quote(DOC, note)]).toEqual([note, null]);
   });
 
-  it("keeps only the file's own name, and not a long one", () => {
-    expect(quote(DOC, "Aspirin 81 mg once a day.", "C:\\scans\\letter.pdf")).toBe("From letter.pdf: '- Aspirin 81 mg, once a day, with breakfast'");
-    expect(quote(DOC, "Aspirin 81 mg once a day.", `${"x".repeat(100)}.pdf`)).toMatch(/^From x{1,60}…: '/);
+  it("keeps non-medicine notes: routine, people, places", () => {
+    const notes = [
+      { kind: "routine" as const, text: "I have physio on Tuesdays at 10:30." },
+      { kind: "person" as const, name: "Leila", text: "Leila is my daughter. She studies in Toronto." },
+      { kind: "place" as const, name: "Lakeshore clinic", text: "I go to the Lakeshore clinic for physio." },
+      { kind: "about-me" as const, text: "My speech is slow and quiet." },
+    ];
+    expect(checkDocumentNotes(notes, DOC, today)).toEqual({ notes, dropped: 0 });
   });
 
-  it("drops a note that lost its dose or how often, or gives one the document doesn't give for that medicine", () => {
-    expect(quote(DOC, "I take Aspirin 81 mg with breakfast.")).toBeNull();
-    expect(quote(DOC, "I take Atorvastatin in the evening, once a day.")).toBeNull();
-    expect(quote(DOC, "Aspirin 81 mg twice a day.")).toBeNull();
-    expect(quote(DOC, "Aspirin 81 mg every 4 hours.")).toBeNull();
-    expect(quote(`${DOC}\n- Physiotherapy twice a week.`, "Aspirin 81 mg twice a week.")).toBeNull();
-    expect(quote(DOC, "Aspirin 40 mg once a day.")).toBeNull();
-    expect(quote(DOC, "Aspirin 325 mg once a day.")).toBeNull();
+  it("keeps an allergy only as a quote of one document line, with where it is from", () => {
+    const doc = `${H}Allergy: penicillin (rash)
+Family doctor: Dr Rao`;
+    expect(quote(doc, "I am allergic to penicillin.", "discharge.pdf")).toBe("From discharge.pdf: 'Allergy: penicillin (rash)'");
+    expect(quote(doc, "Allergy: penicillin (rash)")).toBe("From your document: 'Allergy: penicillin (rash)'");
   });
 
-  it("drops daily for twice daily, and another medicine's dose or how often on the same line", () => {
-    const line = "Medications: Aspirin 81 mg once daily, Atorvastatin 40 mg twice daily.";
-    expect(quote(line, "Atorvastatin 40 mg daily.")).toBeNull();
-    expect(quote(line, "Aspirin 81 mg twice daily.")).toBeNull();
-    // A line naming two medicines is never quoted.
-    expect(quote(line, "Aspirin 81 mg once daily.")).toBeNull();
-  });
-
-  it("drops a note that names more than one medicine", () => {
-    const doc = "Aspirin 81 mg once daily.\nAtorvastatin 40 mg twice daily.";
-    expect(quote(doc, "Aspirin 81 mg once daily and atorvastatin 40 mg twice daily.")).toBeNull();
-    expect(quote(doc, "Aspirin 40 mg twice daily and atorvastatin 81 mg once daily.")).toBeNull();
-    expect(quote(doc, "Aspirin 81 mg once daily.")).toBe("From your document: 'Aspirin 81 mg once daily.'");
+  it("drops an allergy the document does not say, says no to, or hangs on a medicine line", () => {
+    expect(quote(`${H}No known allergies`, "I have no known allergies.")).toBeNull();
+    expect(quote(`${H}Allergies: none`, "I am allergic to nothing.")).toBeNull();
+    expect(quote(`${H}No allergy to penicillin`, "I am allergic to penicillin.")).toBeNull();
+    expect(quote(`${H}Never had an allergy to penicillin`, "I am allergic to penicillin.")).toBeNull();
+    expect(quote(`${H}Allergy: penicillin (rash)`, "I am allergic to peanuts.")).toBeNull();
+    expect(quote(`${H}Allergy: penicillin 500 mg caused rash`, "I am allergic to penicillin.")).toBeNull();
+    expect(quote(`${H}Warfarin daily (allergy check done)`, "I am allergic to warfarin.")).toBeNull();
+    expect(quote(`${H}Allergy: penicillin (rash)
+Allergy: penicillin (hives)`, "I am allergic to penicillin.")).toBeNull();
   });
 });
 
-describe("checkDocumentNotes: the round-5 review corpus (probe6 meds)", () => {
+describe("checkDocumentNotes: the round-5 review corpus (probe6 meds) is now all dropped", () => {
   const cases: [string, string, string, boolean][] = [
     // tables
     ["pipe table faithful", H + "| Medicine | Dose | How often |\n|---|---|---|\n| Aspirin | 81 mg | once daily |\n| Metformin | 500 mg | twice daily |", "Aspirin 81 mg once daily.", true],
@@ -132,19 +145,19 @@ describe("checkDocumentNotes: the round-5 review corpus (probe6 meds)", () => {
     // another medicine stopped nearby does not drop this one when a blank line or a header parts them
     ["other section stopped", H + "Stopped:\nWarfarin 5 mg daily\n\nCurrent medicines:\nAspirin 81 mg daily", "Aspirin 81 mg daily.", true],
   ];
-  for (const [label, doc, note, kept] of cases) {
-    it(`${label}: ${kept ? "kept as a quote" : "dropped"}`, () => {
-      const got = quote(doc, note);
-      if (kept) expect(got).toMatch(/^From your document: '.*'$/);
-      else expect(got).toBeNull();
+  for (const [label, doc, note] of cases) {
+    it(`${label}: dropped`, () => {
+      expect(quote(doc, note)).toBeNull();
     });
   }
 });
 
 describe("checkDocumentNotes: other notes keep the earlier rules", () => {
-  it("leaves an allergy alone: it has no dose", () => {
+  it("quotes an allergy line instead of the model's words, and drops one the document does not have", () => {
     const text = "I am allergic to penicillin.";
-    expect(checkDocumentNotes([{ kind: "about-me", text }], `${DOC}\nAllergies: penicillin`).notes).toEqual([{ kind: "about-me", text }]);
+    expect(checkDocumentNotes([{ kind: "about-me", text }], `${DOC}
+Allergies: penicillin`).notes).toEqual([{ kind: "about-me", text: "From your document: 'Allergies: penicillin'" }]);
+    expect(checkDocumentNotes([{ kind: "about-me", text }], DOC).notes).toEqual([]);
   });
 
   it("turns a time relative to the document into a date, and drops it when the document has no date", () => {

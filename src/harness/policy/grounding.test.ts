@@ -19,11 +19,6 @@ describe("groundLine: You said this only for a whole turn, word for word, with n
       ["i fell yesterday, my wife called the doctor", "I fell yesterday, my wife called the doctor."],
       [["arm worse", "my arm is worse at night"], "My arm is worse at night."],
       [["i fell", "i did not fall", "i fell"], "I fell."],
-      [["my arm is worse at night", "yes"], "My arm is worse at night."],
-      [["my arm is worse at night", "yes, that's right"], "My arm is worse at night."],
-      [["my right arm is worse", "yes that's right"], "My right arm is worse."],
-      [["my arm is worse at night", "OK."], "My arm is worse at night."],
-      [["my arm is worse at night", "correct!"], "My arm is worse at night."],
     ];
     for (const [typed, line] of you) expect([typed, line, groundLine(line, src(typed)).source]).toEqual([typed, line, "you"]);
     expect(groundLine("My arm hurts at night.", src("my arm hurts at night"))).toEqual({ text: "My arm hurts at night.", source: "you" });
@@ -47,7 +42,20 @@ describe("groundLine: You said this only for a whole turn, word for word, with n
     for (const [typed, line] of added) expect([typed, line, groundLine(line, src(typed)).source]).toEqual([typed, line, "added"]);
   });
 
-  it("tags a whole-turn line once the person typed anything after it but plain agreement", () => {
+  it("any later turn, even plain agreement, makes the line added (post-cap ruling 1)", () => {
+    const added: [string[], string][] = [
+      [["my left arm hurts", "right"], "My left arm hurts."],
+      [["my arm is worse at night", "yeah right"], "My arm is worse at night."],
+      [["my arm is worse at night", "Right..."], "My arm is worse at night."],
+      [["i take warfarin", "yes"], "I take warfarin."],
+      [["i fell", "yes that's right"], "I fell."],
+      [["my arm is worse at night", "ok"], "My arm is worse at night."],
+    ];
+    for (const [typed, line] of added) expect([typed, groundLine(line, src(typed)).source]).toEqual([typed, "added"]);
+    expect(groundLine("I fell.", src(["i fell"]))).toEqual({ text: "I fell.", source: "you" });
+  });
+
+  it("tags a whole-turn line once the person typed anything after it", () => {
     for (const later of ["write a script please", "no", "thanks", "yes but only at night", "ok, and my leg", "right arm", "never mind", "\u{1F44E}"]) {
       expect([later, groundLine("My arm is worse at night.", src(["my arm is worse at night", later])).source]).toEqual([later, "added"]);
     }
@@ -455,6 +463,25 @@ describe("addedFact: the same rule, with the reason", () => {
     expect(addedFact("My arm is worse than my leg.", src("my leg is worse than my arm"))).toBe("changed");
     expect(addedFact("I can walk.", src("i could walk"))).toBe("changed");
     expect(addedFact("My knee is hurting.", src("knee hurts"))).toBe("a rewording");
+  });
+});
+
+describe("titleFromPerson: cautious titles (post-cap ruling 3)", () => {
+  it("refuses a title when its turn has a digit, number word, hedge or cancel/change word", () => {
+    for (const typed of [
+      "mum has cancer allegedly", "warfarin 5mg changed to 3mg", "physio ended", "physio was yesterday", "physio at 8",
+      "physio two times a week", "physio possibly tomorrow", "physio apparently tomorrow", "supposedly physio", "hopefully physio",
+      "maybe physio", "physio might", "perhaps physio", "i think physio", "i guess physio", "physio cancelled", "physio canceled",
+      "physio called off", "physio skipped", "physio now", "my old physio", "physio stopped",
+    ]) {
+      const title = typed.split(" ").slice(0, 2).join(" ");
+      expect([typed, titleFromPerson(title, [typed]), titleFromPerson(typed, [typed])]).toEqual([typed, false, false]);
+    }
+  });
+
+  it("still keeps a plain turn or its start", () => {
+    expect(titleFromPerson("Physio tomorrow", ["physio tomorrow arm worse night"])).toBe(true);
+    expect(titleFromPerson("Physio tomorrow arm worse night", ["physio tomorrow arm worse night"])).toBe(true);
   });
 });
 

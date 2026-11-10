@@ -1,11 +1,12 @@
 import type { DraftNote } from "@/lib/profiles/notes";
-import { ALLERGENS, BODY_PARTS, DOSE, doseClaims, doseSupported, healthTerm } from "@/lib/suggest/health-terms";
+import { ALLERGENS, BODY_PARTS, healthTerm } from "@/lib/suggest/health-terms";
 import { normalize, tokenize } from "@/lib/text";
 
 /**
- * Checks on the notes a model wrote from a document, before the person sees them (UX-19). A medicine
- * note is never the model's words: it becomes the one document line that gives its dose and how
- * often, quoted word for word with where it is from, or it is left out (round 5). A time relative to
+ * Checks on the notes a model wrote from a document, before the person sees them (UX-19). A document
+ * never suggests a medicine or a dose: such a note is left out (the person adds medicines
+ * themselves). An allergy note is the one document line that says it, quoted word for word with
+ * where it is from, or it is left out. A time relative to
  * the document ("in two weeks") becomes a date. A note that fails is left out and counted, never
  * shown half right.
  */
@@ -34,14 +35,6 @@ export function documentDate(text: string, today: Date = new Date()): Date | nul
 /** "23 Sep 2026": the same in every browser and locale. */
 export const dayText = (d: Date) => `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
-/**
- * How often a medicine is taken, as whole phrases ("once a day", "every 4 hours"). When in the day
- * ("with breakfast") is not how often.
- */
-const FREQUENCY =
-  /\b(?:(?:once|twice|three times|four times|1 time|2 times|3 times|4 times)(?: (?:a|per|each) (?:day|week|night|month)| daily| weekly| nightly)?|daily|nightly|hourly|weekly|every (?:other )?(?:\d+ |one |two |three |four |six |eight |twelve )?(?:hours?|days?|nights?|weeks?|morning|evening|night|day)|(?:a|per) (?:day|week)|as needed|when needed)\b/gi;
-const frequencies = (text: string) => [...normalize(text).matchAll(FREQUENCY)].map((m) => m[0]);
-
 const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const RELATIVE = /\b(?:in|within) (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (day|week|month)s?\b|\bnext (week|month)\b|\btomorrow\b/gi;
 
@@ -64,83 +57,35 @@ function medicinesIn(text: string): string[] {
 }
 
 /**
- * Words on a document line (or above it in its section) that say a medicine is not to be taken as
- * that line says, now: stopped, held, avoided, changed, an old dose, an allergy, a finished course.
+ * Words that make an allergy line not a plain statement that the person is allergic: a no, a never,
+ * "none", a stop, a change, a past tense.
  */
 const NOT_CURRENT =
-  /\b(?:stop|stops|stopped|stopping|discontinu\w*|ceas\w*|suspend\w*|paus\w*|hold|holding|held|omit\w*|avoid\w*|not|don't|dont|no longer|previous|previously|old|was|were|chang\w*|increas\w*|reduc\w*|switch\w*|allerg\w*|finished|cancel\w*)\b|→|->|\bfrom\b.*\bto\b/i;
-/** A dose range ("81-162 mg", "1 to 2") or a count of doses ("2 x 81 mg"). */
-const RANGE = /\d\s*(?:[-–]|to)\s*\d|\d\s*[x×]\s*\d/i;
+  /\b(?:no|not|never|none|nil|n\/a|without|denies|denied|unknown|stop|stops|stopped|stopping|discontinu\w*|ceas\w*|suspend\w*|paus\w*|hold|holding|held|omit\w*|avoid\w*|don't|dont|previous|previously|old|was|were|chang\w*|increas\w*|reduc\w*|switch\w*|finished|cancel\w*|resolved|outgrown)\b|→|->|\bfrom\b.*\bto\b/i;
+
+/** A dose: a number with mg, mcg, g, ml, units, tablets, pills, puffs or drops ("5 mg", "two tablets"). */
+const DOSE_IN =
+  /(?:\d(?:\.\d+)?\s?(?:mg|mcg|µg|μg|g|ml|units?|tablets?|pills?|puffs?|drops?)|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)\s(?:tablets?|pills?|puffs?|drops?))\b/i;
+const MEDICINE_WORDS = /\b(?:medications?|medicines?|meds|pills?|tablets?|capsules?|prescription\w*)\b/i;
 
 const namesOn = (line: string) => new Set([...line.matchAll(/[\p{L}][\p{L}\d-]*/gu)].flatMap((m) => medicineTerm(m[0]) ?? []));
-const blank = (line: string) => !/[\p{L}\d]/u.test(line);
-/** A section heading: no medicine, no dose, and a colon, all capitals, or a few words with no full stop. */
-const heading = (line: string) => {
-  const t = line.trim();
-  if (blank(t) || namesOn(t).size || doseClaims(t).length) return false;
-  return t.endsWith(":") || !/\p{Ll}/u.test(t) || (t.split(/\s+/).length <= 4 && !/[.!?]$/.test(t));
-};
+const ALLERGY_SKIP = new Set(["allergy", "allergic", "allergies", "allergen", "allergens", "known", "with", "have", "from", "that"]);
+const wordsOf = (text: string) => new Set(tokenize(text).filter((w) => w.length >= 4 && !ALLERGY_SKIP.has(w)));
 
 /**
- * True when nothing near line `i` says its medicine is not current: no line of text above it in its
- * section (up to and including its heading), and no line of text below it before the next heading or
- * blank line ("Please stop the above."), says so. Other medicines' lines are passed over.
+ * The one document line an allergy note can quote, word for word, or null. The line says "allerg",
+ * has no dose, no medicine word, no medicine name before the allergy word ("Warfarin daily (allergy
+ * check done)"), and none of the NOT_CURRENT words ("No known allergies"); it shares a word with the
+ * note. Two different lines that would do are one too many.
  */
-function sectionCurrent(lines: string[], i: number): boolean {
-  for (let j = i - 1; j >= 0; j--) {
-    const l = lines[j];
-    if (!l.trim()) break;
-    if (blank(l) || namesOn(l).size) continue;
-    if (NOT_CURRENT.test(l)) return false;
-    if (heading(l)) break;
-  }
-  for (let j = i + 1; j < lines.length; j++) {
-    const l = lines[j];
-    if (!l.trim()) break;
-    if (blank(l) || namesOn(l).size) continue;
-    if (heading(l) && (l.trim().endsWith(":") || !/\p{Ll}/u.test(l))) break;
-    if (NOT_CURRENT.test(l)) return false;
-  }
-  return true;
-}
-
-/** The how-often phrase that starts `text` once spaces and punctuation are skipped, if any. */
-function oftenAt(text: string): string | undefined {
-  const rest = normalize(text).replace(/^[\s,:;()|\-–]*/, "");
-  const m = new RegExp(FREQUENCY.source, "i").exec(rest);
-  return m && m.index === 0 ? m[0] : undefined;
-}
-
-/** The how-often phrase that ends `text` once spaces and punctuation are skipped, if any. */
-function oftenBefore(text: string): string | undefined {
-  const rest = normalize(text).replace(/[\s,:;()|\-–]*$/, "");
-  return [...rest.matchAll(FREQUENCY)].find((m) => m.index! + m[0].length === rest.length)?.[0];
-}
-
-/** True when the line gives this dose with this how-often right next to it (after it, or just before it). */
-function doseWithOften(line: string, dose: string, often: string): boolean {
-  return [...line.matchAll(DOSE)].some((m) => {
-    if (!doseSupported(dose, m[0])) return false;
-    return oftenAt(line.slice(m.index! + m[0].length)) === often || oftenBefore(line.slice(0, m.index!)) === often;
+function allergyLine(doc: string, note: string): string | null {
+  const mine = wordsOf(note);
+  const fits = doc.split(/\r?\n/).map((l) => l.trim()).filter((l) => {
+    const at = l.search(/allerg/i);
+    if (at < 0 || NOT_CURRENT.test(l) || DOSE_IN.test(l) || MEDICINE_WORDS.test(l) || namesOn(l.slice(0, at)).size) return false;
+    return [...wordsOf(l)].some((w) => mine.has(w));
   });
-}
-
-/**
- * The one document line a medicine note can quote, word for word, or null. The line names that
- * medicine and no other, gives one dose, the note's dose with the note's how-often next to it, no
- * range and nothing that says it is not current; nothing in its section says so either, and no other
- * line naming that medicine does. Two different lines that would do are one too many.
- */
-function medicineLine(doc: string, medicine: string, dose: string, often: string): string | null {
-  const want = medicineTerm(medicine);
-  if (!want) return null;
-  const lines = doc.split(/\r?\n/);
-  const naming = lines.map((l, i) => ({ l, i })).filter(({ l }) => namesOn(l).has(want));
-  if (naming.some(({ l }) => NOT_CURRENT.test(l))) return null;
-  const fits = naming.filter(
-    ({ l, i }) => namesOn(l).size === 1 && doseClaims(l).length === 1 && !RANGE.test(l) && doseWithOften(l, dose, often) && sectionCurrent(lines, i),
-  );
-  const texts = new Set(fits.map(({ l }) => l.trim()));
+  const texts = new Set(fits);
   return texts.size === 1 ? [...texts][0] : null;
 }
 
@@ -166,19 +111,14 @@ function checkOne(note: DraftNote, doc: string, date: Date | null, file?: string
     });
   }
 
-  const medicines = medicinesIn(text);
-  // One note per medicine (the prompt asks for that): a note naming two can swap their doses unseen.
-  if (new Set(medicines.map((m) => medicineTerm(m))).size > 1) return { ok: false };
-  if (medicines.length && !/allerg/i.test(text)) {
-    // A medicine note is never the model's words: it is the one document line that gives the note's
-    // dose and how often, quoted as it is, or nothing.
-    const doses = doseClaims(text);
-    const often = frequencies(text);
-    if (doses.length !== 1 || often.length !== 1) return { ok: false };
-    const line = medicineLine(doc, medicines[0], doses[0], often[0]);
-    if (!line) return { ok: false };
-    return { ok: true, note: { ...note, text: `From ${sourceName(file)}: '${line}'` } };
+  // Documents never suggest medicines or doses: the person adds those themselves.
+  if (DOSE_IN.test(text) || MEDICINE_WORDS.test(text)) return { ok: false };
+  if (/allerg/i.test(text)) {
+    // An allergy is only ever one document line, quoted as it is.
+    const line = allergyLine(doc, text);
+    return line ? { ok: true, note: { ...note, text: `From ${sourceName(file)}: '${line}'` } } : { ok: false };
   }
+  if (medicinesIn(text).length) return { ok: false };
   return { ok: true, note: text === note.text ? note : { ...note, text } };
 }
 

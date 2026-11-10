@@ -204,8 +204,7 @@ const FUNCTION = new Set(
 const contentOf = (seq: string[]) => seq.filter((w) => !FUNCTION.has(w) && !negationWord(w));
 
 // ---------------------------------------------------------------------------------------------------
-// "You said this" (round 5 ruling): the line is a whole turn the person typed, word for word, and they
-// typed nothing after it but plain agreement. Only case, runs of spaces, curly quotes and one final
+// "You said this" (post-cap ruling): the line is the person's LAST turn, word for word. Only case, runs of spaces, curly quotes and one final
 // "." or "!" may differ. Nothing else ticks a line. The sequences above only pick the reason shown on
 // an added line.
 // ---------------------------------------------------------------------------------------------------
@@ -222,19 +221,14 @@ export function asTyped(text: string): string {
     .trimEnd();
 }
 
-/** "yes", "ok", "that's right", "yes, correct.": agreement that adds nothing to what came before. */
-const AGREE = /^(?:(?:yes|yeah|yep|ok|okay|right|correct|that's right|thats right|that is right)[\s,.!]*)+$/;
-const agrees = (turn: string) => AGREE.test(asTyped(turn));
-
 /** At least one word that says something ("No.", "Yes.", "OK." say nothing of their own). */
 const hasContent = (text: string) => contentOf(sequence(text)).length > 0;
 
-/** The person typed this line as a whole turn, and nothing after it but agreement. */
+/** The person typed this line as their LAST turn. Any later turn, even "yes", means it is added. */
 function personSaid(line: string, userTexts: string[]): boolean {
   const want = asTyped(line);
-  if (!want || !hasContent(line)) return false;
-  const at = userTexts.map(asTyped).lastIndexOf(want);
-  return at >= 0 && userTexts.slice(at + 1).every(agrees);
+  if (!want || !hasContent(line) || !userTexts.length) return false;
+  return asTyped(userTexts[userTexts.length - 1]) === want;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -305,8 +299,7 @@ function reasonFor(text: string, src: GroundSources): string | null {
 }
 
 /**
- * The same rule as groundLine, for text the person will send: null only when they typed it as a whole
- * turn with nothing after it but agreement. Otherwise the fact it adds, or "a rewording".
+ * The same rule as groundLine, for text the person will send: null only when it is their last typed turn. Otherwise the fact it adds, or "a rewording".
  */
 export function addedFact(text: string, src: GroundSources): string | null {
   if (personSaid(text, src.userTexts)) return null;
@@ -316,7 +309,7 @@ export function addedFact(text: string, src: GroundSources): string | null {
 /**
  * Where one line comes from, for the approval card: see LineSource. "You said this" only when the
  * line is a whole turn the person typed, word for word (case, spaces, curly quotes and a final . or !
- * aside), has a word that says something, and nothing they typed after it but plain agreement.
+ * aside), has a word that says something, and is their last turn (any later turn, even "yes", makes it added).
  * Everything else is added, and unticked: with the fact it adds when there is one; "From your notes"
  * when the notes give the content words the person didn't.
  */
@@ -331,11 +324,16 @@ export function groundLine(text: string, src: GroundSources): ReviewLine {
   return { text, source: "added" };
 }
 
-/** A turn whose start can't be a title: it has a not, a modal, a question, a hedge or a cancel anywhere. */
-const UNSURE = /^(?:cancel\w*|stop\w*|postpone\w*|resched\w*|moved|think|thought|maybe|perhaps|probably|guess|unsure|wrong)$/;
+/** A turn that can't give a title: it has a number, a hedge, or a cancel/change word anywhere. */
+const CAUTIOUS = /^(?:allegedly|possibly|apparently|supposedly|hopefully|maybe|might|perhaps|think|thought|guess|probably|unsure|wrong|ended|cancel\w*|stop\w*|postpone\w*|resched\w*|moved|skipped|changed|now|was|old|hundred|thousand)$/;
+const cautiousTurn = (turn: string) => {
+  const seq = sequence(turn);
+  return /\d/.test(turn) || seq.some((w) => /^\d/.test(w) || CAUTIOUS.test(w)) || /\bcalled off\b/.test(seq.join(" "));
+};
+/** A turn whose start can't be a title: it has a not, a modal, a question or a have-to anywhere. */
 const unsureTurn = (turn: string) => {
   const seq = sequence(turn);
-  return seq.some((w) => !!negationWord(w) || MODALS.has(w) || w === "?" || UNSURE.test(w)) || /\b(?:have|has|had|need|needs|ought) to\b/.test(seq.join(" "));
+  return seq.some((w) => !!negationWord(w) || MODALS.has(w) || w === "?") || /\b(?:have|has|had|need|needs|ought) to\b/.test(seq.join(" "));
 };
 
 /**
@@ -347,6 +345,7 @@ export function titleFromPerson(title: string, userTexts: string[]): boolean {
   const want = asTyped(title);
   if (!want || !hasContent(title)) return false;
   return userTexts.some((t) => {
+    if (cautiousTurn(t)) return false;
     const turn = asTyped(t);
     if (turn === want) return true;
     return turn.startsWith(want) && /^[^\p{L}\p{N}'-]/u.test(turn.slice(want.length)) && !unsureTurn(t);
