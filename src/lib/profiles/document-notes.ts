@@ -3,6 +3,17 @@ import type { FactKind } from "@/lib/types";
 import { hasName, NOTE_MAX, type DraftNote } from "./notes";
 
 export const DOCUMENT_NOTES_MAX = 40;
+
+/**
+ * What a note says its document is: "your form" or "your letter", never the file's name (a note ends up in
+ * the conversation, and a file name can carry the person's name or a clinic's).
+ */
+export function documentLabel(fileName?: string): string {
+  const name = (fileName ?? "").split(/[\\/]/).pop() ?? "";
+  if (/form|application|intake|registration|questionnaire/i.test(name)) return "your form";
+  if (/letter|discharge|summary|report|clinic|hospital|referral|appointment/i.test(name)) return "your letter";
+  return "your document";
+}
 const KINDS: FactKind[] = ["about-me", "person", "place", "routine", "preference"];
 
 export function buildDocumentMessages(text: string): ChatMessage[] {
@@ -22,7 +33,8 @@ export function buildDocumentMessages(text: string): ChatMessage[] {
     '- After the notes, one last line saying how many facts in the document you did not turn into a note: {"skipped": 3}',
     "",
     "Output format: one JSON object per line and nothing else. No markdown.",
-    '{"kind": "person", "name": "Leila", "text": "Leila is my daughter. She studies in Toronto."}',
+    '{"kind": "person", "name": "Leila", "text": "Leila is my daughter."}',
+    '{"kind": "place", "name": "Toronto", "text": "Leila studies in Toronto."}',
     '{"kind": "routine", "text": "I have physio on Tuesdays at 10:30."}',
     "",
     "The document:",

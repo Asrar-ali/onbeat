@@ -1,6 +1,7 @@
 import type { DraftNote } from "@/lib/profiles/notes";
 import { ALLERGENS, BODY_PARTS, healthTerm } from "@/lib/suggest/health-terms";
 import { normalize, tokenize } from "@/lib/text";
+import { documentLabel } from "@/lib/profiles/document-notes";
 
 /**
  * Checks on the notes a model wrote from a document, before the person sees them (UX-19). A document
@@ -36,7 +37,9 @@ export function documentDate(text: string, today: Date = new Date()): Date | nul
 export const dayText = (d: Date) => `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
 const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
-const RELATIVE = /\b(?:in|within) (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (day|week|month)s?\b|\bnext (week|month)\b|\btomorrow\b/gi;
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const RELATIVE =
+  /\b(?:in|within) (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (day|week|month)s?\b|\bnext (week|month)\b|\btomorrow\b|\bnext (sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi;
 
 function shift(from: Date, n: number, unit: string): Date {
   const d = new Date(from);
@@ -92,46 +95,86 @@ function allergyLine(doc: string, note: string): string | null {
   return texts.size === 1 ? [...texts][0] : null;
 }
 
-/** "letter.pdf" from a path; a long name is cut; no name is "your document". */
-function sourceName(file?: string): string {
-  const name = (file ?? "").split(/[\\/]/).pop()?.trim() ?? "";
-  if (!name) return "your document";
-  return name.length > 60 ? `${name.slice(0, 59)}…` : name;
-}
-
 type Checked = { ok: true; note: DraftNote } | { ok: false };
 
-function checkOne(note: DraftNote, doc: string, date: Date | null, file?: string): Checked {
+/** The first "14 Oct 2026" style date a note gives, or null. */
+function dateIn(text: string): Date | null {
+  const m = new RegExp(`\\b(\\d{1,2}) ${MONTH}\\.? (\\d{4})\\b`, "i").exec(text);
+  return m ? utc(+m[3], monthIndex(m[2]), +m[1]) : null;
+}
+const startOfDay = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+const APPOINTMENT = /\b(?:appointment|visit|follow-?up|review|check|see|seeing|scan|clinic|session|physio\w*|therapy|surgery|test)\b/i;
+
+function checkOne(note: DraftNote, doc: string, date: Date | null, today: Date, file?: string): Checked {
   let text = note.text.trim();
-  // A time relative to the document goes stale: it becomes a date, or the note is left out.
+  let resolved: Date | null = null;
+  // A time relative to the document goes stale: it becomes a date (counted from the document's own date), or the note is left out.
   if (new RegExp(RELATIVE.source, "i").test(text)) {
     if (!date) return { ok: false };
-    text = text.replace(RELATIVE, (_m, n?: string, unit?: string, nextUnit?: string) => {
-      if (nextUnit) return `around ${dayText(shift(date, 1, nextUnit))}`;
-      if (!unit) return `on ${dayText(shift(date, 1, "day"))}`;
+    text = text.replace(RELATIVE, (_m, n?: string, unit?: string, nextUnit?: string, weekday?: string) => {
+      if (weekday) {
+        // The first such day after the document's date.
+        const ahead = ((WEEKDAYS.indexOf(weekday.toLowerCase()) - date.getUTCDay() + 6) % 7) + 1;
+        resolved = shift(date, ahead, "day");
+        return `on ${dayText(resolved)}`;
+      }
+      if (nextUnit) return `around ${dayText((resolved = shift(date, 1, nextUnit)))}`;
+      if (!unit) return `on ${dayText((resolved = shift(date, 1, "day")))}`;
       const count = NUMBERS[normalize(n ?? "")] ?? Number(n);
-      return `around ${dayText(shift(date, count, unit))}`;
+      return `around ${dayText((resolved = shift(date, count, unit)))}`;
     });
   }
+  // An appointment whose date has already passed is no use to the person: it is left out.
+  const given: Date | null = resolved ?? (APPOINTMENT.test(text) ? dateIn(text) : null);
+  if (given && startOfDay(given) < startOfDay(today)) return { ok: false };
 
   // Documents never suggest medicines or doses: the person adds those themselves.
   if (DOSE_IN.test(text) || MEDICINE_WORDS.test(text) || REGIMEN_WORDS.test(text)) return { ok: false };
   if (/allerg/i.test(text)) {
     // An allergy is only ever one document line, quoted as it is.
     const line = allergyLine(doc, text);
-    return line ? { ok: true, note: { ...note, text: `From ${sourceName(file)}: '${line}'` } } : { ok: false };
+    return line ? { ok: true, note: { ...note, text: `From ${documentLabel(file)}: '${line}'` } } : { ok: false };
   }
   if (medicinesIn(text).length) return { ok: false };
   return { ok: true, note: text === note.text ? note : { ...note, text } };
 }
 
-/** The notes that pass, changed where they must be, and how many were left out. `file` names the document in a medicine note. */
-export function checkDocumentNotes(notes: DraftNote[], doc: string, today: Date = new Date(), file?: string): { notes: DraftNote[]; dropped: number } {
+const FOLLOWS_ON = /^(?:she|he|they|it|her|his|their|its|this|that|these|those|also|and|but|then)\b/i;
+
+/**
+ * One fact to a note. A note of several sentences (or clauses joined with a semicolon) is split; a later part
+ * that leans on the one before ("She studies in Toronto.") would be a fact with no subject, so it is left out.
+ */
+function oneFact(note: DraftNote): { parts: DraftNote[]; left: number } {
+  const pieces = note.text
+    .split(/(?<=[.!?])\s+(?=\p{Lu})|\s*;\s*/u)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (pieces.length <= 1) return { parts: [note], left: 0 };
+  const alone = pieces.filter((p, i) => i === 0 || !FOLLOWS_ON.test(p));
+  const parts = alone.map((text, i): DraftNote => {
+    const { name, ...rest } = note;
+    return { ...rest, ...(i === 0 && name ? { name } : {}), text: /[.!?]$/.test(text) ? text : `${text}.` };
+  });
+  return { parts, left: pieces.length - alone.length };
+}
+
+/**
+ * The notes that pass, changed where they must be, and how many were left out. `file` is the document's file
+ * name, used only to say "your letter" or "your form" in a note. `date` is the document's own date, or null.
+ */
+export function checkDocumentNotes(notes: DraftNote[], doc: string, today: Date = new Date(), file?: string): { notes: DraftNote[]; dropped: number; date: Date | null } {
   const date = documentDate(doc, today);
   const kept: DraftNote[] = [];
+  let dropped = 0;
   for (const n of notes) {
-    const r = checkOne(n, doc, date, file);
-    if (r.ok) kept.push(r.note);
+    const { parts, left } = oneFact(n);
+    dropped += left;
+    for (const part of parts) {
+      const r = checkOne(part, doc, date, today, file);
+      if (r.ok) kept.push(r.note);
+      else dropped++;
+    }
   }
-  return { notes: kept, dropped: notes.length - kept.length };
+  return { notes: kept, dropped, date };
 }

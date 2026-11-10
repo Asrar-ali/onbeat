@@ -34,7 +34,7 @@ describe("POST /api/notes-from-document", () => {
     const { POST } = await import("./route");
     const res = await POST(post(new File(["I'm Maya and I type to talk."], "me.txt")));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I type to talk." }], truncated: false });
+    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I type to talk." }], truncated: false, documentDate: null });
     expect(streamCompletion.mock.calls[0][1]).toMatchObject({ maxTokens: 4000 });
   });
 
@@ -46,7 +46,7 @@ describe("POST /api/notes-from-document", () => {
     });
     const { POST } = await import("./route");
     const res = await POST(post(new File([doc], "discharge.txt")));
-    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I walk with a cane." }], truncated: false, notSuggested: 3 });
+    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I walk with a cane." }], truncated: false, documentDate: "2026-09-23", notSuggested: 3 });
   });
 
   it("refuses other sites, big files, other types, empty text and no file", async () => {

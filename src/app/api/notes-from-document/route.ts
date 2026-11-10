@@ -52,10 +52,11 @@ export async function POST(request: Request): Promise<Response> {
       idleTimeoutMs: 15_000,
     });
     // A medicine note becomes the one document line it comes from, quoted; times relative to the document become dates.
-    const { notes, dropped } = checkDocumentNotes(parseDocumentNotes(output), used, new Date(), file.name);
+    const { notes, dropped, date } = checkDocumentNotes(parseDocumentNotes(output), used, new Date(), file.name);
     const notSuggested = dropped + parseSkipped(output);
     // Document content is never logged.
-    return json({ notes, truncated, ...(notSuggested ? { notSuggested } : {}) }, 200);
+    // The document's own date (never today's), or null when the document gives none.
+    return json({ notes, truncated, documentDate: date ? date.toISOString().slice(0, 10) : null, ...(notSuggested ? { notSuggested } : {}) }, 200);
   } catch (err) {
     if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);
     throw err;
