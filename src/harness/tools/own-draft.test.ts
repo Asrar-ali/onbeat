@@ -197,3 +197,20 @@ describe("a model line stating a feeling the person did not type", () => {
     expect(statesUntyped(s, [INPUT])).toBe(true);
   });
 });
+
+describe("fix round 1: only a whole-turn command is a command", () => {
+  it.each(["Do my exercises make it worse?", "Do the stretches help?", "Make it stop", "Start the session slower"])("%j stays the person's own words, ticked as the last turn", async (t) => {
+    expect(instructionOf(t)).toBeNull();
+    const c = ctx({ userTexts: [t] });
+    const { items } = await card("message.draft", "Hello there.", c);
+    expect(items[0]).toEqual({ text: t, source: "you" });
+  });
+
+  it.each(["yes make the script", "make it", "do it please", "write the note", "Prepare the list now.", "yes, create a card"])("%j is a command without content", (t) => {
+    expect(instructionOf(t)).toEqual({});
+  });
+
+  it("a command with a that-clause keeps the word boundary", () => {
+    expect(instructionOf("tell Raj what thatcher said")?.content).toBe("what thatcher said");
+  });
+});

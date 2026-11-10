@@ -18,8 +18,8 @@ const WITH_RECIPIENT = new Set(["text", "message", "tell", "send", "email", "cal
 const INSTRUCTION = new RegExp(String.raw`^(?:(?:please|can you(?:\s+help me)?|could you(?:\s+help me)?|help me|i want to|i need to|i'd like to|i would like to)\s+)*(${VERBS})\b\s*([\s\S]*)$`, "i");
 const CONFIRM = /^(?:yes|yeah|yep|okay|ok|sure|go ahead|please do|do it|that's fine|that’s fine|sounds good|nope|no)\b[\s,.!]*/i;
 const FILLER = new Set(["please", "thanks", "thank", "you", "it", "that", "go", "ahead", "do", "fine", "sounds", "good", "then", "now", "thats"]);
-/** "make the script", "prepare it": a command to OnBeat. The object has to be a pointer (it, the, a, my ...), so "start of the pain" is not one. */
-const COMMAND = new RegExp(String.raw`^(?:please\s+)?(?:make|create|prepare|build|start|do)\s+(?:it|that|this|them|those|these|me|us|my|the|a|an|one|some)\b[^:]*$|^(?:please\s+)?(?:make|create|prepare|build|start)\s*[.!]*$`, "i");
+/** The whole turn is a command ("make the script", "do it please"): a verb and an artefact, nothing else, not a question. "Do my exercises make it worse?" is not one. */
+const COMMAND = new RegExp(String.raw`^(?:please\s+)?(?:make|create|prepare|build|start|do|write|draft|save)\s+(?:it|that|this|one|(?:the|a|my)\s+(?:script|note|notes|phrase|message|list|draft|card|reminder|sheet))(?:\s+(?:please|now))?[\s.!]*$`, "i");
 const POSSESSIVE = new RegExp(String.raw`^(?:to\s+)?(?:my|the|our|his|her|your)\s+\S+(?:\s+(?:to say\s+|saying\s+)?([\s\S]*))?$`, "i");
 const NAMED = new RegExp(String.raw`^(?:to\s+)?\S+(?:\s+(?:to say\s+|saying\s+)?([\s\S]*))?$`, "i");
 
@@ -48,7 +48,7 @@ export function instructionOf(turn: string): { content?: string } | null {
     if (!m) return null;
     const [verb, tail] = [m[1].toLowerCase(), m[2].trim()];
     if (tail.includes(":")) content = tail.slice(tail.indexOf(":") + 1);
-    else if (/that/i.test(tail)) content = tail.slice(tail.search(/that/i) + 4);
+    else if (/\bthat\b/i.test(tail)) content = tail.slice(tail.search(/\bthat\b/i) + 4);
     else if (WITH_RECIPIENT.has(verb)) content = (POSSESSIVE.exec(tail) ?? NAMED.exec(tail))?.[1];
     else content = tail;
   }
