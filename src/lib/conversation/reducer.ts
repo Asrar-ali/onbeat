@@ -36,6 +36,10 @@ export interface ConversationState {
   notice: string | null;
   /** Notes under your lines, by turn id: which voice said it when it wasn't yours. */
   lineNotes: Record<string, string>;
+  /** Your lines whose sound has not started yet: others do not see them, and a reload does not keep them, until it has. */
+  pendingSpeech: string[];
+  /** Your lines the device could not play, by turn id. They stay on screen as "Not played" with Try again. */
+  notPlayed: Record<string, true>;
 }
 
 export type ConversationAction =
@@ -65,6 +69,12 @@ export type ConversationAction =
   | { type: "unavailable" }
   | { type: "speakStart"; id: string; text: string; at: number }
   | { type: "speakEnd"; text: string }
+  /** The sound of this line started (or it finished): it is now a line that was said. */
+  | { type: "speakConfirmed"; text: string }
+  /** The device could not play this line. */
+  | { type: "speakFailed"; text: string }
+  /** Takes a line off the screen (Try again replaces it with a new one). */
+  | { type: "dropTurn"; id: string }
   | { type: "notice"; text: string | null }
   | { type: "lineNote"; text: string; note: string }
   | { type: "reset" }
@@ -96,6 +106,8 @@ export const initialConversation: ConversationState = {
   lastSpoken: null,
   notice: null,
   lineNotes: {},
+  pendingSpeech: [],
+  notPlayed: {},
 };
 
 /**
@@ -244,7 +256,20 @@ export function conversationReducer(state: ConversationState, action: Conversati
         lastSpoken: action.text,
         typed: state.typed.trim() === action.text.trim() ? "" : state.typed,
         turns: addTurn(state.turns, { id: action.id, speaker: "user", text: action.text, at: action.at }),
+        pendingSpeech: [...state.pendingSpeech, action.id],
       };
+    case "speakConfirmed": {
+      const turn = state.turns.findLast((t) => t.speaker === "user" && t.text === action.text.trim() && state.pendingSpeech.includes(t.id));
+      return turn ? { ...state, pendingSpeech: state.pendingSpeech.filter((id) => id !== turn.id) } : state;
+    }
+    case "speakFailed": {
+      const turn = state.turns.findLast((t) => t.speaker === "user" && t.text === action.text.trim() && !state.notPlayed[t.id]);
+      return turn ? { ...state, pendingSpeech: state.pendingSpeech.filter((id) => id !== turn.id), notPlayed: { ...state.notPlayed, [turn.id]: true } } : state;
+    }
+    case "dropTurn": {
+      const { [action.id]: _gone, ...notPlayed } = state.notPlayed;
+      return { ...state, turns: state.turns.filter((t) => t.id !== action.id), pendingSpeech: state.pendingSpeech.filter((id) => id !== action.id), notPlayed };
+    }
     case "speakEnd":
       return state.speaking === action.text ? { ...state, speaking: null } : state;
     case "notice":

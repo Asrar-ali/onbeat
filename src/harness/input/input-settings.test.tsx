@@ -1,6 +1,8 @@
+// This file tests the real defaults, including the pause after a select.
+(globalThis as { realSelectPause?: boolean }).realSelectPause = true;
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { forgetSettings, getSettings, setDwellMs, setScanMs } from "@/lib/settings";
+import { forgetSettings, getSettings, setDwellMs, setLongPressMs, setScanMs, setSelectDebounceMs } from "@/lib/settings";
 import { InputSettings } from "./input-settings";
 
 beforeEach(() => {
@@ -42,7 +44,7 @@ describe("InputSettings", () => {
     fireEvent.click(screen.getByRole("radio", { name: "One press at a time" }));
     expect(getSettings().scanMode).toBe("step");
     // The speed is for auto scan only.
-    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.queryByRole("slider", { name: /Scan speed/ })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Moves by itself" }));
     const speed = screen.getByRole("slider", { name: /Scan speed: 1\.5 seconds/ });
     expect(speed).toHaveAttribute("min", "600");
@@ -63,5 +65,25 @@ describe("InputSettings", () => {
   it("offers nothing to anyone else", () => {
     const { container } = render(<InputSettings input="touch" />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("long press and select pause", () => {
+  it("start at 1 s and 0.25 s, stay in range and can be set by someone who uses a switch", () => {
+    expect(getSettings()).toMatchObject({ longPressMs: 1000, selectDebounceMs: 250 });
+    setLongPressMs(10);
+    expect(getSettings().longPressMs).toBe(500);
+    setSelectDebounceMs(99_999);
+    expect(getSettings().selectDebounceMs).toBe(1000);
+    forgetSettings();
+    expect(getSettings()).toMatchObject({ longPressMs: 500, selectDebounceMs: 1000 });
+  });
+
+  it("are offered in the switch settings", () => {
+    render(<InputSettings input="switch" />);
+    fireEvent.change(screen.getByRole("slider", { name: /Hold to finish typing: 1\.0 seconds/ }), { target: { value: "2000" } });
+    expect(getSettings().longPressMs).toBe(2000);
+    fireEvent.change(screen.getByRole("slider", { name: /Pause after a press: 0\.3 seconds/ }), { target: { value: "0" } });
+    expect(getSettings().selectDebounceMs).toBe(0);
   });
 });

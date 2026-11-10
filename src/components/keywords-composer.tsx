@@ -25,8 +25,8 @@ interface Props {
   notes: readonly Note[];
   /** What the other person said last. */
   lastPartnerLine?: string;
-  /** Says the line. Returns false when nothing is being said (no voice yet), so nothing is recorded. */
-  onSpeak: (text: string) => boolean | void;
+  /** Says the line. Returns false when nothing is being said (no voice yet). `said` is called once the device has said it: only then is the ledger written. */
+  onSpeak: (text: string, said?: () => void) => boolean | void;
   /** Where the ledger is kept; the profile database unless a test gives another. */
   kv?: KeyValue;
   pack?: string;
@@ -144,11 +144,14 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   };
 
   const say = (text: string, aiDrafted: boolean) => {
-    // Only a line that is actually being said goes in the ledger.
-    if (onSpeak(text) === false || !profileId || !record) return;
-    void hashText(text)
-      .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", how: "keywords", aiDrafted, textHash, text }, kv))
-      .catch(() => {});
+    // Only a line the device actually said goes in the ledger: the screen calls back once it has.
+    const record_ = () => {
+      if (!profileId || !record) return;
+      void hashText(text)
+        .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", how: "keywords", aiDrafted, textHash, text }, kv))
+        .catch(() => {});
+    };
+    onSpeak(text, record_);
   };
 
   const asIs = picked.join(", ");

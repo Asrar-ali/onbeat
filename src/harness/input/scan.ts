@@ -5,10 +5,10 @@
 
 /**
  * The groups a control can belong to, in the order they are scanned. What a person says comes first
- * (replies, floor lines, the type row), then the menu. "emergency" is last: it speaks the moment it is
+ * (replies, floor lines, a full screen such as Notes, the type row), then the menu. "emergency" is last: it speaks the moment it is
  * pressed, so it is never one step from the start. (While something speaks, Stop goes first: see buildLayout.)
  */
-export const SCAN_GROUPS = ["replies", "floor", "composer", "top", "emergency", "cards"] as const;
+export const SCAN_GROUPS = ["replies", "floor", "screen", "composer", "top", "emergency", "cards"] as const;
 export type ScanGroup = (typeof SCAN_GROUPS)[number];
 
 /** Groups that take over scanning while they exist: the "Did you mean?" question and an open panel. */
@@ -20,6 +20,7 @@ export const GROUP_NAMES: Record<AnyGroup, string> = {
   replies: "Replies",
   emergency: "Emergency",
   floor: "Floor lines",
+  screen: "This screen",
   composer: "Type a reply",
   top: "Menu",
   cards: "Questions",
@@ -28,6 +29,15 @@ export const GROUP_NAMES: Record<AnyGroup, string> = {
   menu: "Menu open",
   stop: "Stop",
 };
+
+/**
+ * The last choice of every group with more than one choice. Choosing it leaves the group, speaks nothing and
+ * presses nothing: a switch user who stepped into the wrong group is never stuck inside it.
+ */
+export const BACK_ID = "scan:back";
+export const BACK_LABEL = "Back";
+/** What leaves a text box the switch went into is called. */
+export const DONE_TYPING = "Done typing";
 
 /** A tap this close to a second target could have been meant for either. */
 export const AMBIGUOUS_PX = 8;
@@ -63,7 +73,8 @@ export function buildLayout(items: readonly ScanItem[]): ScanLayout {
   const urgent = new Set([...stops, ...cards].map((i) => i.id));
   const first: ScanLayout = urgent.size ? [{ group: stops.length ? "stop" : "cards", ids: [...byOrder(stops), ...byOrder(cards)] }] : [];
   const rest = SCAN_GROUPS.map((group) => ({ group, ids: byOrder(items.filter((i) => i.group === group && !urgent.has(i.id))) })).filter((g) => g.ids.length > 0);
-  return [...first, ...rest];
+  // A group of one is pressed by its first select, so it cannot trap anyone; every other group ends with Back.
+  return [...first, ...rest].map((g) => (g.ids.length > 1 ? { ...g, ids: [...g.ids, BACK_ID] } : g));
 }
 
 /** Where the highlight is: on a whole group, or on one choice inside it. */
@@ -114,6 +125,7 @@ export function stepScan(from: ScanPos | null, event: ScanEvent, layout: ScanLay
   }
   // "select". After a choice is pressed the highlight starts again from the first group.
   const ids = layout[pos.g].ids;
+  if (pos.level === "item" && ids[pos.i] === BACK_ID) return { pos: { level: "group", g: pos.g }, consumed: true };
   if (pos.level === "item") return { pos: startPos(layout), activate: ids[pos.i], consumed: true };
   // A group with one choice has nothing to step through.
   if (ids.length === 1) return { pos: startPos(layout), activate: ids[0], consumed: true };
@@ -128,9 +140,11 @@ export function describePos(pos: ScanPos | null, layout: ScanLayout, labelOf: (i
   if (p.level === "item") return group.group === "menu" ? `Menu open. ${labelOf(group.ids[p.i])}` : labelOf(group.ids[p.i]);
   // The top bar is named by what is in it, so a person hears what they would be going into.
   if (group.group === "top") {
-    const names = group.ids.map(labelOf);
+    const names = group.ids.filter((id) => id !== BACK_ID).map(labelOf);
     return `Top bar: ${names.slice(0, 4).join(", ")}${names.length > 4 ? `, and ${names.length - 4} more` : ""}`;
   }
+  // Leaving a text box is called by its own name, not "Stop".
+  if (group.group === "stop" && group.ids.length === 1 && labelOf(group.ids[0]) === DONE_TYPING) return DONE_TYPING;
   return GROUP_NAMES[group.group];
 }
 

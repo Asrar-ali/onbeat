@@ -100,11 +100,17 @@ const h = vi.hoisted(() => {
   const logged: { type: string; at: number; index?: number | null; mode?: string }[] = [];
   /** True: a profile is first opened today, so the daily energy question waits. Otherwise it was opened long ago. */
   const firstDay = { today: false };
-  return { firstDay, logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
+  /** True: the person's profile says they use a switch. */
+  const ability = { switch: false };
+  return { ability, firstDay, logged, voice, setCurrentVoice, noteVoiceActivity, setHearingOn, emit, requests, clientDeps, hearing, hear, learnBodies, setLearnAnswer, postLearn };
 });
 
 vi.mock("@/harness/ability/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/harness/ability/store")>()),
+  loadAbility: async (...args: Parameters<typeof import("@/harness/ability/store").loadAbility>) => {
+    const loaded = await (await importOriginal<typeof import("@/harness/ability/store")>()).loadAbility(...args);
+    return h.ability.switch ? { ...loaded, input: "switch" as const } : loaded;
+  },
   firstDay: async (_profileId: string, today: string) => (h.firstDay.today ? today : "2000-01-01"),
 }));
 vi.mock("@/lib/voice/browser", () => ({
@@ -250,6 +256,7 @@ beforeEach(() => {
   saved();
   sessionStorage.clear();
   h.firstDay.today = false;
+  h.ability.switch = false;
   h.requests.length = 0;
   h.clientDeps.length = 0;
   h.hearing.status = "off";
@@ -1759,6 +1766,23 @@ describe("ConversationScreen off the record", () => {
     expect(h.learnBodies[0].lines.map((l) => l.text)).toEqual(["Your physio moved to Thursdays.", "Same time as before."]);
   });
 
+  it("keeps no phrase and drops no cache for what is said off the record", async () => {
+    const { SuggestClient } = await import("@/lib/suggest/client");
+    const addPhrase = vi.spyOn(MemoryStore.prototype, "addPhrase");
+    const clearCache = vi.spyOn(SuggestClient.prototype, "clearCache");
+    await startWithMaya();
+    await userEvent.click(toggle());
+    clearCache.mockClear();
+    await partnerSays("What size?");
+    answer("Large, please.");
+    await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(addPhrase).not.toHaveBeenCalled();
+    expect(clearCache).not.toHaveBeenCalled();
+    addPhrase.mockRestore();
+    clearCache.mockRestore();
+  });
+
   it("says so under the top bar while it is on, on a wide screen", async () => {
     await startWithMaya();
     // The announcement is a separate, screen-reader-only copy outside the top bar.
@@ -2328,5 +2352,130 @@ describe("ConversationScreen words", () => {
     addPhrase.mockRestore();
     clearCache.mockRestore();
     speak.mockRestore();
+  });
+});
+
+describe("a line the device could not play", () => {
+  it("is not recorded as spoken, and one that played is", async () => {
+    const ledger = await import("@/harness/ledger/ledger");
+    const append = vi.spyOn(ledger, "appendLedger").mockResolvedValue(undefined as never);
+    const realSpeak = h.voice.speak;
+    try {
+      await setUpPriya();
+      await partnerSays("What size?");
+      answer("Large, please.", "Small, please.");
+      h.voice.speak = async () => {
+        throw new Error("speech failed");
+      };
+      await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(append).not.toHaveBeenCalled();
+      h.voice.speak = realSpeak;
+      await userEvent.click(screen.getByRole("button", { name: "Small, please." }));
+      await waitFor(() => expect(append).toHaveBeenCalledOnce());
+    } finally {
+      h.voice.speak = realSpeak;
+      append.mockRestore();
+    }
+  });
+});
+
+describe("a line the device could not play, on screen", () => {
+  const savedLines = () => (JSON.parse(sessionStorage.getItem("onbeat.session") ?? "null") as { lines: { text: string }[] } | null)?.lines.map((l) => l.text) ?? [];
+  const failingSpeak = (text: string) => {
+    h.emit("start", text);
+    return Promise.reject(new Error("speech failed"));
+  };
+
+  it("shows Not played with Try again, keeps it out of a reload, and Try again says it once", async () => {
+    const realSpeak = h.voice.speak;
+    const realOk = async (text: string) => {
+      h.emit("start", text);
+      h.emit("audioStart", text);
+    };
+    try {
+      await setUpPriya();
+      await partnerSays("What size?");
+      answer("Large, please.");
+      h.voice.speak = failingSpeak;
+      await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+      expect(await screen.findByText("Not played")).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 450));
+      expect(savedLines()).not.toContain("Large, please.");
+      h.voice.speak = realOk;
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByText("Not played")).toBeNull());
+      await waitFor(() => expect(savedLines()).toContain("Large, please."));
+      expect(savedLines().filter((l) => l === "Large, please.")).toHaveLength(1);
+    } finally {
+      h.voice.speak = realSpeak;
+    }
+  });
+
+  it("is not kept for a reload until it started", async () => {
+    const realSpeak = h.voice.speak;
+    let finish: () => void = () => {};
+    try {
+      await setUpPriya();
+      await partnerSays("What size?");
+      answer("Large, please.");
+      h.voice.speak = (text: string) => {
+        h.emit("start", text);
+        return new Promise<void>((resolve) => (finish = resolve));
+      };
+      await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+      await new Promise((r) => setTimeout(r, 450));
+      expect(savedLines()).not.toContain("Large, please.");
+      act(() => h.emit("audioStart", "Large, please."));
+      await waitFor(() => expect(savedLines()).toContain("Large, please."));
+      finish();
+    } finally {
+      h.voice.speak = realSpeak;
+    }
+  });
+});
+
+describe("a switch user reaches the whole of every screen", () => {
+  const key = (k: string) => fireEvent.keyDown(document.body, { key: k, code: k === " " ? "Space" : k });
+  const where = () => document.querySelector('[aria-label="Switch controls"] [role=status]')?.textContent ?? "";
+  const walkTo = async (text: string) => {
+    for (let i = 0; i < 60 && !where().includes(text); i++) {
+      key(" ");
+      await act(async () => {});
+    }
+    expect(where()).toContain(text);
+  };
+  const pick = async (text: string) => {
+    await walkTo(text);
+    key("Enter");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+  };
+
+  it("Menu, Your notes, then Done by switch returns to the conversation", async () => {
+    h.ability.switch = true;
+    render(<ConversationScreen />);
+    await fillSetup("Priya");
+    const { setScanMode } = await import("@/lib/settings");
+    act(() => setScanMode("step"));
+    await screen.findByRole("group", { name: "Switch controls" });
+    await walkTo("Top bar");
+    key("Enter");
+    await pick("Menu");
+    await pick("Your notes");
+    await screen.findByRole("heading", { name: /notes/i });
+    // A new screen settles for a moment: a select right after the lit choice changed is not taken.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 800));
+    });
+    // Wherever the highlight was left, the Back choice (or Escape) gets it out to the groups.
+    await walkTo("Back");
+    key("Enter");
+    await walkTo("This screen");
+    key("Enter");
+    await pick("Done");
+    expect(await screen.findByRole("heading", { name: "Replies" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /notes/i })).toBeNull();
   });
 });

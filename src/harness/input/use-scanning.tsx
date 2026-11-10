@@ -7,9 +7,10 @@ import { useCapacity } from "@/harness/ability/capacity-context";
 import { useDwell } from "./dwell";
 import { layoutIsSettling } from "./layout-shift";
 import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
-import { buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
-import { ScanContext, type ScanApi, type ScanEntry } from "./scan-context";
+import { BACK_ID, BACK_LABEL, DONE_TYPING, buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
+import { ScanContext, ScanHoldContext, type ScanApi, type ScanEntry } from "./scan-context";
 import { Selectable } from "./selectable";
+import { SoundNotices } from "./sound-notices";
 
 interface Scan {
   pos: ScanPos | null;
@@ -37,12 +38,18 @@ export const EMERGENCY_ARM_MS = 3000;
 /** A control marked data-scan-confirm (Call 911) waits this long for its second press, in any scan mode. */
 export const CONFIRM_ARM_MS = 4000;
 const CALL_HELP = "Press again to call for help";
+/** After the choice under the highlight changed by itself, a select is ignored for this long: the person pressed for what they saw before. */
+export const CHANGED_UNDER_MS = 700;
 /** Holding the on-screen Select this long closes an open panel. */
 export const LONG_SELECT_MS = 1500;
 /** The words a control marked data-scan-confirm asks with. */
 const confirmOf = (el: HTMLElement): string | null => el.getAttribute("data-scan-confirm");
 /** The button that opens a menu: it says it controls a panel that is marked as a scannable menu. */
 const isMenuToggle = (el: Element | null): el is HTMLElement => !!el && el.hasAttribute("data-scan-menu-button") && el.hasAttribute("aria-expanded");
+/** Keys that edit or move in a text box. */
+const EDITING_KEYS = new Set(["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", "Enter", "Unidentified", "Process", "Dead", "Clear", "Insert"]);
+/** A key that types or edits text, including one from an input method. */
+const typesText = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229 || e.key.length === 1 || EDITING_KEYS.has(e.key);
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"]);
 
 let nextId = 0;
@@ -92,6 +99,16 @@ export function ScanProvider({ children }: { children: ReactNode }) {
    * type; a box the screen focused by itself, such as the reply box after a turn, must not swallow a switch.
    */
   const entered = useRef<Element | null>(null);
+  /** The box was entered by choosing it with the switch: keys keep scanning, and "Done typing" leads the cycle. */
+  const scanEntered = useRef(false);
+  const [typingByScan, setTypingByScan] = useState(false);
+  const [doneEl, setDoneEl] = useState<HTMLButtonElement | null>(null);
+  const doneRef = useRef<HTMLButtonElement | null>(null);
+  /** When the last select counted: selects that come sooner are one press (a switch that bounces, a shaking hand). */
+  const lastSelect = useRef(0);
+  /** When the choice under the highlight last changed without the person moving it. */
+  const changedAt = useRef(0);
+  const settingsRef = useRef(settings);
   const choose = useCallback((el: HTMLElement) => {
     if (isTextEntry(el)) entered.current = el;
     press(el);
@@ -121,9 +138,9 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     const groupOf = (e: ScanEntry) => (panel && e.group !== "confirm" && panel.contains(e.el) ? "dialog" : menu && e.group !== "confirm" && menu.contains(e.el) ? "menu" : e.group);
     return {
       layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: groupOf(e), order: e.order, priority: e.priority }))),
-      stop: list.some((e) => e.priority === "stop"),
+      stop: list.some((e) => e.priority === "stop" && e.el !== doneRef.current),
       byId: new Map(list.map((e) => [idOf(e.el), e])),
-      labels: Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])),
+      labels: { [BACK_ID]: BACK_LABEL, ...Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])) },
     };
   }, [live]);
 
@@ -151,6 +168,13 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       // A sheet closing hands the focus back to its button: that must not make the next Space press it again.
       if (prev.layout[0]?.group === "dialog" && !isModalLayout(layout) && isMenuToggle(document.activeElement)) (document.activeElement as HTMLElement).blur();
       const pos = back ?? (moved ? startPos(layout) : clampPos(prev.pos, layout));
+      // The choice under the highlight is not the one the person was looking at (a reply streamed in and replaced it).
+      const litOf = (pos2: ScanPos | null, l: ScanLayout) => {
+        const id = pos2?.level === "item" ? l[pos2.g]?.ids[pos2.i] : undefined;
+        return id ?? null;
+      };
+      const was = litOf(prev.pos, prev.layout);
+      if (was && !moved && !back && !isModalLayout(layout) && litOf(pos, layout) !== was) changedAt.current = Date.now();
       // The question belongs to one control: once the highlight is elsewhere (or the layout changed) it is gone, and scanning goes on.
       const a = armedRef.current;
       if (a) {
@@ -191,6 +215,14 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   /** Moves the highlight, and presses what it chooses. */
   const step = useCallback(
     (event: ScanEvent): boolean => {
+      // Two selects this close are one press.
+      if (event === "select") {
+        // A press for what the person saw a moment ago must not choose what replaced it: the status line says what is lit now.
+        if (Date.now() - changedAt.current < CHANGED_UNDER_MS && latest.current.pos?.level === "item") return true;
+        const now = Date.now();
+        if (now - lastSelect.current < settingsRef.current.selectDebounceMs) return true;
+        lastSelect.current = now;
+      }
       const { layout, byId, labels, stop } = layoutNow();
       // Moving on instead of pressing again lets go of the question.
       if (event === "next" && armedRef.current?.by === "scan") arm(null);
@@ -212,6 +244,11 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         if (confirm) chosen.el.dataset.confirmed = "1";
         try {
           choose(chosen.el);
+          // A box the switch went into keeps scanning; "Done typing" is how it is left.
+          if (isTextEntry(chosen.el)) {
+            scanEntered.current = true;
+            setTypingByScan(true);
+          }
         } finally {
           if (confirm) delete chosen.el.dataset.confirmed;
         }
@@ -246,9 +283,16 @@ export function ScanProvider({ children }: { children: ReactNode }) {
 
   /** Stops whatever is speaking or running. */
   const stopNow = useCallback(() => {
-    const target = live().find((e) => e.priority === "stop");
+    const target = live().find((e) => e.priority === "stop" && e.el !== doneRef.current);
     if (target) choose(target.el);
   }, [live, choose]);
+
+  // "Done typing" is a choice like any other, and the first one while the switch has a box open.
+  useEffect(() => {
+    doneRef.current = doneEl;
+    if (!doneEl) return;
+    return api.register({ el: doneEl, group: "cards", order: -1, label: DONE_TYPING, priority: "stop" });
+  }, [doneEl, api]);
 
   // The highlight itself is drawn by the stylesheet from data-scan (see globals.css).
   useEffect(() => {
@@ -274,6 +318,9 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   // Keys: in auto mode any key chooses; in step mode Space moves on and Enter chooses. Escape backs out.
   const mode = settings.scanMode;
   useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+  useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
   // The second press has to come soon, or Emergency is not pressed and the highlight moves on.
@@ -287,17 +334,22 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!scanning) return;
     const swallowed = new Set<string>();
+    /** Space or Enter held in a box the switch went into: held long enough, it leaves the box. */
+    let pending: { code: string; timer: ReturnType<typeof setTimeout> } | null = null;
+    let tabbed = 0;
     const swallow = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
       swallowed.add(e.code);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      const typing = e.target === entered.current;
+      if (e.key === "Tab") tabbed = Date.now();
+      // Keys type only into a box a keyboard user went into (pointer or Tab); one the switch chose keeps scanning.
+      const typing = e.target === entered.current && !scanEntered.current;
       if (e.key === "Escape") {
         // Out of a text box first, then out of an open question, then out of a group.
         const panel = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
-        if (typing) {
+        if (e.target === entered.current) {
           (e.target as HTMLElement).blur();
           swallow(e);
         } else if (question) {
@@ -319,6 +371,16 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey || MODIFIER_KEYS.has(e.key)) return;
+      // In a box the switch chose, the keys that type still type (a keyboard, a switch keyboard, dictation). Space and Enter type
+      // too; held for the long press time they leave the box. Only a key that cannot type is a switch press here.
+      const inBox = scanEntered.current && entered.current instanceof HTMLElement && document.activeElement === entered.current ? entered.current : null;
+      if (inBox) {
+        if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+          if (pending) clearTimeout(pending.timer);
+          pending = { code: e.code, timer: setTimeout(() => inBox.blur(), settingsRef.current.longPressMs) };
+        }
+        if (typesText(e)) return;
+      }
       // A menu button that is lit and has the focus is pressed by the switch key, as Select would: Space does not just move on.
       // Focus alone is not enough: after a menu closes, focus goes back to its button, and the next Space must move on.
       const focused = document.activeElement;
@@ -336,19 +398,38 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     };
     // Space presses a focused button when it is let go, so that is stopped too.
     const onKeyUp = (e: KeyboardEvent) => {
+      if (pending && pending.code === e.code) {
+        clearTimeout(pending.timer);
+        pending = null;
+      }
       if (swallowed.delete(e.code)) e.preventDefault();
     };
     const onPointerDown = (e: Event) => {
-      if (e.target instanceof Element && isTextEntry(e.target)) entered.current = e.target;
+      if (e.target instanceof Element && isTextEntry(e.target)) {
+        entered.current = e.target;
+        scanEntered.current = false;
+        setTypingByScan(false);
+      }
+    };
+    // Tab into a box is a keyboard user going in on purpose, as a tap is.
+    const onFocusIn = (e: Event) => {
+      if (e.target instanceof Element && isTextEntry(e.target) && Date.now() - tabbed < 300 && !scanEntered.current) entered.current = e.target;
     };
     const onFocusOut = (e: Event) => {
-      if (e.target === entered.current) entered.current = null;
+      if (e.target === entered.current) {
+        entered.current = null;
+        scanEntered.current = false;
+        setTypingByScan(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusout", onFocusOut, true);
+    document.addEventListener("focusin", onFocusIn, true);
     return () => {
+      if (pending) clearTimeout(pending.timer);
+      document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusout", onFocusOut, true);
       window.removeEventListener("keydown", onKeyDown, true);
@@ -361,7 +442,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!scanning || mode !== "auto" || !scan.layout.length || asking?.by === "scan") return;
     const timer = setTimeout(() => {
-      if (document.activeElement === entered.current) setWaited((n) => n + 1);
+      // A box the switch went into does not hold the highlight: "Done typing" leads the cycle.
+      if (document.activeElement === entered.current && !scanEntered.current) setWaited((n) => n + 1);
       else step("next");
     }, settings.scanMs);
     return () => clearTimeout(timer);
@@ -440,9 +522,10 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   // The page behind an open panel is inert, so what must stay usable is put inside the panel.
   const put = (node: ReactNode) => (dialog ? createPortal(node, dialog) : node);
 
+  const heldGroup = scanning && scan.pos ? (scan.layout[scan.pos.g]?.group ?? null) : null;
   return (
     <ScanContext.Provider value={api}>
-      {children}
+      <ScanHoldContext.Provider value={heldGroup}>{children}</ScanHoldContext.Provider>
       {scanning &&
         put(
         <div role="group" aria-label="Switch controls" data-scan-skip className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">
@@ -459,6 +542,22 @@ export function ScanProvider({ children }: { children: ReactNode }) {
               className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-raised px-5 text-body font-bold"
             >
               Next
+            </button>
+          )}
+          {typingByScan && (
+            <button
+              type="button"
+              ref={setDoneEl}
+              onClick={() => {
+                const box = entered.current;
+                if (box instanceof HTMLElement) box.blur();
+                entered.current = null;
+                scanEntered.current = false;
+                setTypingByScan(false);
+              }}
+              className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-raised px-5 text-body font-bold"
+            >
+              {DONE_TYPING}
             </button>
           )}
           {scan.stop && (
@@ -478,11 +577,16 @@ export function ScanProvider({ children }: { children: ReactNode }) {
               clearTimeout(held.current);
               held.current = setTimeout(() => {
                 held.current = undefined;
+                if (scanEntered.current && entered.current instanceof HTMLElement) {
+                  heldClosed.current = true;
+                  entered.current.blur();
+                  return;
+                }
                 const panel = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
                 if (!panel) return;
                 heldClosed.current = true;
                 panel.close();
-              }, LONG_SELECT_MS);
+              }, scanEntered.current ? settingsRef.current.longPressMs : LONG_SELECT_MS);
             }}
             onPointerUp={() => clearTimeout(held.current)}
             onPointerLeave={() => clearTimeout(held.current)}
@@ -501,11 +605,14 @@ export function ScanProvider({ children }: { children: ReactNode }) {
           </button>
         </div>,
         )}
-      {asking?.by === "dwell" && (
-        <p role="status" data-scan-skip className="fixed inset-x-3 top-3 z-50 mx-auto max-w-md rounded-control border-2 border-ink bg-surface p-3 text-center text-body font-bold shadow-tray">
-          {asking.text}
-        </p>
-      )}
+      {/* Inside an open panel, like the switch bar: the page behind it is inert, so a prompt out there could not be read or answered. */}
+      {asking?.by === "dwell" &&
+        put(
+          <p role="status" data-scan-skip className="fixed inset-x-3 top-3 z-50 mx-auto max-w-md rounded-control border-2 border-ink bg-surface p-3 text-center text-body font-bold shadow-tray">
+            {asking.text}
+          </p>,
+        )}
+      {put(<SoundNotices dwell={dwell} />)}
       {question &&
         put(
         <div role="alertdialog" aria-label="Did you mean?" className="fixed inset-x-3 top-1/4 z-50 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl border-2 border-ink bg-surface p-4 shadow-tray">

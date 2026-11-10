@@ -21,6 +21,10 @@ export type ScanMode = (typeof SCAN_MODES)[number];
 export const SCAN_MS = { min: 600, max: 3000, default: 1500 } as const;
 /** How long to hold still on a choice to pick it, in ms. */
 export const DWELL_MS = { min: 500, max: 2000, default: 800 } as const;
+/** How long the select switch is held to leave a text box, in ms. */
+export const LONG_PRESS_MS = { min: 500, max: 3000, default: 1000 } as const;
+/** After a select, further selects this soon are ignored (a shaky hand or a switch that bounces), in ms. */
+export const SELECT_DEBOUNCE_MS = { min: 0, max: 1000, default: 250 } as const;
 
 export interface Settings {
   theme: ThemeChoice;
@@ -48,6 +52,10 @@ export interface Settings {
   scanMs: number;
   /** Dwell: how long to hold still on a choice to pick it, in ms. */
   dwellMs: number;
+  /** Switch scanning: holding select this long leaves a text box, in ms. */
+  longPressMs: number;
+  /** Switch scanning: selects closer together than this are one, in ms. */
+  selectDebounceMs: number;
   /** For this page only, never saved: nothing is queued for suggested notes and Clearer captions are off. */
   offTheRecord: boolean;
 }
@@ -69,6 +77,8 @@ const METRICS_KEY = "onbeat:metrics";
 const SCAN_MODE_KEY = "onbeat:scan-mode";
 const SCAN_MS_KEY = "onbeat:scan-ms";
 const DWELL_MS_KEY = "onbeat:dwell-ms";
+const LONG_PRESS_MS_KEY = "onbeat:long-press-ms";
+const SELECT_DEBOUNCE_MS_KEY = "onbeat:select-debounce-ms";
 
 /** A saved number inside its range, or the default. */
 function inRange(raw: string | null, range: { min: number; max: number; default: number }): number {
@@ -117,6 +127,8 @@ export function getSettings(): Settings {
       scanMode: read(SCAN_MODE_KEY) === "step" ? "step" : "auto",
       scanMs: inRange(read(SCAN_MS_KEY), SCAN_MS),
       dwellMs: inRange(read(DWELL_MS_KEY), DWELL_MS),
+      longPressMs: inRange(read(LONG_PRESS_MS_KEY), LONG_PRESS_MS),
+      selectDebounceMs: inRange(read(SELECT_DEBOUNCE_MS_KEY), SELECT_DEBOUNCE_MS),
       offTheRecord: false,
     };
   }
@@ -138,6 +150,8 @@ const SERVER_SETTINGS: Settings = {
   scanMode: "auto",
   scanMs: SCAN_MS.default,
   dwellMs: DWELL_MS.default,
+  longPressMs: LONG_PRESS_MS.default,
+  selectDebounceMs: SELECT_DEBOUNCE_MS.default,
   offTheRecord: false,
 };
 export const getServerSettings = (): Settings => SERVER_SETTINGS;
@@ -279,4 +293,16 @@ export function markLearningTold() {
 export function forgetSettings() {
   current = null;
   toldThisPage = false;
+}
+
+export function setLongPressMs(ms: number) {
+  const next = inRange(String(ms), LONG_PRESS_MS);
+  write(LONG_PRESS_MS_KEY, next === LONG_PRESS_MS.default ? null : String(next));
+  update({ longPressMs: next });
+}
+
+export function setSelectDebounceMs(ms: number) {
+  const next = inRange(String(ms), SELECT_DEBOUNCE_MS);
+  write(SELECT_DEBOUNCE_MS_KEY, next === SELECT_DEBOUNCE_MS.default ? null : String(next));
+  update({ selectDebounceMs: next });
 }

@@ -2,6 +2,8 @@ import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
 import { DEFAULT_VOICE, engineOf, speedValue, voiceId, type VoiceChoice, type EngineChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
+import { clearSoundFailure, noteSpeechStarted, reportSoundFailure, SPEECH_START_MS } from "@/harness/input/sound-state";
+import { AFTER_CANCEL_MS, canSpeak, localVoice, STOPPED } from "@/harness/emergency/speak";
 import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
 import { startKeepWarm, type KeepWarm } from "./keep-warm";
@@ -90,28 +92,72 @@ export function webAudioOut(): AudioOut {
   };
 }
 
+/**
+ * The device's own voice. It prefers a voice that runs on the device (a cloud one fails offline), waits a moment after
+ * a cancel() (Chrome drops a speak() made in the same moment) and, when the device cannot speak the line (an error, or
+ * nothing started within 2 s), says so on screen and rejects, so the line is not counted as said.
+ */
 export function browserBasicSpeech(lang = en.bcp47): BasicSpeech {
+  let cancelledAt = 0;
+  /** What ends the line being spoken, if one is: used by stop(). */
+  let endActive: (() => void) | null = null;
   return {
     speak(text, rate) {
-      return new Promise<void>((resolve) => {
-        if (typeof speechSynthesis === "undefined") {
-          resolve();
+      return new Promise<void>((resolve, reject) => {
+        if (!canSpeak()) {
+          reportSoundFailure();
+          reject(new Error("no speech"));
           return;
         }
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = lang;
-        utterance.rate = rate;
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
-        speechSynthesis.speak(utterance);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (error?: boolean) => {
+          clearTimeout(timer);
+          if (endActive === finish) endActive = null;
+          if (error) {
+            reportSoundFailure();
+            reject(new Error("speech failed"));
+          } else resolve();
+        };
+        endActive = finish;
+        const begin = () => {
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = lang;
+          utterance.rate = rate;
+          const voice = localVoice(lang);
+          if (voice) {
+            utterance.voice = voice;
+            utterance.lang = voice.lang;
+          }
+          utterance.onstart = () => {
+            clearTimeout(timer);
+            clearSoundFailure();
+            noteSpeechStarted();
+          };
+          utterance.onend = () => finish();
+          utterance.onerror = (e) => finish(!STOPPED.has((e as SpeechSynthesisErrorEvent | undefined)?.error ?? ""));
+          timer = setTimeout(() => {
+            if (typeof speechSynthesis === "undefined" || speechSynthesis.speaking) return;
+            speechSynthesis.cancel();
+            finish(true);
+          }, SPEECH_START_MS);
+          speechSynthesis.speak(utterance);
+        };
+        const wait = AFTER_CANCEL_MS - (Date.now() - cancelledAt);
+        if (wait > 0) timer = setTimeout(begin, wait);
+        else begin();
       });
     },
     stop() {
-      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+      const end = endActive;
+      endActive = null;
+      if (typeof speechSynthesis !== "undefined") {
+        speechSynthesis.cancel();
+        cancelledAt = Date.now();
+      }
+      end?.();
     },
   };
 }
-
 
 /** The open profile's or demo's voice; the conversation screen sets it. */
 let current: { voice: string; speed: number; engine: EngineChoice } = { voice: voiceId(DEFAULT_VOICE), speed: speedValue(DEFAULT_VOICE), engine: "server" };

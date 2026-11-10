@@ -23,6 +23,9 @@ interface Props {
   waiting?: boolean;
   /** Notes under your lines, by turn id. */
   lineNotes?: Record<string, string>;
+  /** Your lines the device could not play, by turn id, and what Try again does with one. */
+  notPlayed?: Record<string, true>;
+  onTryAgain?: (turn: { id: string; text: string }) => void;
   onStop?: () => void;
   /** Clears the screen for the next conversation; asked about first. */
   onNewConversation?: () => void;
@@ -41,7 +44,7 @@ function thinThreadClass(hasLines: boolean, banner: boolean): string {
   return "max-sm:min-h-[11rem] max-sm:[@media(height<700px)]:min-h-[4.5rem]";
 }
 
-export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, onStop, onNewConversation, captionSize = "m" }: Props) {
+export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, notPlayed = {}, onTryAgain, onStop, onNewConversation, captionSize = "m" }: Props) {
   const list = useRef<HTMLOListElement>(null);
   // Stop speaking, New conversation and Newest can be scanned and dwelt on like the rest.
   const region = useScanRegion<HTMLElement>("top", 50);
@@ -261,6 +264,15 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                       </span>
                       <span className="cap-yours block [overflow-wrap:anywhere]">{t.text}</span>
                     </div>
+                    {notPlayed[t.id] && (
+                      <p role="status" className="flex flex-wrap items-center gap-2 text-label font-bold">
+                        <Info aria-hidden="true" size={16} />
+                        Not played
+                        <Selectable group="top" order={51} onSelect={() => onTryAgain?.({ id: t.id, text: t.text })} className="min-h-12 rounded-control border-2 border-ink bg-raised px-4 text-label font-bold">
+                          Try again
+                        </Selectable>
+                      </p>
+                    )}
                     {lineNotes[t.id] && (
                       <p className="flex items-center gap-1 text-label text-muted">
                         <Info aria-hidden="true" size={16} />

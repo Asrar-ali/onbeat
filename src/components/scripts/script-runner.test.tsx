@@ -27,7 +27,10 @@ type Props = React.ComponentProps<typeof ScriptRunner>;
 
 function setup(over: Partial<Props> = {}, wrap: (ui: React.ReactElement) => React.ReactElement = (ui) => ui) {
   const kv = memoryKeyValue();
-  const onSay = vi.fn(() => true);
+  const onSay = vi.fn((_text: string, said?: () => void) => {
+    said?.();
+    return true;
+  });
   const onClose = vi.fn();
   const onStop = vi.fn();
   const onStepping = vi.fn();
@@ -74,7 +77,7 @@ describe("ScriptRunner", () => {
   it("says the step with one tap and moves on to the next", async () => {
     const { user, onSay, announce } = setup();
     await user.click(button("Say it"));
-    expect(onSay).toHaveBeenCalledWith("I use this device to talk.");
+    expect(onSay).toHaveBeenCalledWith("I use this device to talk.", expect.any(Function));
     expect(screen.getByText("My arm is weaker at night.")).toBeInTheDocument();
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
     expect(announce).toHaveBeenCalledWith(expect.stringContaining("2 of 3"));
@@ -91,6 +94,14 @@ describe("ScriptRunner", () => {
     expect(entries[1]).toMatchObject({ how: "script", textHash: await hashText("My arm is weaker at night.") });
     // Words are kept only when the person has turned that on.
     expect(entries[0].text).toBeUndefined();
+  });
+
+  it("logs a step only once it was said: a step the device could not play is not in the ledger", async () => {
+    const { user, kv, onSay } = setup();
+    onSay.mockImplementation(() => true);
+    await user.click(button("Say it"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await readLedger("p1", kv)).toEqual([]);
   });
 
   it("keeps the words in the ledger when the person has asked for that", async () => {
@@ -110,7 +121,7 @@ describe("ScriptRunner", () => {
   it("keeps no record while off the record, but still says the step and moves on", async () => {
     const { user, onSay, kv } = setup({ record: false });
     await user.click(button("Say it"));
-    expect(onSay).toHaveBeenCalledWith("I use this device to talk.");
+    expect(onSay).toHaveBeenCalledWith("I use this device to talk.", expect.any(Function));
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 30));
     expect(await readLedger("p1", kv)).toEqual([]);
@@ -163,7 +174,7 @@ describe("ScriptRunner", () => {
     expect(screen.getByText("1 of 1")).toBeInTheDocument();
     expect(screen.getByText("I use this device to talk.")).toBeInTheDocument();
     await user.click(button("Say it"));
-    expect(onSay).toHaveBeenCalledWith("I use this device to talk.");
+    expect(onSay).toHaveBeenCalledWith("I use this device to talk.", expect.any(Function));
   });
 
   it("stops the script on request", async () => {
@@ -190,7 +201,7 @@ describe("ScriptRunner", () => {
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
     expect(onStepping).toHaveBeenLastCalledWith(true);
     await user.click(button("Say it"));
-    expect(onSay).toHaveBeenLastCalledWith("My arm is weaker at night.");
+    expect(onSay).toHaveBeenLastCalledWith("My arm is weaker at night.", expect.any(Function));
   });
 
   it("is not paused by a line that was already there when the script began", () => {

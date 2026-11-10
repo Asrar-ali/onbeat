@@ -1,3 +1,5 @@
+// This file tests the real defaults, including the pause after a select.
+(globalThis as { realSelectPause?: boolean }).realSelectPause = true;
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cloudCaptionsActive,
@@ -44,6 +46,8 @@ describe("settings", () => {
       scanMode: "auto",
       scanMs: 1500,
       dwellMs: 800,
+      longPressMs: 1000,
+      selectDebounceMs: 250,
       offTheRecord: false,
     });
   });
@@ -71,6 +75,8 @@ describe("settings", () => {
       scanMode: "auto",
       scanMs: 1500,
       dwellMs: 800,
+      longPressMs: 1000,
+      selectDebounceMs: 250,
       offTheRecord: false,
     });
     expect(learningTold()).toBe(true);

@@ -179,3 +179,55 @@ describe("voice", () => {
     expect(profileVoice({ id: "x", name: "X", createdAt: 0, voice: odd })).toEqual(DEFAULT_VOICE);
   });
 });
+
+describe("deleting a profile forgets everything kept under its id", () => {
+  it("leaves no key in the profile store, sessionStorage or localStorage for that id, and keeps the other profile's", async () => {
+    const { saveEmergency } = await import("@/harness/emergency/store");
+    const { appendLedger, hashText, setKeepMyWords } = await import("@/harness/ledger/ledger");
+    const { saveEnergy, saveAbility, firstDay } = await import("@/harness/ability/store");
+    const { agentSessionKey } = await import("@/harness/client/session-key");
+    const { saveSession, loadSession } = await import("@/lib/conversation/restore");
+    sessionStorage.clear();
+    localStorage.clear();
+    const kv = memoryKeyValue();
+    const reg = await ProfileRegistry.open(kv);
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    for (const p of [a, b]) {
+      await saveEmergency(p.id, { message: "Help me.", contacts: [{ name: "Sam", phone: "+1 555 0100" }] }, kv);
+      await setKeepMyWords(p.id, true, kv);
+      await appendLedger(p.id, { at: 1, kind: "spoken", how: "typed", aiDrafted: false, textHash: await hashText("hi"), text: "hi" }, kv);
+      await saveEnergy(p.id, "2026-11-01", "low", kv);
+      await saveEnergy(p.id, "2026-11-02", "good", kv);
+      await saveAbility(p.id, { v: 1, typing: "fluent", hands: "two", speech: "none", hearing: "full", vision: "full", reading: "full", input: "switch" }, kv);
+      await firstDay(p.id, "2026-11-01", kv);
+      await kv.set(agentSessionKey(p.id), { messages: ["private"] });
+      await kv.set(`profile:${p.id}`, { notes: [] });
+      sessionStorage.setItem(`onbeat:energy-skipped:${p.id}`, "2026-11-02");
+      localStorage.setItem(`something:${p.id}`, "x");
+    }
+    saveSession({ v: 1, savedAt: Date.now(), profileId: a.id, lines: [{ who: "user", text: "private words", at: 1 }] }, Date.now());
+
+    await reg.remove(a.id);
+
+    const left = (await kv.keys?.()) ?? [];
+    expect(left.filter((k) => k.includes(a.id))).toEqual([]);
+    expect(left.filter((k) => k.includes(b.id)).length).toBeGreaterThanOrEqual(8);
+    expect(Object.keys(sessionStorage).filter((k) => k.includes(a.id))).toEqual([]);
+    expect(Object.keys(localStorage).filter((k) => k.includes(a.id))).toEqual([]);
+    expect(sessionStorage.getItem(`onbeat:energy-skipped:${b.id}`)).toBe("2026-11-02");
+    expect(localStorage.getItem(`something:${b.id}`)).toBe("x");
+    expect(loadSession(Date.now())).toBeNull();
+  });
+
+  it("keeps another profile's saved conversation", async () => {
+    const { saveSession, loadSession } = await import("@/lib/conversation/restore");
+    sessionStorage.clear();
+    const reg = await ProfileRegistry.open(memoryKeyValue());
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    saveSession({ v: 1, savedAt: Date.now(), profileId: b.id, lines: [{ who: "user", text: "keep", at: 1 }] }, Date.now());
+    await reg.remove(a.id);
+    expect(loadSession(Date.now())?.profileId).toBe(b.id);
+  });
+});

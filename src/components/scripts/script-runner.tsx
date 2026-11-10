@@ -14,7 +14,7 @@ interface Props {
   /** Where the ledger is kept. The profile database when left out. */
   kv?: KeyValue;
   /** Says the words out loud. Returns whether they are being said. */
-  onSay: (text: string) => boolean;
+  onSay: (text: string, said?: () => void) => boolean;
   /** The person is done with the script (stopped, or finished and pressed Done). */
   onClose: () => void;
   /** Ends the speech now. */
@@ -89,16 +89,16 @@ export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, sp
 
   const say = () => {
     const text = script.steps[index];
-    if (!onSay(text)) {
-      announce("Couldn't say that. Try again.");
-      return;
-    }
-    // Only a step that is actually being said goes in the ledger. It is the person's prepared line.
-    // Off the record nothing is kept, here as everywhere.
-    if (record) {
+    // The ledger entry is written when the screen says the step was said (see below), not before.
+    const said = () => {
+      if (!record) return;
       void hashText(text)
         .then((textHash) => appendLedger(profileId, { at: Date.now(), kind: "spoken", how: "script", aiDrafted: script.aiDrafted === true, textHash, text }, kv))
         .catch(() => {});
+    };
+    if (!onSay(text, said)) {
+      announce("Couldn't say that. Try again.");
+      return;
     }
     advance(true);
   };

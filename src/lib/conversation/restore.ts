@@ -24,6 +24,16 @@ export function saveSession(snap: SessionSnapshot, now: number): void {
   }
 }
 
+/** Drops the saved conversation if it is this profile's: deleting a profile must not leave its words behind. */
+export function clearSessionOf(profileId: string): void {
+  try {
+    const raw = sessionStorage.getItem(KEY);
+    if (raw !== null && (JSON.parse(raw) as { profileId?: unknown })?.profileId === profileId) sessionStorage.removeItem(KEY);
+  } catch {
+    // Unreadable or blocked: nothing that can be matched to the profile.
+  }
+}
+
 export function clearSession(): void {
   try {
     sessionStorage.removeItem(KEY);

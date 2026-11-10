@@ -6,7 +6,8 @@ const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
 /** Sets up a profile whose abilities are the radio choices given, then gets past the energy question. */
 async function setUpWith(page: Page, abilities: string[], storage: Record<string, string> = {}) {
-  await page.addInitScript((entries) => Object.entries(entries).forEach(([k, v]) => localStorage.setItem(k, v)), storage);
+  // No pause after a select, so these specs can press keys back to back; the pause itself has its own spec below.
+  await page.addInitScript((entries) => Object.entries(entries).forEach(([k, v]) => localStorage.setItem(k, v)), { "onbeat:select-debounce-ms": "0", ...storage });
   await page.goto("/");
   await page.getByLabel("What's your name?").fill("Priya");
   await page.getByRole("button", { name: "Next" }).click();
@@ -81,6 +82,21 @@ test.describe("switch scanning", () => {
     await panel.getByRole("button", { name: "Select", exact: true }).click();
     await expect(panel).toBeHidden();
     await expect(where(page)).toHaveText("Floor lines");
+  });
+
+  test("a bounce of the switch inside the 250 ms pause is one press", async ({ page }) => {
+    await prepare(page);
+    await setUpWith(page, ["A switch"], { "onbeat:scan-mode": "step", "onbeat:select-debounce-ms": "250" });
+    await expect(where(page)).toHaveText("Floor lines");
+    // Two selects at once: the group is entered, and the bounce does not choose its first line.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(100);
+    expect(await spoken(page)).toEqual([]);
+    // A select after the pause counts.
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await spoken(page)).length).toBe(1);
   });
 
   test("auto scan moves by itself and any key selects", async ({ page }) => {

@@ -82,7 +82,7 @@ describe("ReplyList stale replies (UX-05)", () => {
     const onSpeak = vi.fn();
     render(<ReplyList replies={replies} speaking={null} status="ready" onSpeak={onSpeak} onStop={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
-    expect(onSpeak).toHaveBeenCalledWith("Large, please.");
+    expect(onSpeak).toHaveBeenCalledWith("Large, please.", { reply: expect.objectContaining({ text: "Large, please." }) });
   });
 });
 
