@@ -17,6 +17,14 @@ function set(next: boolean) {
   listeners.forEach((cb) => cb());
 }
 
+const startListeners = new Set<() => void>();
+/** The device voice has started speaking. */
+export const noteSpeechStarted = (): void => startListeners.forEach((cb) => cb());
+export function subscribeSpeechStarted(cb: () => void): () => void {
+  startListeners.add(cb);
+  return () => startListeners.delete(cb);
+}
+
 export const soundFailed = (): boolean => failed;
 export const reportSoundFailure = (): void => set(true);
 export const clearSoundFailure = (): void => set(false);

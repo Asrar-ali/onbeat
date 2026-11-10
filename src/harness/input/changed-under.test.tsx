@@ -59,7 +59,7 @@ describe("the reply under the highlight", () => {
     expect(screen.getByRole("button", { name: "Yes." })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Maybe." })).toBeNull();
     key("Enter");
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Yes.");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Yes.", { reply: expect.objectContaining({ text: "Yes." }) });
     key(" ");
     // The highlight left Replies: the new ones are shown.
     expect(screen.getByRole("button", { name: "Maybe." })).toBeInTheDocument();
@@ -106,5 +106,17 @@ describe("a choice that changes under the highlight anyway", () => {
     act(() => void vi.advanceTimersByTime(200));
     key("Enter");
     expect(onNew).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a held reply keeps what it was", () => {
+  it("is spoken with its own Reply (and its source), though the list has moved on", () => {
+    const onSpeak = vi.fn();
+    const ai: Reply = { text: "Yes.", noteIds: [], source: "model" };
+    const { rerender } = render(tree(list([ai, reply("No.")], onSpeak)));
+    key("Enter");
+    rerender(tree(list([reply("Maybe.")], onSpeak)));
+    key("Enter");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Yes.", { reply: ai });
   });
 });

@@ -65,7 +65,7 @@ import {
 } from "@/lib/settings";
 import { SuggestClient } from "@/lib/suggest/client";
 import { guardReactions } from "@/lib/suggest/guard";
-import type { Note } from "@/lib/types";
+import type { Note, Reply } from "@/lib/types";
 import { warmLanguageModel } from "@/lib/llm-warm";
 import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } from "@/lib/voice/browser";
 import { describeVoice, engineOf, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
@@ -73,6 +73,7 @@ import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
 import type { AgentHostState } from "./ask/agent-host";
 import { HandoffBanner } from "./ask/handoff-banner";
+import { subscribeSpeechStarted } from "@/harness/input/sound-state";
 import { OpeningAsk } from "./ask/opening-ask";
 import { ScanRegion } from "@/harness/input/selectable";
 import { StopButton } from "./ask/stop-button";
@@ -242,6 +243,9 @@ function Screen() {
   }, [hearingStatus]);
   /** The floor-bar line or reaction being said now, if that is what it is (see the effect that pauses hearing). */
   const overTheirTalk = useRef<string | null>(null);
+  /** The line being spoken now, and lines the device voice is saying in place of a voice clip. */
+  const speakingNow = useRef("");
+  const fellBack = useRef(new Set<string>());
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getServerSettings);
   const [gaps, setGaps] = useState<number[]>(() => (typeof window === "undefined" ? [] : loadGaps()));
   // The response gap is a timing like the rest of the measurement log: kept only while that is on.
@@ -254,11 +258,18 @@ function Screen() {
     const offs = [
       voice.on("progress", setVoiceProgress),
       voice.on("start", (text) => {
+        speakingNow.current = text;
         dispatch({ type: "speakStart", id: crypto.randomUUID(), text, at: Date.now() });
         navigator.vibrate?.(40);
       }),
       voice.on("audioStart", () => logEvent({ type: "audio_start", at: Date.now() })),
       voice.on("end", (text) => dispatch({ type: "speakEnd", text })),
+      // A voice clip counts as started when its audio does, unless the device voice is saying it instead; the device voice says so itself.
+      voice.on("fallback", (text) => fellBack.current.add(text)),
+      voice.on("audioStart", (text) => {
+        if (!fellBack.current.delete(text)) dispatch({ type: "speakConfirmed", text });
+      }),
+      subscribeSpeechStarted(() => dispatch({ type: "speakConfirmed", text: speakingNow.current })),
       voice.on("waiting", setVoiceWaiting),
       // When the day's allowance is gone, "wasn't ready in time" would be wrong: say that it is used up.
       voice.on("fallback", (text) => dispatch({ type: "lineNote", text, note: voice.capped ? VOICE_FALLBACK_USED_UP : VOICE_FALLBACK })),
@@ -472,7 +483,9 @@ function Screen() {
 
   const recordSpoken = useSpokenLedger({ profileId: activeProfileId, offTheRecord: settings.offTheRecord });
   const speak = useCallback(
-    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean; ledgered?: boolean; onSaid?: () => void }): boolean => {
+    (text: string, opts?: { isReaction?: boolean; quick?: boolean; floor?: boolean; savePhrase?: boolean; ledgered?: boolean; onSaid?: () => void; reply?: Reply }): boolean => {
+      // The reply tapped, if it was one: it may no longer be in state.replies (the list was held while a switch highlight was on it).
+      const tapped = opts?.reply;
       const t = text.trim();
       // Whether the line is being said, for callers that record it.
       if (!t || !voice) return false;
@@ -490,15 +503,20 @@ function Screen() {
       // only with "keep my words" (the ledger drops them otherwise). Not off the record, and not twice for a
       // line the words composer or the script runner has already recorded.
       if (!opts?.ledgered) {
-        const how = ledgerHow(opts, t, state.replies);
+        const how = ledgerHow(opts, t, tapped ? [tapped] : state.replies);
         void said.then(() => recordSpoken(t, how), () => {});
       } else void said.then(() => opts?.onSaid?.(), () => {});
+      // It was said (or stopped by the person): others may see it. If the device could not play it, it says "Not played".
+      void said.then(
+        () => dispatch({ type: "speakConfirmed", text: t }),
+        () => dispatch({ type: "speakFailed", text: t }),
+      );
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
       if (opts?.isReaction) return true;
       // A reply tapped as it is came from the notes, maybe with an invented detail, and a
       // quick phrase was made on purpose: only the user's own new words are learned from.
-      if (!opts?.quick && !state.replies.some((r) => r.text.trim() === t)) void learning.session?.addLine({ speaker: "user", text: t, ...lineContext() });
+      if (!opts?.quick && !tapped && !state.replies.some((r) => r.text.trim() === t)) void learning.session?.addLine({ speaker: "user", text: t, ...lineContext() });
       // Sentences the AI made from keywords are not the person's own phrases, and would become style examples.
       // Off the record, nothing the person says is kept in their phrases either.
       if (opts?.savePhrase === false || settings.offTheRecord) return true;
@@ -568,8 +586,10 @@ function Screen() {
   const pickedPartner = (state.partnerId && memory?.getNote(state.partnerId)?.entities[0]) || undefined;
   const partnerName = pickedPartner ?? "Other person";
   // The partner view (QR code): shares captions and the lines said while a room is open, never off the record.
+  // Your lines are shown to the other person and kept for a reload only once they were said: not while they wait to start, not if the device could not play them.
+  const sayable = useMemo(() => state.turns.filter((t) => !state.pendingSpeech.includes(t.id) && !state.notPlayed[t.id]), [state.turns, state.pendingSpeech, state.notPlayed]);
   const partnerRoom = usePartnerRoom({
-    turns: state.turns,
+    turns: sayable,
     partial: state.partnerPartial,
     typed: state.typed,
     offTheRecord: settings.offTheRecord,
@@ -629,7 +649,7 @@ function Screen() {
   // A reload brings the conversation back for a few minutes. Lines put back were learned from before.
   const { discard: discardSession } = useSessionRestore({
     profileId: memory ? memoryOwner : null,
-    state,
+    state: { turns: sayable, placeId: state.placeId, partnerId: state.partnerId },
     dispatch,
     offTheRecord: settings.offTheRecord,
     hasNote: (id) => !!memory?.getNote(id),
@@ -1321,6 +1341,11 @@ function Screen() {
             speaking={state.speaking}
             waiting={voiceWaiting}
             lineNotes={state.lineNotes}
+            notPlayed={state.notPlayed}
+            onTryAgain={(turn) => {
+              dispatch({ type: "dropTurn", id: turn.id });
+              speak(turn.text, { quick: true, savePhrase: false });
+            }}
             onStop={stop}
             onNewConversation={wide ? newConversation : undefined}
             captionSize={settings.captionSize}

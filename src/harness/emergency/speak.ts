@@ -77,7 +77,7 @@ export function speakEmergency(message: string, lang: string, onEnd?: () => void
     };
     // Nothing started: some browsers neither speak nor say why.
     watchdog = setTimeout(() => {
-      if (speechSynthesis.speaking) return;
+      if (typeof speechSynthesis === "undefined" || speechSynthesis.speaking) return;
       utterance.onend = null;
       utterance.onerror = null;
       if (retry) return failed();

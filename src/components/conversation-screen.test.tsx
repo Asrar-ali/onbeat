@@ -2375,6 +2375,61 @@ describe("a line the device could not play", () => {
   });
 });
 
+describe("a line the device could not play, on screen", () => {
+  const savedLines = () => (JSON.parse(sessionStorage.getItem("onbeat.session") ?? "null") as { lines: { text: string }[] } | null)?.lines.map((l) => l.text) ?? [];
+  const failingSpeak = (text: string) => {
+    h.emit("start", text);
+    return Promise.reject(new Error("speech failed"));
+  };
+
+  it("shows Not played with Try again, keeps it out of a reload, and Try again says it once", async () => {
+    const realSpeak = h.voice.speak;
+    const realOk = async (text: string) => {
+      h.emit("start", text);
+      h.emit("audioStart", text);
+    };
+    try {
+      await setUpPriya();
+      await partnerSays("What size?");
+      answer("Large, please.");
+      h.voice.speak = failingSpeak;
+      await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+      expect(await screen.findByText("Not played")).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 450));
+      expect(savedLines()).not.toContain("Large, please.");
+      h.voice.speak = realOk;
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByText("Not played")).toBeNull());
+      await waitFor(() => expect(savedLines()).toContain("Large, please."));
+      expect(savedLines().filter((l) => l === "Large, please.")).toHaveLength(1);
+    } finally {
+      h.voice.speak = realSpeak;
+    }
+  });
+
+  it("is not kept for a reload until it started", async () => {
+    const realSpeak = h.voice.speak;
+    let finish: () => void = () => {};
+    try {
+      await setUpPriya();
+      await partnerSays("What size?");
+      answer("Large, please.");
+      h.voice.speak = (text: string) => {
+        h.emit("start", text);
+        return new Promise<void>((resolve) => (finish = resolve));
+      };
+      await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+      await new Promise((r) => setTimeout(r, 450));
+      expect(savedLines()).not.toContain("Large, please.");
+      act(() => h.emit("audioStart", "Large, please."));
+      await waitFor(() => expect(savedLines()).toContain("Large, please."));
+      finish();
+    } finally {
+      h.voice.speak = realSpeak;
+    }
+  });
+});
+
 describe("a switch user reaches the whole of every screen", () => {
   const key = (k: string) => fireEvent.keyDown(document.body, { key: k, code: k === " " ? "Space" : k });
   const where = () => document.querySelector('[aria-label="Switch controls"] [role=status]')?.textContent ?? "";

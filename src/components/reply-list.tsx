@@ -26,7 +26,8 @@ interface Props {
    * at the same height, but they can't be chosen (UX-05).
    */
   stale?: boolean;
-  onSpeak: (text: string) => void;
+  /** The reply itself comes with its text, so a reply held on screen after the list moved on is still known for what it was. */
+  onSpeak: (text: string, opts?: { reply?: Reply }) => void;
   onStop: () => void;
   /** A pointer or the keyboard reached a reply: its voice clip can be made ahead of the tap. */
   onPrefetch?: (text: string) => void;
@@ -122,7 +123,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   // Disabled (so a switch or dwell skips it too) until replies for the current line arrive.
                   disabled={stale}
                   aria-disabled={stale || undefined}
-                  onSelect={() => (isSpeaking ? onStop() : onSpeak(reply.text))}
+                  onSelect={() => (isSpeaking ? onStop() : onSpeak(reply.text, { reply }))}
                   // A touch also comes first as a pointer, a moment before the tap.
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}

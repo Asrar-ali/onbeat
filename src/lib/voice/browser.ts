@@ -2,7 +2,7 @@ import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
 import { DEFAULT_VOICE, engineOf, speedValue, voiceId, type VoiceChoice, type EngineChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
-import { clearSoundFailure, reportSoundFailure, SPEECH_START_MS } from "@/harness/input/sound-state";
+import { clearSoundFailure, noteSpeechStarted, reportSoundFailure, SPEECH_START_MS } from "@/harness/input/sound-state";
 import { AFTER_CANCEL_MS, canSpeak, localVoice, STOPPED } from "@/harness/emergency/speak";
 import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
@@ -131,11 +131,12 @@ export function browserBasicSpeech(lang = en.bcp47): BasicSpeech {
           utterance.onstart = () => {
             clearTimeout(timer);
             clearSoundFailure();
+            noteSpeechStarted();
           };
           utterance.onend = () => finish();
           utterance.onerror = (e) => finish(!STOPPED.has((e as SpeechSynthesisErrorEvent | undefined)?.error ?? ""));
           timer = setTimeout(() => {
-            if (speechSynthesis.speaking) return;
+            if (typeof speechSynthesis === "undefined" || speechSynthesis.speaking) return;
             speechSynthesis.cancel();
             finish(true);
           }, SPEECH_START_MS);
