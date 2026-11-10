@@ -209,20 +209,49 @@ const scriptPrepare: ToolDef<z.infer<typeof ScriptPrepareArgs>, never> = {
 };
 
 export { PHONE };
+
+const NUMBER_IN_TEXT = /\+?\d[\d\s().-]*\d/g;
+/** Numbers anyone may dial in an emergency: public, not made up. */
+const EMERGENCY = new Set(["911", "112", "999"]);
+const digitsOf = (s: string) => s.replace(/\D/g, "");
+
+/**
+ * True when the digits of a phone number are in something real: what the person typed or saved, their
+ * notes (contacts included), or a document or another person's words they were warned about. Each
+ * text is read alone, so two nearby numbers are never joined. A number with or without its country
+ * code counts as the same one.
+ */
+export function phoneGrounded(to: string, ctx: ToolContext): boolean {
+  const d = digitsOf(to);
+  if (EMERGENCY.has(d)) return true;
+  const texts = [...ctx.userTexts, ...(ctx.ownWords ?? []), ...ctx.notes.map((n) => n.text), ...ctx.untrustedTexts, ctx.partnerSaid];
+  return texts.some((t) =>
+    (t.match(NUMBER_IN_TEXT) ?? []).some((m) => {
+      const s = digitsOf(m);
+      return s === d || (Math.min(s.length, d.length) >= 7 && (s.endsWith(d) || d.endsWith(s)));
+    }),
+  );
+}
+
+/** Refuses a number the model made up. */
+export function checkPhone(to: string | undefined, ctx: ToolContext): void {
+  if (!to || !PHONE.test(to)) throw new ToolError("That needs a phone number. Ask the person for it.");
+  if (!phoneGrounded(to, ctx)) throw new ToolError("That number is not one the person gave or saved. Ask the person for the number.");
+}
 const EMAIL = /^[^\s@?&#/:,;]+@[^\s@?&#/:,;]+\.[^\s@?&#/:,;]+$/;
 
 /** The link the person's device opens. Only phone numbers and email addresses are let into it. */
-function handoffHref(a: z.infer<typeof HandoffShareArgs>): string | undefined {
+function handoffHref(a: z.infer<typeof HandoffShareArgs>, ctx: ToolContext): string | undefined {
   const enc = encodeURIComponent;
   const need = (ok: boolean, what: string) => {
     if (!ok) throw new ToolError(`That needs ${what}. Ask the person for it.`);
   };
   switch (a.kind) {
     case "sms":
-      need(!!a.to && PHONE.test(a.to), "a phone number");
+      checkPhone(a.to, ctx);
       return `sms:${a.to!.replace(/[^\d+]/g, "")}?body=${enc(a.text)}`;
     case "call":
-      need(!!a.to && PHONE.test(a.to), "a phone number");
+      checkPhone(a.to, ctx);
       return `tel:${a.to!.replace(/[^\d+]/g, "")}`;
     case "email":
       need(!!a.to && EMAIL.test(a.to), "an email address");
@@ -241,8 +270,8 @@ const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
   args: HandoffShareArgs,
   // The words leave the device: each sentence is tagged on the card, and only ticked ones go. A title they didn't give is "Message".
   normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Message", ctx), text: ownFirst(a.text, ctx).text }),
-  async precheck(args) {
-    handoffHref(args);
+  async precheck(args, ctx) {
+    handoffHref(args, ctx);
   },
   lines: (a, ctx) => draftLines(a.text, sentences, ctx?.userTexts ?? []),
   notice: (a, ctx) => draftNotice(a.text, ctx),
@@ -252,8 +281,8 @@ const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
     const lines = [`Title: ${a.title}`, "", a.text];
     return (to && a.to ? [`${to} ${a.to}`, ...lines] : lines).join("\n");
   },
-  async run(args) {
-    const href = handoffHref(args);
+  async run(args, ctx) {
+    const href = handoffHref(args, ctx);
     return href ? { kind: args.kind, href, title: args.title, text: args.text } : { kind: args.kind, title: args.title, text: args.text };
   },
   summary(a) {

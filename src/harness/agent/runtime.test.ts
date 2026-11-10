@@ -158,7 +158,7 @@ describe("runAgentTurn", () => {
   it("puts the whole outgoing message on the approval card", async () => {
     const long = { kind: "sms", to: "555 0100", title: "Physio questions", text: "Can I start walking practice? Can we try the stairs with the rail? Can you write the plan down for me, please?" };
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", long), finish("tool-calls")]]) });
-    const ask = (await collect(request())).find((e) => e.t === "needs_approval");
+    const ask = (await collect(request({ notes: [{ id: "n9", kind: "person", text: "Front desk: 555 0100" }] }))).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action.preview).toBe(`Text message to 555 0100\nTitle: Message\n\nHelp me prepare for my physio appointment tomorrow\n${long.text}`);
     expect(ask.action.items).toHaveLength(4);
@@ -466,7 +466,7 @@ describe("the no-invention gate (UX-01)", () => {
     for (const [tool, args] of cases) {
       models.length = 0;
       models.push({ entry: entry("a"), model: scripted([[call("c1", tool, args), finish("tool-calls")]]) });
-      const ask = (await collect({ ...raj(), policy: { read: "auto", draft: "auto", local: "auto" } })).find((e) => e.t === "needs_approval");
+      const ask = (await collect({ ...raj(), notes: [{ id: "n9", kind: "person", text: "Mia: 0412 345 678" }], policy: { read: "auto", draft: "auto", local: "auto" } })).find((e) => e.t === "needs_approval");
       if (ask?.t !== "needs_approval") throw new Error(`expected approval for ${tool}`);
       expect(ask.action.items?.at(-1)?.source, tool).toBe("added");
     }
@@ -483,7 +483,7 @@ describe("the no-invention gate (UX-01)", () => {
   it("does not tick lines from the saved emergency message: only a whole typed turn is the person's (round 5)", async () => {
     const sms = { kind: "sms", to: "0412 345 678", title: "Help", text: "I need help. I can't speak well. My arm hurts." };
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", sms), finish("tool-calls")]]) });
-    const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
+    const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [{ id: "n9", kind: "person", text: "Mia: 0412 345 678" }] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
     const ask = (await collect(req)).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added", "added"]);

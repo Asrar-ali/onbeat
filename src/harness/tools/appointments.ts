@@ -6,7 +6,7 @@ import { dayInWords, parseLocal, whenInWords } from "@/lib/local-time";
 import { normalize, tokenize } from "@/lib/text";
 import type { ReviewLine } from "@/harness/policy/lines";
 import { groundLine } from "@/harness/policy/grounding";
-import { checkWords, groundSources, keptLines, PHONE, plainTitle, reviewLines, short, ToolError } from "./core";
+import { checkPhone, checkWords, groundSources, keptLines, plainTitle, reviewLines, short, ToolError } from "./core";
 import { registerTool } from "./registry";
 
 /**
@@ -313,15 +313,15 @@ const handoffCall: ToolDef<z.infer<typeof HandoffCallArgs>, Handoff> = {
   // The lines are tagged on the card and only ticked ones are kept; a title the person didn't give is "Phone call".
   normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Phone call", ctx) }),
   async precheck(args, ctx) {
-    if (!PHONE.test(args.to)) throw new ToolError("That needs a phone number. Ask the person for it.");
+    checkPhone(args.to, ctx);
     checkWords(args.script, ctx.maxReplyWords);
   },
   lines: (a) => a.script,
   withLines: (a, kept) => ({ ...a, script: keptLines(kept) }),
   preview: (a) => [`Call ${a.to}`, `Title: ${a.title}`, "", "What you can say:", numbered(a.script)].join("\n"),
   summary: (a) => `Call ${a.to} from your phone. Your lines are ready.`,
-  async run(args) {
-    if (!PHONE.test(args.to)) throw new ToolError("That needs a phone number. Ask the person for it.");
+  async run(args, ctx) {
+    checkPhone(args.to, ctx);
     return { kind: "call", href: `tel:${args.to.replace(/[^\d+]/g, "")}`, title: args.title, text: numbered(args.script) };
   },
 };

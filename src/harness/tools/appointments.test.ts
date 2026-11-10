@@ -13,7 +13,7 @@ const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
     { id: "n1", kind: "about-me", text: "I take baclofen 10 mg for stiffness in my right leg." },
     { id: "n2", kind: "routine", text: "Physio with Priya on Tuesdays." },
   ],
-  userTexts: ["I told Dr. Patel that swallowing is harder at dinner.", "She wants to see me again in two weeks."],
+  userTexts: ["I told Dr. Patel that swallowing is harder at dinner.", "She wants to see me again in two weeks.", "The pharmacy is +1 (555) 010-0100."],
   untrustedTexts: [],
   partnerSaid: "",
   pack: "doctor",
@@ -321,6 +321,14 @@ describe("handoff.call", () => {
     });
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+
+  it("refuses a number nobody gave, with a plain ask", async () => {
+    const err = await run("handoff.call", { ...args, to: "555 999 1234" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ToolError);
+    expect((err as Error).message).toContain("Ask the person for the number.");
+    const t = getTool("handoff.call")!;
+    await expect(t.precheck!(t.args.parse({ ...args, to: "555 999 1234" }), ctx())).rejects.toThrow(/Ask the person for the number/);
   });
 
   it("refuses a number that is not one", async () => {
