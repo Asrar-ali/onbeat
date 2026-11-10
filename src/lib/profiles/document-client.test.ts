@@ -7,12 +7,12 @@ const reply = (status: number, body: unknown) => vi.fn().mockResolvedValue(new R
 describe("notesFromDocument", () => {
   it("returns the notes", async () => {
     const r = await notesFromDocument(file, reply(200, { notes: [{ kind: "about-me", text: "Hi" }], truncated: false }));
-    expect(r).toEqual({ ok: true, notes: [{ kind: "about-me", text: "Hi" }], truncated: false });
+    expect(r).toEqual({ ok: true, notes: [{ kind: "about-me", text: "Hi" }], truncated: false, documentDate: null });
   });
 
   it("passes on how many items were not suggested", async () => {
     const r = await notesFromDocument(file, reply(200, { notes: [{ kind: "about-me", text: "Hi" }], truncated: false, notSuggested: 4 }));
-    expect(r).toEqual({ ok: true, notes: [{ kind: "about-me", text: "Hi" }], truncated: false, notSuggested: 4 });
+    expect(r).toEqual({ ok: true, notes: [{ kind: "about-me", text: "Hi" }], truncated: false, notSuggested: 4, documentDate: null });
   });
 
   it("checks size and type before sending", async () => {
@@ -50,5 +50,14 @@ describe("notesFromDocument", () => {
     expect(await notesFromDocument(file, f as unknown as typeof fetch)).toMatchObject({ ok: true });
     expect(f).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("notesFromDocument: the document's date", () => {
+  it("passes on the document's own date and ignores anything that is not a date", async () => {
+    const ok = await notesFromDocument(file, reply(200, { notes: [{ kind: "about-me", text: "Hi" }], documentDate: "2026-09-23" }));
+    expect(ok).toMatchObject({ ok: true, documentDate: "2026-09-23" });
+    const bad = await notesFromDocument(file, reply(200, { notes: [{ kind: "about-me", text: "Hi" }], documentDate: "yesterday" }));
+    expect(bad).toMatchObject({ ok: true, documentDate: null });
   });
 });

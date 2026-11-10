@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { DOCUMENT_ACCEPT, notesFromDocument, type DocumentResult } from "@/lib/profiles/document-client";
+import { documentLabel } from "@/lib/profiles/document-notes";
 import type { DraftNote } from "@/lib/profiles/notes";
 import { fieldLabel, hint, primaryButton, quietButton, secondaryButton, textArea } from "./ui";
 
@@ -10,13 +11,14 @@ interface Props {
   onSave: (drafts: DraftNote[]) => void;
   onCancel: () => void;
   readDocument?: (file: File) => Promise<DocumentResult>;
-  /** The date the document was read, for the source line (tests). */
-  now?: Date;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "4 Nov 2026", the same in every browser. */
-const dayText = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+/** "2026-09-23" as "23 Sep 2026", the same in every browser. */
+const dayText = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+};
 
 export const draftLabel = (d: DraftNote) => (d.name && !d.text.toLowerCase().includes(d.name.toLowerCase()) ? `${d.name}: ${d.text}` : d.text);
 
@@ -26,16 +28,16 @@ interface Review {
   edited: boolean[];
   truncated: boolean;
   notSuggested: number;
-  /** "From discharge.txt, 4 Nov 2026." */
+  /** "From your letter, 23 Sep 2026.": the document's own date, never today's. */
   source: string;
 }
 
 /**
  * Notes suggested from a document. OnBeat wrote them, so none is kept until the person ticks it
  * (a supporter can read them aloud; the person chooses). Each says where it came from and can be
- * edited first; an edited note is the person's own words and is ticked.
+ * edited first; an edited note stays unticked until the person ticks it.
  */
-export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocument, now }: Props) {
+export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocument }: Props) {
   const id = useId();
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +60,7 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
         edited: result.notes.map(() => false),
         truncated: result.truncated,
         notSuggested: result.notSuggested ?? 0,
-        source: `From ${file.name}, ${dayText(now ?? new Date())}.`,
+        source: `From ${documentLabel(file.name)}, ${result.documentDate ? dayText(result.documentDate) : "date not found"}.`,
       });
     } else setError(result.message);
   };
@@ -94,7 +96,7 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
                       style={size}
                       disabled={!editing.text.trim()}
                       onClick={() => {
-                        set(i, { draft: { ...d, text: editing.text.trim() }, kept: true, edited: true });
+                        set(i, { draft: { ...d, text: editing.text.trim() }, kept: false, edited: true });
                         setEditing(null);
                       }}
                     >
@@ -136,7 +138,7 @@ export function DocumentImport({ onSave, onCancel, readDocument = notesFromDocum
         </ul>
         {review.notSuggested > 0 && (
           <p className="text-body">
-            {review.notSuggested === 1 ? "1 more item in the document was not suggested." : `${review.notSuggested} more items in the document were not suggested.`}
+            {review.notSuggested === 1 ? "1 more item was not suggested." : `${review.notSuggested} more items were not suggested.`} Medicines and doses are left for you to add.
           </p>
         )}
         <div className="flex flex-wrap gap-3">
