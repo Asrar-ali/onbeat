@@ -157,9 +157,9 @@ test("place and person change in a sheet, and Settings is in the menu", async ({
   await startWithMaya(page);
   await page.getByRole("button", { name: /^Where and who/ }).click();
   const sheet = page.getByRole("dialog", { name: "Where and who" });
-  await sheet.getByLabel("Talking with").selectOption({ label: "Someone new" });
+  await sheet.getByLabel("Talking with").selectOption({ label: "Who are you with?" });
   await sheet.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("button", { name: "Where and who: Blue Door Café, Someone new" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Where and who: Blue Door Café, Who are you with?" })).toBeVisible();
 
   await page.getByRole("button", { name: "Demo: Maya" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();

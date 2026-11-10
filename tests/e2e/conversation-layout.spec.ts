@@ -8,7 +8,7 @@ async function firstRun(page: Page) {
   const press = (name: string) => page.getByRole("button", { name, exact: true }).first();
   await press("Next").click();
   for (let i = 0; i < 8 && !(await page.getByLabel("Type a reply").isVisible().catch(() => false)); i++) {
-    for (const name of ["Skip", "Next", "Finish"]) {
+    for (const name of ["Skip these questions", "Skip", "Next", "Finish"]) {
       if (await press(name).isVisible().catch(() => false)) {
         await press(name).click();
         break;
@@ -97,7 +97,7 @@ for (const [width, height] of [
       await expect(emergency).toBeVisible();
       await expect(emergency).toContainText("Emergency");
       const where = page.getByRole("button", { name: /^Where and who/ });
-      for (const name of ["No place set", "Someone new"]) {
+      for (const name of ["Add a place", "Who are you with?"]) {
         const span = where.locator("span", { hasText: name }).last();
         const fits = await span.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1);
         expect(fits, `${name} is cut`).toBe(true);

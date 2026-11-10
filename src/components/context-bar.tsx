@@ -26,11 +26,11 @@ interface Props {
 const nameOf = (n: Note) => n.entities[0] ?? n.text;
 const nameOfPlace = (p: Props) => {
   const place = p.places.find((x) => x.id === p.placeId);
-  return place ? nameOf(place) : "No place set";
+  return place ? nameOf(place) : "Add a place";
 };
 const nameOfPerson = (p: Props) => {
   const person = p.people.find((x) => x.id === p.partnerId);
-  return person ? nameOf(person) : "Someone new";
+  return person ? nameOf(person) : "Who are you with?";
 };
 const field = "min-h-12 w-full rounded-control border-2 border-muted bg-raised px-3 text-body text-ink";
 
@@ -62,7 +62,7 @@ const overSelect = "absolute inset-0 size-full cursor-pointer opacity-0";
 function PlaceSelect({ places, placeId, partnerId, onChange, className, ariaLabel }: Props & { className: string; ariaLabel?: string }) {
   return (
     <select aria-label={ariaLabel} className={className} value={placeId ?? ""} onChange={(e) => onChange(e.target.value || undefined, partnerId)}>
-      <option value="">No place set</option>
+      <option value="">Add a place</option>
       {places.map((p) => (
         <option key={p.id} value={p.id}>
           {nameOf(p)}
@@ -75,7 +75,7 @@ function PlaceSelect({ places, placeId, partnerId, onChange, className, ariaLabe
 function PersonSelect({ people, placeId, partnerId, onChange, className, ariaLabel }: Props & { className: string; ariaLabel?: string }) {
   return (
     <select aria-label={ariaLabel} className={className} value={partnerId ?? ""} onChange={(e) => onChange(placeId, e.target.value || undefined)}>
-      <option value="">Someone new</option>
+      <option value="">Who are you with?</option>
       {people.map((p) => (
         <option key={p.id} value={p.id}>
           {nameOf(p)}
@@ -93,7 +93,8 @@ function PersonSelect({ people, placeId, partnerId, onChange, className, ariaLab
 export function SituationChip({ packId, onPack, compact = false }: { packId?: string; onPack: (id: string | undefined) => void; compact?: boolean }) {
   const label = packById(packId)?.label;
   return (
-    <div title={label ? `Situation: ${label}` : "Situation"} className="relative flex shrink-0 items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
+    // Alone in the side gutter (compact) it is outside the top bar, so it is its own landmark.
+    <div role={compact ? "region" : undefined} aria-label={compact ? "Situation picker" : undefined} title={label ? `Situation: ${label}` : "Situation"} className="relative flex shrink-0 items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
       <div
         aria-hidden="true"
         className={`pointer-events-none flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border-2 px-3 text-body font-semibold shadow-lift ${

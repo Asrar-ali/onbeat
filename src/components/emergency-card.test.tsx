@@ -101,7 +101,7 @@ describe("EmergencyButton", () => {
     render(<EmergencyButton card={card} locale="en-CA" />);
     await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
     cancel.mockClear();
-    await userEvent.click(screen.getByRole("button", { name: "Close emergency card" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(cancel).toHaveBeenCalled();
   });
 
@@ -110,6 +110,25 @@ describe("EmergencyButton", () => {
     render(<EmergencyButton card={{ ...card, contacts: [] }} />);
     await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
     expect(screen.getByRole("link", { name: "Call 000" })).toBeVisible();
+  });
+});
+
+describe("the open card", () => {
+  it("has one way to close it, the word button", async () => {
+    render(<EmergencyButton card={card} locale="en-CA" />);
+    await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
+    expect(screen.getAllByRole("button", { name: /^Close/ })).toHaveLength(1);
+  });
+
+  it("fills 911 with the cue colour and its own text colour, and a contact with the raised fill and ink", async () => {
+    render(<EmergencyButton card={card} locale="en-CA" />);
+    await userEvent.click(screen.getByRole("button", { name: "Emergency" }));
+    const call = screen.getByRole("link", { name: "Call 911" });
+    expect(call).toHaveClass("bg-cue", "text-on-cue");
+    expect(call).not.toHaveClass("bg-raised");
+    const contact = screen.getByRole("link", { name: "Call Sam" });
+    expect(contact).toHaveClass("bg-raised", "text-ink");
+    expect(contact).not.toHaveClass("bg-cue");
   });
 });
 

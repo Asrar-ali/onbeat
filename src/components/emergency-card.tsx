@@ -10,8 +10,10 @@ import { useFirstSessions } from "@/lib/first-sessions";
 import { Sheet } from "./sheet";
 import { primaryButton, secondaryButton } from "./ui";
 
-const callLink =
-  "flex min-h-16 items-center gap-3 rounded-control border-2 border-ink bg-raised px-5 text-reply font-bold shadow-lift";
+// The fill and its text are chosen together: 911 is the cue fill with its own text colour, a contact is the raised fill with ink.
+const callBase = "flex min-h-16 items-center gap-3 rounded-control border-2 border-ink px-5 text-reply font-bold shadow-lift";
+const callLink = `${callBase} bg-raised text-ink`;
+const call911 = `${callBase} bg-cue text-on-cue`;
 
 /** How long "Press again to call" stays open. */
 const CONFIRM_MS = 4000;
@@ -59,7 +61,7 @@ export function CallEmergency({ number }: { number: string }) {
         setAsking(true);
         timer.current = setTimeout(() => setAsking(false), CONFIRM_MS);
       }}
-      className={`${callLink} bg-cue text-on-cue`}
+      className={call911}
     >
       <PhoneCall aria-hidden="true" size={28} weight="fill" />
       <span aria-live="polite">{asking ? ask : `Call ${number}`}</span>
@@ -130,7 +132,7 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
         }}
         title="Emergency"
         closeLabel="Close emergency card"
-        closeScansLast
+        headerClose={false}
       >
         <p className="text-caption font-bold break-words">{card.message}</p>
         {!deviceCanSpeak && <p className="text-body font-bold">This device can&apos;t speak. Show this screen.</p>}

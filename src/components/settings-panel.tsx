@@ -1,5 +1,6 @@
 "use client";
 
+import { CaretDown } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { CAPTION_SIZES, FLOOR_TONES, THEMES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
@@ -45,6 +46,16 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Stop speaking, or clear the text box"],
 ];
 
+/** One part of Settings: a heading (when it has none of its own) over its controls, 24 px apart. */
+function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-6">
+      {title && <h2 className="text-section font-bold">{title}</h2>}
+      {children}
+    </div>
+  );
+}
+
 /** A short choice shown as joined segments. They are still radio buttons: arrow keys, names and the screen reader's "1 of n" all work. */
 function Segmented<T extends string>({
   legend,
@@ -54,6 +65,7 @@ function Segmented<T extends string>({
   labels,
   onChange,
   describedBy,
+  stackNarrow = false,
   children,
 }: {
   legend: string;
@@ -64,6 +76,8 @@ function Segmented<T extends string>({
   labels: Record<T, string>;
   onChange: (next: T) => void;
   describedBy?: string;
+  /** One segment per row on a phone, so a long name never wraps to three lines. */
+  stackNarrow?: boolean;
   children?: ReactNode;
 }) {
   const legendId = `${name}-legend`;
@@ -73,7 +87,10 @@ function Segmented<T extends string>({
       <p id={legendId} className="mb-1 text-label font-bold">
         {legend}
       </p>
-      <div className="grid gap-1 rounded-card border border-edge bg-ground p-1" style={{ gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))` }}>
+      <div
+        className={`grid gap-1 rounded-card border-2 border-edge-strong bg-ground p-1 ${stackNarrow ? "max-sm:grid-cols-1!" : ""}`}
+        style={{ gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))` }}
+      >
         {order.map((k) => (
           <label
             key={k}
@@ -174,14 +191,16 @@ export function SettingsPanel({
   onClearStats,
 }: Props) {
   return (
-    // Hairlines between the groups, and one rhythm: 24 px above and below each.
-    <div className="flex flex-col divide-y divide-edge [&>*]:py-6 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-      <Segmented legend="Theme" name="theme" value={theme} order={THEMES} labels={THEME_LABELS} onChange={onTheme} />
+    <div className="flex flex-col gap-8">
+      <SettingsGroup title="Look">
+      <Segmented stackNarrow legend="Theme" name="theme" value={theme} order={THEMES} labels={THEME_LABELS} onChange={onTheme} />
       <Segmented legend="Caption size" name="caption-size" value={captionSize} order={CAPTION_SIZES} labels={SIZE_LABELS} onChange={onCaptionSize} describedBy="caption-size-hint">
         <p id="caption-size-hint" className="text-label text-muted">
           Changes the other person&apos;s captions and the lines in the conversation.
         </p>
       </Segmented>
+      </SettingsGroup>
+      <SettingsGroup title="Voice">
       {onVoice && (
         <div className="flex flex-col gap-1">
           <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2">
@@ -234,6 +253,54 @@ export function SettingsPanel({
           </div>
         ))}
       </div>
+      </SettingsGroup>
+      {emergency && onEmergency && <EmergencyEditor key={emergencyFor} card={emergency} onSave={onEmergency} />}
+      {!emergency && emergencyUnreadable && onEmergencyRetry && (
+        <section aria-labelledby="emergency-unreadable" className="flex flex-col gap-3">
+          <h2 id="emergency-unreadable" className="text-label font-bold">
+            Emergency card
+          </h2>
+          <p role="alert" className="text-body font-bold">
+            Couldn&apos;t open your emergency card. Try again.
+          </p>
+          <button type="button" onClick={onEmergencyRetry} className={`${secondaryButton} self-start`}>
+            Try again
+          </button>
+        </section>
+      )}
+      <details className="group/more flex flex-col gap-6 rounded-card border-2 border-edge-strong p-4 open:pb-6">
+        <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 text-reply font-bold">
+          More settings
+          <CaretDown aria-hidden="true" size={22} weight="bold" className="shrink-0 transition-transform group-open/more:rotate-180" />
+        </summary>
+        <SettingsGroup>
+      {ability && onAbility && (
+        <section aria-labelledby="abilities-heading" className="flex flex-col gap-4">
+          <h2 id="abilities-heading" className="text-label font-bold">
+            Abilities
+          </h2>
+          <div className="flex flex-col gap-1">
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+              <input
+                type="checkbox"
+                checked={ability.reading !== "full"}
+                onChange={(e) => onAbility({ ...ability, reading: e.target.checked ? "short" : "full" })}
+                aria-describedby="simple-language-hint"
+                className="size-6 shrink-0 accent-ink"
+              />
+              Fewer, simpler replies
+            </label>
+            <p id="simple-language-hint" className="text-label text-muted">
+              Replies are kept to fewer words, so there is less to read.
+            </p>
+          </div>
+          <p className="text-label text-muted">OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
+          <AbilityFields value={ability} onChange={onAbility} idPrefix="settings-ability" />
+          <InputSettings input={ability.input} />
+        </section>
+      )}
+        </SettingsGroup>
+        <SettingsGroup title="Replies and keys">
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
@@ -260,45 +327,6 @@ export function SettingsPanel({
           </p>
         </div>
       )}
-      {ability && onAbility && (
-        <section aria-labelledby="abilities-heading" className="flex flex-col gap-4">
-          <h2 id="abilities-heading" className="text-label font-bold">
-            Abilities
-          </h2>
-          <div className="flex flex-col gap-1">
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-              <input
-                type="checkbox"
-                checked={ability.reading !== "full"}
-                onChange={(e) => onAbility({ ...ability, reading: e.target.checked ? "short" : "full" })}
-                aria-describedby="simple-language-hint"
-                className="size-6 shrink-0 accent-ink"
-              />
-              Fewer, simpler replies
-            </label>
-            <p id="simple-language-hint" className="text-label text-muted">
-              Replies are kept to fewer words, so there is less to read.
-            </p>
-          </div>
-          <p className="text-label text-muted">OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
-          <AbilityFields value={ability} onChange={onAbility} idPrefix="settings-ability" />
-          <InputSettings input={ability.input} />
-        </section>
-      )}
-      {emergency && onEmergency && <EmergencyEditor key={emergencyFor} card={emergency} onSave={onEmergency} />}
-      {!emergency && emergencyUnreadable && onEmergencyRetry && (
-        <section aria-labelledby="emergency-unreadable" className="flex flex-col gap-3">
-          <h2 id="emergency-unreadable" className="text-label font-bold">
-            Emergency card
-          </h2>
-          <p role="alert" className="text-body font-bold">
-            Couldn&apos;t open your emergency card. Try again.
-          </p>
-          <button type="button" onClick={onEmergencyRetry} className={`${secondaryButton} self-start`}>
-            Try again
-          </button>
-        </section>
-      )}
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
@@ -319,21 +347,6 @@ export function SettingsPanel({
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
             type="checkbox"
-            checked={cloudCaptions}
-            onChange={(e) => onCloudCaptions(e.target.checked)}
-            aria-describedby="cloud-captions-hint"
-            className="size-6 shrink-0 accent-ink"
-          />
-          Clearer captions
-        </label>
-        <p id="cloud-captions-hint" className="text-label text-muted">
-          {CLOUD_CAPTIONS_HINT}
-        </p>
-      </div>
-      <div className="flex flex-col gap-1">
-        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-          <input
-            type="checkbox"
             checked={joinLines}
             onChange={(e) => onJoinLines(e.target.checked)}
             aria-describedby="join-lines-hint"
@@ -344,6 +357,23 @@ export function SettingsPanel({
         <p id="join-lines-hint" className="text-label text-muted">
           When they pause for a moment and carry on, their words stay in one
           line, so replies answer the whole thing.
+        </p>
+      </div>
+        </SettingsGroup>
+        <SettingsGroup title="Privacy and data">
+      <div className="flex flex-col gap-1">
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+          <input
+            type="checkbox"
+            checked={cloudCaptions}
+            onChange={(e) => onCloudCaptions(e.target.checked)}
+            aria-describedby="cloud-captions-hint"
+            className="size-6 shrink-0 accent-ink"
+          />
+          Clearer captions
+        </label>
+        <p id="cloud-captions-hint" className="text-label text-muted">
+          {CLOUD_CAPTIONS_HINT}
         </p>
       </div>
       <div className="flex flex-col gap-1">
@@ -364,6 +394,8 @@ export function SettingsPanel({
       <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
       {ability && research && <ResearchSection profileId={research.profileId} kv={research.kv} ability={ability} />}
       <WhatLeavesDevice voice={voiceEngine} />
+        </SettingsGroup>
+        <SettingsGroup>
       <section aria-labelledby="about-onbeat-heading" className="flex flex-col gap-2">
         <h2 id="about-onbeat-heading" className="text-label font-bold">
           About OnBeat
@@ -381,6 +413,8 @@ export function SettingsPanel({
           ))}
         </dl>
       </div>
+        </SettingsGroup>
+      </details>
     </div>
   );
 }

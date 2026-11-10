@@ -1158,6 +1158,7 @@ function Screen() {
             onDemo={() => setView("demo-picker")}
             onCancel={back}
             onImport={(file) => void importFile(file)}
+            emergency={<EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} labelled />}
             voice={voice}
             voiceMode={voiceMode}
             voiceProgress={voiceProgress}

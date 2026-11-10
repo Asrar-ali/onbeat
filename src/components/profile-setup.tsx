@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AbilityProfile } from "@/harness/ability/types";
 import type { DocumentResult } from "@/lib/profiles/document-client";
 import { NOTE_MAX, setupNotes, type DraftNote } from "@/lib/profiles/notes";
@@ -30,6 +30,8 @@ interface Props {
   voice?: VoiceEngine | null;
   voiceMode?: VoiceMode;
   voiceProgress?: number;
+  /** The Emergency button, so it is in reach on every step. */
+  emergency?: ReactNode;
 }
 
 const HEADINGS = [
@@ -57,7 +59,7 @@ function AddedList({ items, onRemove }: { items: DraftNote[]; onRemove: (i: numb
   );
 }
 
-export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument, voice = null, voiceMode = "loading", voiceProgress = 0 }: Props) {
+export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument, voice = null, voiceMode = "loading", voiceProgress = 0, emergency }: Props) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
@@ -110,6 +112,22 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
     setAbility(kept);
     setStep(4);
   };
+  // Setup is not a gate: from any step the person can start talking now with what they have given so far, and finish setup later.
+  const [starting, setStarting] = useState(false);
+  const startNow = async () => {
+    setStarting(true);
+    voice?.stop();
+    try {
+      await onDone(clean || "Me", clean ? setupNotes({ name: clean, about, drafts: [...docDrafts, ...people, ...places] }, Date.now()) : [], choice, ability);
+    } finally {
+      setStarting(false);
+    }
+  };
+  const startNowButton = (
+    <button type="button" disabled={starting || finishing} onClick={() => void startNow()} className={`${secondaryButton} self-start`}>
+      Start talking now
+    </button>
+  );
   const leaveVoiceStep = (next: number) => {
     voice?.stop();
     setStep(next);
@@ -118,7 +136,10 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
   return (
     <section aria-labelledby="setup-heading" className={`${screenCard} flex max-w-2xl flex-col gap-6`}>
       <div className="flex flex-col gap-2">
-        <p className={hint}>Step {step + 1} of {HEADINGS.length}</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className={hint}>Step {step + 1} of {HEADINGS.length}</p>
+          {emergency}
+        </div>
         <h2 id="setup-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance break-words">
           {HEADINGS[step]}
         </h2>
@@ -157,11 +178,16 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
             />
           </div>
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={!clean} className={primaryButton}>
+            <button type="submit" disabled={!clean} aria-describedby={clean ? undefined : "setup-name-why"} className={primaryButton}>
               Next
             </button>
             {cancel}
           </div>
+          {!clean && (
+            <p id="setup-name-why" className={hint}>
+              Type your name to continue.
+            </p>
+          )}
           {onDemo && (
             <button type="button" onClick={onDemo} className={linkButton}>
               Try a demo first
@@ -349,6 +375,10 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
           </div>
         </div>
       )}
+      <div className="flex flex-col gap-1 border-t-2 border-edge pt-4">
+        {startNowButton}
+        <p className={hint}>Skip the rest. You can finish setup later from your profile menu.</p>
+      </div>
     </section>
   );
 }

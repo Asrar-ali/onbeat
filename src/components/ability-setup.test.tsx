@@ -45,7 +45,7 @@ describe("AbilitySetup", () => {
   it("can be skipped", async () => {
     const onSkip = vi.fn();
     render(<Part part="use" onSkip={onSkip} />);
-    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
 
@@ -130,7 +130,7 @@ describe("ProfileSetup abilities steps", () => {
   it("Skip on the first screen drops every choice: onDone gets no abilities", async () => {
     const onDone = await toAbilities();
     await userEvent.click(group("Which hand do you use?").getByRole("radio", { name: "Left hand only" }));
-    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
     await next();
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
@@ -143,7 +143,7 @@ describe("ProfileSetup abilities steps", () => {
     await userEvent.click(group("Which hand do you use?").getByRole("radio", { name: "Left hand only" }));
     await next();
     await userEvent.click(group("How is your speech?").getByRole("radio", { name: "Slurred" }));
-    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
     await next();
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));

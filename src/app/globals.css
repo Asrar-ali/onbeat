@@ -18,6 +18,8 @@
   --bubble: #15233b;
   --on-bubble: #f3f6fa;
   --edge: rgb(21 35 59 / 0.1);
+  /* Borders of controls: at least 3:1 against the surface (WCAG 1.4.11). --edge stays for dividers. */
+  --edge-strong: #6b7a90;
   --scrim: rgb(16 24 38 / 0.45);
   --elev-lift: 0 1px 2px rgb(21 35 59 / 0.06), 0 4px 14px rgb(21 35 59 / 0.07);
   --elev-tray: 0 10px 30px rgb(21 35 59 / 0.1);
@@ -37,6 +39,7 @@
     --bubble: #e8edf4;
     --on-bubble: #101826;
     --edge: rgb(232 237 244 / 0.08);
+  --edge-strong: #7d8fa9;
     --scrim: rgb(0 0 0 / 0.6);
     --elev-lift: none;
     --elev-tray: 0 0 0 1px rgb(232 237 244 / 0.07), 0 12px 30px rgb(0 0 0 / 0.35);
@@ -56,6 +59,7 @@
   --bubble: #e8edf4;
   --on-bubble: #101826;
   --edge: rgb(232 237 244 / 0.08);
+  --edge-strong: #7d8fa9;
   --scrim: rgb(0 0 0 / 0.6);
   --elev-lift: none;
   --elev-tray: 0 0 0 1px rgb(232 237 244 / 0.07), 0 12px 30px rgb(0 0 0 / 0.35);
@@ -74,6 +78,7 @@
   --bubble: #ffffff;
   --on-bubble: #000000;
   --edge: #ffffff;
+  --edge-strong: #ffffff;
   --scrim: rgb(0 0 0 / 0.8);
   --elev-lift: none;
   --elev-tray: none;
@@ -94,6 +99,7 @@
     --bubble: #ffffff;
     --on-bubble: #000000;
     --edge: #ffffff;
+  --edge-strong: #ffffff;
     --scrim: rgb(0 0 0 / 0.8);
     --elev-lift: none;
     --elev-tray: none;
@@ -113,6 +119,7 @@
   --color-bubble: var(--bubble);
   --color-on-bubble: var(--on-bubble);
   --color-edge: var(--edge);
+  --color-edge-strong: var(--edge-strong);
   --shadow-lift: var(--elev-lift);
   --shadow-tray: var(--elev-tray);
   --font-sans: var(--font-atkinson), system-ui, sans-serif;
@@ -134,8 +141,8 @@
   --text-card--line-height: 2rem;
   --text-body: 1.25rem;
   --text-body--line-height: 1.875rem;
-  --text-label: 1rem;
-  --text-label--line-height: 1.5rem;
+  --text-label: 1.125rem;
+  --text-label--line-height: 1.625rem;
 }
 
 html {
@@ -159,6 +166,12 @@ body {
   outline: 3px solid var(--cue);
   outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--ink);
+}
+
+/* A heading that takes focus when a step changes is announced, not operated: no ring on it. */
+[tabindex="-1"]:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 [data-theme="contrast"] :is(button, a, input, select, textarea, summary) {
@@ -235,6 +248,16 @@ html:has(dialog.sheet[open]) {
   max-height: 85dvh;
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   padding-bottom: env(safe-area-inset-bottom);
+}
+/* On a wide window a bottom sheet is a centred card, not a bar from edge to edge. */
+@media (width >= 40rem) {
+  .sheet-bottom {
+    inset: auto 0 1.5rem 0;
+    margin-inline: auto;
+    width: min(40rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 3rem);
+    border-radius: var(--radius-sheet);
+  }
 }
 .sheet-bottom[open] {
   animation: sheet-in-bottom 200ms ease-out;
