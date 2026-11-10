@@ -70,14 +70,14 @@ describe("PartnerView", () => {
   it("shows captions in large text, replacing them as they change, and clears them", async () => {
     await setup();
     await push({ t: "caption", text: "Where does it hurt", at: 1 });
-    const captions = screen.getByRole("region", { name: "Your words" });
+    const captions = screen.getByRole("region", { name: "What they said" });
     expect(within(captions).getByText("Where does it hurt").className).toContain("text-caption");
     await push({ t: "caption", text: "Where does it hurt?", at: 2 });
     expect(within(captions).queryByText("Where does it hurt")).not.toBeInTheDocument();
     expect(within(captions).getByText("Where does it hurt?")).toBeInTheDocument();
     await push({ t: "caption", at: 3 });
     expect(within(captions).queryByText("Where does it hurt?")).not.toBeInTheDocument();
-    expect(within(captions).getByText(/appear here/i)).toBeInTheDocument();
+    expect(within(captions).getByText("Captions appear here when someone speaks.")).toBeInTheDocument();
   });
 
   it("lists the lines they speak, in order", async () => {
@@ -181,7 +181,7 @@ describe("PartnerView", () => {
     await tick(1000);
     expect(fake.connections).toHaveLength(1);
     await push({ t: "caption", text: "Captions are back", at: 1 });
-    expect(within(screen.getByRole("region", { name: "Your words" })).getByText("Captions are back")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "What they said" })).getByText("Captions are back")).toBeInTheDocument();
     expect(connection()).toBeEmptyDOMElement();
   });
 
@@ -207,16 +207,41 @@ describe("PartnerView", () => {
     expect(within(screen.getByRole("log", { name: "What they say back" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["one", "two"]);
   });
 
+  it("while paused the box is read-only with the reason, Send is off and the typed text stays", async () => {
+    await setup();
+    type("Half a thought");
+    await push({ t: "paused", text: "on", at: 1 });
+    expect(screen.getByLabelText("Your message")).toBeDisabled();
+    expect(screen.getByLabelText("Your message")).toHaveValue("Half a thought");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.getByText("Sharing is paused. You can type again when it starts again.")).toBeInTheDocument();
+    await push({ t: "paused", text: "off", at: 2 });
+    expect(screen.getByLabelText("Your message")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("the ended page has one message and no empty placeholders", async () => {
+    await setup();
+    await push({ t: "ended", at: 1 });
+    expect(connection()).toHaveTextContent("This conversation has ended. Thank you.");
+    expect(document.body.textContent).not.toMatch(/appear here/i);
+    expect(screen.queryByRole("region", { name: "What they said" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("log")).not.toBeInTheDocument();
+  });
+
+  it("a named sharer's typing shows as their name is typing", async () => {
+    render(<PartnerView code="ABC234" partnerKey="the-key" sharerName="Raj" />);
+    await tick();
+    await push({ t: "typing", at: 1 });
+    expect(screen.getByRole("status", { name: "Typing" })).toHaveTextContent("Raj is typing…");
+  });
+
   it("shows Sharing is paused while off the record, clears the captions, and says a message was not sent", async () => {
     await setup();
     await push({ t: "caption", text: "Stale words", at: 1 });
     await push({ t: "paused", text: "on", at: 2 });
     expect(connection()).toHaveTextContent("The person sharing paused sharing. It starts again by itself.");
     expect(screen.queryByText("Stale words")).not.toBeInTheDocument();
-    postStatus = 409;
-    type("Are you there?");
-    await send();
-    expect(screen.getByRole("alert")).toHaveTextContent("Sharing is paused, so your message wasn't sent.");
     await push({ t: "paused", text: "off", at: 3 });
     expect(connection()).toBeEmptyDOMElement();
   });
@@ -233,8 +258,8 @@ describe("PartnerView says who is sharing", () => {
     await named();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Raj is sharing this conversation with you.");
     expect(screen.getByRole("heading", { name: "What Raj says back" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Your words" })).toBeInTheDocument();
-    expect(screen.getByText("What Raj's phone heard you say.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What Raj said" })).toBeInTheDocument();
+    expect(screen.getByText("What Raj's phone heard, as it comes in.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Type to Raj" })).toBeInTheDocument();
     expect(screen.getByText("This shows on Raj's phone.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Tips for talking with Raj" })).toBeInTheDocument();
