@@ -57,7 +57,9 @@ export interface ToolDef<A, R> {
    * Words the person will save, say or send, as lines (the no-invention gate tags each one). A tool
    * with lines that are not all the person's own always asks, whatever the standing policy.
    */
-  lines?(args: A): string[];
+  lines?(args: A, ctx?: ToolContext): string[];
+  /** A sentence for the top of the card when something was left out of the lines (shown, never spoken). Judged on the model's own arguments. */
+  notice?(args: A, ctx: ToolContext): string | undefined;
   /** The arguments with only the lines the person kept. Throws a ToolError when nothing usable is left. */
   withLines?(args: A, kept: string[]): A;
   /** Run first, on every turn: replaces what must never ride along unchecked (a title the person didn't give). Must give the same result twice. */

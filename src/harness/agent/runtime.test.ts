@@ -132,7 +132,7 @@ describe("runAgentTurn", () => {
     expect(kinds(events)).toEqual(["needs_approval", "stop"]);
     const ask = events.find((e) => e.t === "needs_approval")!;
     // A title the person didn't give is a plain one; the words are tagged, OnBeat's unticked.
-    expect(ask).toMatchObject({ action: { id: "c1", tool: "handoff.share", tier: "external", args: { ...share, title: "Message" }, items: [{ text: share.text, source: "added" }] } });
+    expect(ask).toMatchObject({ action: { id: "c1", tool: "handoff.share", tier: "external", args: { ...share, title: "Message", text: `Help me prepare for my physio appointment tomorrow ${share.text}` }, items: [{ text: "Help me prepare for my physio appointment tomorrow", source: "you" }, { text: share.text, source: "added" }] } });
     expect(stopOf(events)).toEqual({ t: "stop", reason: "needs_approval", steps: 1 });
   });
 
@@ -141,7 +141,9 @@ describe("runAgentTurn", () => {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", bad), finish("tool-calls")]]) });
     const ask = (await collect(request({ pack: "physio" }))).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.items).toEqual([{ text: bad.text, source: "added", detail: "pain" }]);
+    // The symptom the person never typed is dropped, not even offered unticked.
+    expect(ask.action.items).toEqual([{ text: "Help me prepare for my physio appointment tomorrow", source: "you" }]);
+    expect(ask.action.note).toBe("I could not make a draft from these words. Edit your line or type a new one.");
   });
 
   it("asks the health checker about a share in a health pack before the card is shown", async () => {
@@ -150,7 +152,7 @@ describe("runAgentTurn", () => {
     const ask = (await collect(request({ messages: [{ role: "user", content: "my leg feels much worse" }], pack: "physio" }))).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
     expect(checkAnswer).toHaveBeenCalled();
-    expect(ask.action.items).toEqual([{ text: "My leg feels much worse.", source: "added", detail: "a health detail" }]);
+    expect(ask.action.items).toEqual([{ text: "my leg feels much worse", source: "added", detail: "a health detail" }]);
   });
 
   it("puts the whole outgoing message on the approval card", async () => {
@@ -158,8 +160,8 @@ describe("runAgentTurn", () => {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", long), finish("tool-calls")]]) });
     const ask = (await collect(request())).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.preview).toBe(`Text message to 555 0100\nTitle: Message\n\n${long.text}`);
-    expect(ask.action.items).toHaveLength(3);
+    expect(ask.action.preview).toBe(`Text message to 555 0100\nTitle: Message\n\nHelp me prepare for my physio appointment tomorrow ${long.text}`);
+    expect(ask.action.items).toHaveLength(4);
     expect(ask.action.summary.length).toBeLessThan(long.text.length + 40);
   });
 
@@ -182,7 +184,7 @@ describe("runAgentTurn", () => {
   it("runs the approved action and gives a receipt carrying the handoff", async () => {
     const next = await approvalTurn();
     const events = await collect(next);
-    const handoff = { kind: "share", title: "Message", text: "Can I start walking practice?" };
+    const handoff = { kind: "share", title: "Message", text: "Help me prepare for my physio appointment tomorrow" };
     expect(events[0]).toEqual({ t: "tool_result", id: "c1", ok: true, result: handoff });
     expect(events[1]).toMatchObject({ t: "receipt", actionId: "c1", tool: "handoff.share", handoff, summary: expect.any(String), at: expect.any(Number) });
     expect(stopOf(events)).toEqual({ t: "stop", reason: "done" });
@@ -326,7 +328,7 @@ describe("runAgentTurn", () => {
     const events = await collect(request({ messages: [{ role: "user", content: "my leg feels much worse" }], pack: "physio" }));
     const ask = events.find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.items).toEqual([{ text: "My leg feels much worse.", source: "added", detail: "a health detail" }]);
+    expect(ask.action.items).toEqual([{ text: "my leg feels much worse", source: "added", detail: "a health detail" }]);
     expect(checkAnswer).toHaveBeenCalled();
   });
 
@@ -447,11 +449,12 @@ describe("the no-invention gate (UX-01)", () => {
     expect(ask.action.items?.[1].source).toBe("added");
   });
 
-  it("asks before a message that adds a symptom, with that sentence unticked", async () => {
+  it("drops a message sentence that adds a symptom, and says no draft could be made", async () => {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "message_draft", { text: "My arm is worse at night. My arm pain is bad." }), finish("tool-calls")], [...text("Okay."), finish()]]) });
     const ask = (await collect(raj())).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.items?.map((i) => i.source)).toEqual(["you", "added"]);
+    expect(ask.action.items?.map((i) => i.source)).toEqual(["you"]);
+    expect(ask.action.note).toMatch(/could not make a draft/);
   });
 
   it("tags phrases, shares and call lines the person didn't give (review C2, I4)", async () => {
@@ -465,7 +468,7 @@ describe("the no-invention gate (UX-01)", () => {
       models.push({ entry: entry("a"), model: scripted([[call("c1", tool, args), finish("tool-calls")]]) });
       const ask = (await collect({ ...raj(), policy: { read: "auto", draft: "auto", local: "auto" } })).find((e) => e.t === "needs_approval");
       if (ask?.t !== "needs_approval") throw new Error(`expected approval for ${tool}`);
-      expect(ask.action.items?.[0].source, tool).toBe("added");
+      expect(ask.action.items?.at(-1)?.source, tool).toBe("added");
     }
   });
 
@@ -473,7 +476,7 @@ describe("the no-invention gate (UX-01)", () => {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", { kind: "share", title: "x", text: "I'm Raj." }), finish("tool-calls")]]) });
     const ask = (await collect({ ...raj(), notes: [{ id: "n1", kind: "about-me", text: "I'm Raj." }] })).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.items).toEqual([{ text: "I'm Raj.", source: "notes" }]);
+    expect(ask.action.items).toEqual([{ text: "my arm is worse at night", source: "you" }, { text: "I'm Raj.", source: "notes" }]);
     expect(ask.action.args).toMatchObject({ title: "Message" });
   });
 
@@ -483,7 +486,7 @@ describe("the no-invention gate (UX-01)", () => {
     const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
     const ask = (await collect(req)).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added", "added"]);
+    expect(ask.action.items?.map((i) => i.source)).toEqual(["you", "added", "added"]);
   });
 
   it("tells the model the person didn't approve a card that was forced under auto (review round 2)", async () => {

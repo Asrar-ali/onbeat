@@ -28,6 +28,8 @@ export interface ProposedAction {
   items?: ReviewLine[];
   /** Some of the words came from a document or another person: the card says so before anything else. */
   warned?: boolean;
+  /** A short plain sentence the card shows above the lines (not speakable). */
+  note?: string;
 }
 
 /** The person's yes, sent back with the next turn. `token` is the one the server gave with the action. */

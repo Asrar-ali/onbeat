@@ -70,6 +70,8 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   const parsed = def?.args.safeParse(call.args);
   if (!def || !parsed?.success) return yield* done(call.id, { ok: false, error: BAD_ARGS });
   let args = parsed.data;
+  // Judged on what the model wrote, before normalize drops lines the person didn't give.
+  const note = def.notice?.(args, state.ctx);
   // A title the person didn't give, and the like, is replaced before anything else sees the call.
   if (def.normalize) {
     const normal = def.args.safeParse(def.normalize(args, state.ctx));
@@ -89,7 +91,7 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   // The no-invention gate: every line is tagged by where it came from. Needed to ask, and for a yes
   // that doesn't say which lines the person kept (then only their own lines are used).
   const kept = opts.grant?.kept;
-  const proposed = def.lines?.(args) ?? [];
+  const proposed = def.lines?.(args, state.ctx) ?? [];
   let items: ReviewLine[] | undefined;
   if (proposed.length && !kept) {
     try {
@@ -99,7 +101,7 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
     }
   }
   // A line the person didn't give is never saved without their tick, whatever the standing policy says.
-  const added = !!items?.some((i) => !tickedByDefault(i));
+  const added = !!items?.some((i) => !tickedByDefault(i)) || !!note;
   const policy = added && def.tier !== "external" ? { ...state.req.policy, [def.tier]: "ask" as const } : state.req.policy;
 
   const decision = await gate(
@@ -108,7 +110,7 @@ export async function* handleCall(call: { id: string; tool: string; args: unknow
   );
   if (decision.kind === "refuse") return yield* done(call.id, { ok: false, error: decision.reason });
   if (decision.kind === "ask") {
-    yield { t: "needs_approval", action: items ? { ...decision.action, items } : decision.action, token: decision.token };
+    yield { t: "needs_approval", action: items ? { ...decision.action, items, ...(note ? { note } : {}) } : decision.action, token: decision.token };
     return { kind: "waiting", reason: "needs_approval" };
   }
 
@@ -169,7 +171,7 @@ export async function* resolvePending(p: PastCall, state: TurnState): AsyncGener
 
   // The policy that was in force: a line that wasn't the person's own forced a card even under "auto".
   const parsed = def.args.safeParse(p.args);
-  const forced = parsed.success && (def.lines?.(parsed.data) ?? []).some((l) => groundLine(l, groundSources(state.ctx)).source !== "you");
+  const forced = parsed.success && (def.lines?.(parsed.data, state.ctx) ?? []).some((l) => groundLine(l, groundSources(state.ctx)).source !== "you");
   const neededYes = def.tier === "external" || state.req.policy[def.tier] === "ask" || forced;
   return yield* done(p.id, { ok: false, error: neededYes ? NOT_APPROVED : NOT_RUN });
 }

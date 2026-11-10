@@ -4,6 +4,7 @@ import { groundLine, titleFromPerson, type GroundSources, type ReviewLine } from
 import { HEALTH_PACKS, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
 import { PHONE } from "@/lib/phone";
+import { draftLines, NO_DRAFT, ownDraft } from "./own-draft";
 import { registerTool } from "./registry";
 import {
   HandoffShareArgs,
@@ -56,6 +57,14 @@ export function sentences(text: string): string[] {
     .filter(Boolean);
   return all.length <= MAX_LINES ? all : [...all.slice(0, MAX_LINES - 1), all.slice(MAX_LINES - 1).join(" ")];
 }
+
+/** A draft whose first line is the person's own last turn, whole; model sentences that state what they did not say are dropped. */
+const backing = (ctx: ToolContext) => [...(ctx.ownWords ?? []), ...ctx.notes.map((n) => n.text)];
+export const ownFirst = (text: string, ctx: ToolContext) => ownDraft(text, sentences, ctx.userTexts, backing(ctx));
+const draftNotice = (text: string, ctx: ToolContext) => {
+  const d = ownFirst(text, ctx);
+  return d.dropped > 0 && d.kept === 0 ? NO_DRAFT : undefined;
+};
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -153,7 +162,9 @@ const messageDraft: ToolDef<z.infer<typeof MessageDraftArgs>, { text: string; to
   tier: "draft",
   where: "server",
   args: MessageDraftArgs,
-  lines: (a) => sentences(a.text),
+  normalize: (a, ctx) => ({ ...a, text: ownFirst(a.text, ctx).text }),
+  lines: (a, ctx) => draftLines(a.text, sentences, ctx?.userTexts ?? []),
+  notice: (a, ctx) => draftNotice(a.text, ctx),
   withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   async run(args) {
     return args.to ? { text: args.text, to: args.to } : { text: args.text };
@@ -212,11 +223,12 @@ const handoffShare: ToolDef<z.infer<typeof HandoffShareArgs>, Handoff> = {
   where: "server",
   args: HandoffShareArgs,
   // The words leave the device: each sentence is tagged on the card, and only ticked ones go. A title they didn't give is "Message".
-  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Message", ctx) }),
+  normalize: (a, ctx) => ({ ...a, title: plainTitle(a.title, "Message", ctx), text: ownFirst(a.text, ctx).text }),
   async precheck(args) {
     handoffHref(args);
   },
-  lines: (a) => sentences(a.text),
+  lines: (a, ctx) => draftLines(a.text, sentences, ctx?.userTexts ?? []),
+  notice: (a, ctx) => draftNotice(a.text, ctx),
   withLines: (a, kept) => ({ ...a, text: keptLines(kept).join(" ") }),
   preview(a) {
     const to = { sms: "Text message to", email: "Email to", call: "Call", share: "", print: "" }[a.kind];
