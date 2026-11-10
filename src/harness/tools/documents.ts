@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { ToolContext, ToolDef } from "@/harness/agent/types";
 import { identityValueBacked } from "@/lib/suggest/guard";
 import { ToolError } from "./core";
+import { unbackedFact } from "./document-claims";
 import {
   DocumentReadArgs,
   FormExtractArgs,
@@ -24,12 +25,17 @@ const documentRead: ToolDef<z.infer<typeof DocumentReadArgs>, DocumentReadResult
   tier: "draft",
   where: "server",
   args: DocumentReadArgs,
-  async run(args) {
+  async run(args, ctx) {
     const n = words(args.plain);
     if (n > PLAIN_MAX_WORDS) throw new ToolError(`The reading is ${n} words long. Keep it to ${PLAIN_MAX_WORDS} words or fewer.`);
     const long = sentencesOf(args.plain).find((s) => words(s) > PLAIN_MAX_SENTENCE_WORDS);
     if (long) throw new ToolError(`A sentence is too long to read aloud easily. Use sentences of ${PLAIN_MAX_SENTENCE_WORDS} words or fewer.`);
-    return args;
+    // Only what the document says: a sentence, key point or deadline with a number, date, dose or medicine it does not give is left out.
+    const doc = ctx.untrustedTexts.join("\n");
+    const backed = (t: string) => unbackedFact(t, doc) === undefined;
+    const plain = sentencesOf(args.plain).filter(backed).join(" ");
+    if (!plain) throw new ToolError("Nothing in that reading is something the document says. Read the document again and use only its words.");
+    return { plain, keyPoints: args.keyPoints.filter(backed), deadlines: args.deadlines.filter(backed) };
   },
   summary: () => "Read the document in plain words.",
 };
