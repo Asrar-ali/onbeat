@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HISTORY_TURNS } from "@/lib/suggest/request";
-import { leavesDeviceItems, REPLIES_HINT, yourVoiceHint } from "./privacy-copy";
+import { leavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, yourVoiceHint } from "./privacy-copy";
 import { PrivacySheet } from "./privacy-sheet";
 import { WhatLeavesDevice } from "./what-leaves-device";
 
@@ -74,5 +75,39 @@ describe("What leaves this device and the study", () => {
     unmount();
     render(<WhatLeavesDevice study />);
     expect(screen.getByText("Research study", { selector: "dt" })).toBeInTheDocument();
+  });
+});
+
+describe("problem reports and the services that handle data", () => {
+  const rows = new Map(leavesDeviceItems("server"));
+
+  it("has a Problem reports row: the page path, the app version and the scrubbed error, to the server log and Sentry if set", () => {
+    const row = rows.get("Problem reports")!;
+    expect(row).toMatch(/page path/);
+    expect(row).toMatch(/version of the app/);
+    expect(row).toMatch(/error/);
+    expect(row).toMatch(/server log/);
+    expect(row).toMatch(/Sentry/);
+    expect(row).toMatch(/never what you wrote or said/);
+  });
+
+  it("names every service that handles data, in one row", () => {
+    const row = rows.get("Services that handle your data")!;
+    for (const name of ["Vercel", "Upstash", "Modal", "Groq", "Cloudflare", "Deepgram"]) expect(row, name).toContain(name);
+    expect(row).toMatch(/2 hours/);
+  });
+
+  it("has a named row for every provider environment variable the server code reads", () => {
+    const row = rows.get("Services that handle your data")!;
+    const code = ["src/harness/router/catalog.ts", "src/lib/server/providers.ts", "src/harness/partner/room.ts", "src/lib/monitoring/sentry.ts"]
+      .map((file) => readFileSync(file, "utf8"))
+      .join(" ");
+    const configured = new Set([...code.matchAll(/\benv\.((?!LOCAL_)(?:[A-Z0-9]+_)+(?:API_KEY|TOKEN|ACCOUNT_ID|DSN|REST_URL|REST_TOKEN)(?![A-Z0-9_]))/g)].map((m) => m[1]));
+    expect(code.length, "read").toBeGreaterThan(100); expect(configured.size).toBeGreaterThan(4);
+    for (const name of configured) {
+      const service = SERVICE_FOR_ENV[name];
+      expect(service, `${name} has no named service`).toBeTruthy();
+      expect(row, `${name} -> ${service}`).toContain(service);
+    }
   });
 });

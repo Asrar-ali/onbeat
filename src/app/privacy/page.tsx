@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { leavesDeviceItems, PARTNER_VIEW_HINT, yourVoiceHint } from "@/components/privacy-copy";
-import { CONTACT_PLACEHOLDER, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
+import { contactLine, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
 
 export const metadata: Metadata = {
   title: "Privacy – OnBeat",
@@ -106,7 +106,7 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="Contact">
-        <P>{CONTACT_PLACEHOLDER}</P>
+        <P>{contactLine()}</P>
         <P>
           You can also send feedback from the{" "}
           <a href="/about#feedback" className={inlineLink}>

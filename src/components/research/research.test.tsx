@@ -21,6 +21,12 @@ import { JoinStudy } from "./join-study";
 import { ResearchSection } from "./research-section";
 import { StudyExport } from "./study-export";
 
+const release = vi.hoisted(() => ({ fail: false }));
+vi.mock("@/lib/metrics/store", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/metrics/store")>();
+  return { ...real, releaseStudyEvents: (code: string, del: boolean) => (release.fail ? Promise.reject(new Error("storage")) : real.releaseStudyEvents(code, del)) };
+});
+
 // The log drops anything older than 30 days, so the events are made now.
 const NOW = Date.now();
 
@@ -37,7 +43,10 @@ beforeEach(async () => {
   forgetStudy();
   await clearEvents();
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  release.fail = false;
+});
 
 /** Types a code, opens the consent text and presses Next to the last screen. */
 async function toLastScreen() {
@@ -265,6 +274,22 @@ describe("ResearchSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Leave and keep it on this device" }));
     await waitFor(() => expect(getStudy()).toBeNull());
     expect(await readEvents()).toEqual([{ type: "audio_start", at: NOW + 1000 }]);
+  });
+
+  it("says so when the stats could not be deleted, stays in the study, and works when tried again", async () => {
+    joinStudy("KLARNER-01", NOW);
+    logEvent({ type: "audio_start", at: NOW + 1000 });
+    await waitFor(async () => expect(await readEvents()).toHaveLength(1));
+    render(<ResearchSection {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Leave the study" }));
+    release.fail = true;
+    await userEvent.click(screen.getByRole("button", { name: "Leave and delete what was kept" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't delete your stats. Try again.");
+    expect(getStudy()).not.toBeNull();
+    release.fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Leave and delete what was kept" }));
+    await waitFor(() => expect(getStudy()).toBeNull());
+    expect(await readEvents()).toEqual([]);
   });
 
   it("can change its mind about leaving", async () => {

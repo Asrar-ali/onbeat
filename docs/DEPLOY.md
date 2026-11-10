@@ -179,7 +179,7 @@ One "replies" request (`/api/suggest`) is one model call that returns three repl
 - Variable part: the situation line, the few matching notes, a few saved phrases, the last 4 turns, what the other person said and what was typed. Typically 300 to 500 tokens; the request body is capped at 16,000 characters (about 4,000 tokens) so this is the worst case.
 - Output: three short JSON lines, roughly 70 tokens in practice, capped at 400.
 
-So a typical request is about **1,250 input tokens and 70 output tokens**. The assistant (`/api/agent`) is heavier: up to 8 model steps per turn, a 64 KB request and 1,500 output tokens per turn. Document reading is one call (up to 4,000 output tokens). The assistant and documents are capped separately (200 per session per day).
+So a typical request is about **1,250 input tokens and 70 output tokens**. The assistant (`/api/agent`) is heavier: up to 8 model steps per turn, a 64 KB request and 1,500 output tokens per turn. Document reading is one call (up to 4,000 output tokens). The assistant and documents are capped separately (200 and 60 per session per day).
 
 ### Estimated cost per 1,000 reply requests
 

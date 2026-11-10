@@ -1,7 +1,12 @@
 "use client";
 
-import { Component, useEffect, useRef, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { emergencyNumber } from "@/harness/emergency/numbers";
+import { canSpeak, speakEmergency } from "@/harness/emergency/speak";
+import { DEFAULT_EMERGENCY_MESSAGE, loadEmergency } from "@/harness/emergency/store";
+import { openBrowserRegistry } from "@/lib/profiles/registry";
 import { reportError } from "@/lib/monitoring/report-client";
+import { CallEmergency } from "./emergency-card";
 import { primaryButton, screenCard, secondaryButton } from "./ui";
 
 interface Leave {
@@ -9,8 +14,52 @@ interface Leave {
   onLeave: () => void;
 }
 
+/**
+ * Emergency for when the whole app has fallen over: the open profile's own message (the default if it
+ * cannot be read, whatever the reason), one press to say it, and the call link that asks before it dials.
+ * It must never throw itself, so everything that touches storage sits in a try.
+ */
+function EmergencyFallback() {
+  const [message, setMessage] = useState(DEFAULT_EMERGENCY_MESSAGE);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let current = true;
+    (async () => {
+      try {
+        const registry = await openBrowserRegistry();
+        const id = registry.active()?.id;
+        if (id) {
+          const card = await loadEmergency(id, registry.keyValue);
+          if (current) setMessage(card.message);
+        }
+      } catch {
+        // The default words are better than none.
+      }
+      if (current) setReady(true);
+    })();
+    // A storage that never answers must not leave the button dead.
+    const timer = setTimeout(() => current && setReady(true), 1500);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, []);
+  const lang = typeof navigator === "undefined" ? "" : (navigator.language ?? "");
+  return (
+    <div className="flex flex-col gap-3 border-t-2 border-ink pt-4">
+      <p className="text-caption font-bold break-words">{message}</p>
+      {canSpeak() && (
+        <button type="button" disabled={!ready} onClick={() => speakEmergency(message, lang)} className={`${primaryButton} min-h-16 text-reply`}>
+          Say emergency message
+        </button>
+      )}
+      <CallEmergency number={emergencyNumber(lang)} />
+    </div>
+  );
+}
+
 /** The card that takes the place of a part of the app that stopped working. Focus goes to Try again, because what had it is gone. */
-function Failed({ onRetry, leave }: { onRetry: () => void; leave?: Leave }) {
+function Failed({ onRetry, leave, emergency }: { onRetry: () => void; leave?: Leave; emergency?: boolean }) {
   const retry = useRef<HTMLButtonElement>(null);
   useEffect(() => retry.current?.focus(), []);
   return (
@@ -26,6 +75,7 @@ function Failed({ onRetry, leave }: { onRetry: () => void; leave?: Leave }) {
           </button>
         )}
       </div>
+      {emergency && <EmergencyFallback />}
     </section>
   );
 }
@@ -43,9 +93,9 @@ export function isLoadFailure(error: unknown): boolean {
  * conversation is safe." with Try again in its place. Only the part inside it is replaced: what is
  * outside keeps its state, and the children are not remounted unless they failed. Try again draws
  * them again, from fresh; when what failed was fetching a screen's code, drawing again would only
- * get the same remembered failure, so it reloads the page (the conversation is restored from the device). `leave` adds a second button for a screen the person opened from another.
+ * get the same remembered failure, so it reloads the page (the conversation is restored from the device). `emergency` (the root one) also offers the person's emergency message and the call link, so a crash never takes Emergency away. `leave` adds a second button for a screen the person opened from another.
  */
-export class ErrorBoundary extends Component<{ children: ReactNode; leave?: Leave; reload?: () => void }, { failed: boolean; stale: boolean }> {
+export class ErrorBoundary extends Component<{ children: ReactNode; leave?: Leave; reload?: () => void; emergency?: boolean }, { failed: boolean; stale: boolean }> {
   state = { failed: false, stale: false };
 
   static getDerivedStateFromError(error: unknown): { failed: boolean; stale: boolean } {
@@ -62,6 +112,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode; leave?: Leav
   };
 
   render() {
-    return this.state.failed ? <Failed onRetry={this.retry} leave={this.props.leave} /> : this.props.children;
+    return this.state.failed ? <Failed onRetry={this.retry} leave={this.props.leave} emergency={this.props.emergency} /> : this.props.children;
   }
 }

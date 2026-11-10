@@ -5,13 +5,6 @@ import { useEffect } from "react";
 const WORKER = "/sw.js";
 /** How long after the page is up the worker is asked to keep the pages about OnBeat. */
 export const PRECACHE_DELAY_MS = 4000;
-/** How long after the page is up the worker is asked to keep the files of the screens that load on demand (Ask OnBeat). After the pages above. */
-export const LAZY_SCREENS_DELAY_MS = 9000;
-
-/** Skipped for someone who asked the browser to save data. */
-function savingData(): boolean {
-  return Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
-}
 
 /**
  * Registers the offline worker (public/sw.js) in a production build, where the browser has
@@ -49,9 +42,7 @@ export async function setUpOfflineShell(signal?: AbortSignal): Promise<void> {
     };
     if (signal?.aborted) return;
     later(PRECACHE_DELAY_MS, { type: "precache" });
-    // Then the files of the screens that load only when opened (Ask OnBeat), so they open offline too. The worker reads
-    // the scripts this page loaded, so files left by older builds are not followed.
-    if (!savingData()) later(LAZY_SCREENS_DELAY_MS, { type: "lazy", assets });
+    // Ask OnBeat needs the network, so its screen is not stored: offline it says so (see opening-ask).
   } catch {
     // Offline support is a bonus.
   }

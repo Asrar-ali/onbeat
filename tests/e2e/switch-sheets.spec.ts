@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { prepare } from "./helpers";
 
-// One head switch, auto scan, tablet. Presses are counted; waiting for the highlight is not a press.
+// One head switch, auto scan (a slow 2 s step so a press cannot race the highlight moving on), tablet. Presses are counted; waiting for the highlight is not a press.
 test.use({ viewport: { width: 820, height: 1180 } });
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
@@ -20,7 +20,7 @@ async function setUp(page: Page) {
   await prepare(page);
   await page.addInitScript(() => {
     localStorage.setItem("onbeat:scan-mode", "auto");
-    localStorage.setItem("onbeat:scan-ms", "700");
+    localStorage.setItem("onbeat:scan-ms", "2000");
     (window as unknown as { __keys: number }).__keys = 0;
     window.addEventListener("keydown", () => ((window as unknown as { __keys: number }).__keys += 1), true);
   });

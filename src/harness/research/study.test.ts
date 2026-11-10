@@ -93,6 +93,31 @@ describe("joining and leaving", () => {
   });
 });
 
+describe("timing stats around a study", () => {
+  it("leaving puts timing stats back the way they were when the person joined", async () => {
+    expect(getSettings().metricsLog).toBe(false);
+    joinStudy("KLARNER-01", T0);
+    expect(getSettings().metricsLog).toBe(true);
+    await leaveStudy({ deleteStats: false });
+    expect(getSettings().metricsLog).toBe(false);
+  });
+
+  it("leaves them on when they were already on before joining", async () => {
+    localStorage.setItem("onbeat:metrics", "on");
+    forgetSettings();
+    joinStudy("KLARNER-01", T0);
+    await leaveStudy({ deleteStats: false });
+    expect(getSettings().metricsLog).toBe(true);
+  });
+
+  it("forgets what it saved about the setting once the person has left", async () => {
+    joinStudy("KLARNER-01", T0);
+    await leaveStudy({ deleteStats: true });
+    expect(getSettings().metricsLog).toBe(false);
+    expect(localStorage.getItem("onbeat:study-metrics-before")).toBeNull();
+  });
+});
+
 describe("capacity mode changes", () => {
   it("are kept only while in a study, only when the mode changes, with a time and a mode", () => {
     recordCapacityMode("full", T0);

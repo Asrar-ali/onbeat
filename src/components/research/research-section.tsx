@@ -31,14 +31,19 @@ export function ResearchSection({ profileId, kv, ability, saveFile, config = get
   const study = useSyncExternalStore(subscribeStudy, getStudy, () => null);
   const [step, setStep] = useState<"idle" | "joining" | "leaving">("idle");
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   async function leave(deleteStats: boolean) {
     setBusy(true);
+    setProblem(null);
     try {
       await leaveStudy({ deleteStats });
+      setStep("idle");
+    } catch {
+      // Still in the study, still on the same question, so the person can try again.
+      setProblem(deleteStats ? "Couldn't delete your stats. Try again." : "Couldn't leave the study. Try again.");
     } finally {
       setBusy(false);
-      setStep("idle");
     }
   }
 
@@ -75,13 +80,21 @@ export function ResearchSection({ profileId, kv, ability, saveFile, config = get
           </p>
           <StudyExport profileId={profileId} kv={kv} ability={ability} save={saveFile} />
           {step !== "leaving" ? (
-            <Selectable group="top" order={30} onSelect={() => setStep("leaving")} className={`${secondaryButton} self-start`}>
+            <Selectable group="top" order={30} onSelect={() => {
+                setProblem(null);
+                setStep("leaving");
+              }} className={`${secondaryButton} self-start`}>
               Leave the study
             </Selectable>
           ) : (
             <div role="group" aria-label="Leave the study?" className="flex flex-col gap-3 border-l-4 border-edge pl-3">
               <p className="text-body font-bold">Leave the study?</p>
               <p className="text-body">Your study code is removed. Nothing new is added to the study file. Do you want to delete what was kept during the study?</p>
+              {problem && (
+                <p role="alert" className="text-body font-bold">
+                  {problem}
+                </p>
+              )}
               <div className="flex flex-wrap gap-3">
                 <Selectable group="top" order={31} disabled={busy} onSelect={() => void leave(true)} className={primaryButton}>
                   Leave and delete what was kept

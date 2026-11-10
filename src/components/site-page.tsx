@@ -15,8 +15,17 @@ function legalReviewed(): boolean {
   return v === "1" || v === "true";
 }
 
-/** Shown where the operator's own details go. The operator fills it in before OnBeat is offered to anyone. */
+/** Shown where the operator's own details go, until NEXT_PUBLIC_CONTACT_EMAIL is set (see docs/LAUNCH-CHECKLIST.md). */
 export const CONTACT_PLACEHOLDER = "[Operator contact — to be filled in before launch]";
+
+/** An email address and nothing else: no brackets, spaces or a second address, so a half-written value never goes live. */
+const EMAIL = /^[^\s@<>[\]()]+@[^\s@<>[\]()]+\.[^\s@<>[\]()]+$/;
+
+/** The line on the Privacy and Terms pages that says who to write to: the operator's address once set, else the placeholder. */
+export function contactLine(): string {
+  const email = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
+  return email && EMAIL.test(email) ? `You can write to the operator at ${email}.` : CONTACT_PLACEHOLDER;
+}
 
 /**
  * The frame of the About, Privacy, Terms and Safety pages: a draft banner, the title, when the page

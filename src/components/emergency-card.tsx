@@ -22,7 +22,7 @@ const CONFIRM_MS = 4000;
  * switch and dwell all go through this. Scanning and dwell hold their own wait (data-scan-confirm) and mark
  * the second press as confirmed; anything else that happens in between cancels.
  */
-function CallEmergency({ number }: { number: string }) {
+export function CallEmergency({ number }: { number: string }) {
   const [asking, setAsking] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const link = useRef<HTMLAnchorElement>(null);

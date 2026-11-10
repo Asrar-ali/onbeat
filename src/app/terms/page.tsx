@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CONTACT_PLACEHOLDER, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
+import { contactLine, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
 
 export const metadata: Metadata = {
   title: "Terms – OnBeat",
@@ -62,7 +62,7 @@ export default function TermsPage() {
       </Section>
 
       <Section title="Contact">
-        <P>{CONTACT_PLACEHOLDER}</P>
+        <P>{contactLine()}</P>
       </Section>
     </SitePage>
   );

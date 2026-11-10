@@ -148,3 +148,24 @@ describe("/about", () => {
     expect(container.textContent).not.toMatch(/\d+\s?%|trusted by|award|testimonial/i);
   });
 });
+
+describe("the operator's contact", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["privacy", PrivacyPage],
+    ["terms", TermsPage],
+  ] as const)("on /%s comes from NEXT_PUBLIC_CONTACT_EMAIL, and a placeholder shows until it is a plain address", (_name, Page) => {
+    vi.stubEnv("NEXT_PUBLIC_CONTACT_EMAIL", "help@onbeat.example");
+    const { unmount } = render(<Page />);
+    expect(screen.getByText(/help@onbeat\.example/)).toBeInTheDocument();
+    expect(screen.queryByText(/to be filled in before launch/)).toBeNull();
+    unmount();
+    for (const v of ["", "[me]", "not an address", "a@b.c, d@e.f"]) {
+      vi.stubEnv("NEXT_PUBLIC_CONTACT_EMAIL", v);
+      const again = render(<Page />);
+      expect(screen.getByText(/to be filled in before launch/)).toBeInTheDocument();
+      again.unmount();
+    }
+  });
+});

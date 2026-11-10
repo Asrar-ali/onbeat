@@ -108,7 +108,7 @@ After one online visit the app reloads with no network. A service worker (`publi
 
 ## Settings for a deployment
 
-Set these in `.env.local` or the host's environment (see `.env.example`). The full list, with what breaks without each one, is in [docs/DEPLOY.md](docs/DEPLOY.md). `DAILY_AGENT_CAP` (default 200) and `DAILY_FEEDBACK_CAP` (default 5) also exist, and `AGENT_DISABLED=1` and `PARTNER_DISABLED=1` are kill switches like the two below.
+Set these in `.env.local` or the host's environment (see `.env.example`). The full list, with what breaks without each one, is in [docs/DEPLOY.md](docs/DEPLOY.md). There are 10 daily caps in all (`DAILY_SUGGEST_CAP` 1500, `DAILY_SPEAK_CAP` 600, `DAILY_AGENT_CAP` 200, `DAILY_KEYWORDS_CAP` 600, `DAILY_DOCUMENT_CAP` 60, `DAILY_ASSIST_CAP` 100, `DAILY_LEARN_CAP` 100, `DAILY_NOTES_CAP` 30, `DAILY_TRANSCRIBE_CAP` 2000, `DAILY_FEEDBACK_CAP` 5) and 7 kill switches (`SUGGEST_DISABLED`, `SPEAK_DISABLED`, `AGENT_DISABLED`, `ASSIST_DISABLED`, `LEARN_DISABLED`, `TRANSCRIBE_DISABLED`, `PARTNER_DISABLED`); the two below are the ones to know first. Before opening to the public, work through [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md).
 
 - `SESSION_SECRET`: signs the cookie the page receives and every `/api` request must carry (HttpOnly, SameSite=Strict, 7 days, renewed while in use). Required in production; without it the API refuses every request. In development a random secret is used until the server restarts.
 - `DAILY_SUGGEST_CAP` (default 1500) and `DAILY_SPEAK_CAP` (default 600): requests a session may make in a day. The per-minute limits per session are fixed in `src/lib/server/quota.ts`.

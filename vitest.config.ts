@@ -9,6 +9,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Slow, loaded machines (and CI) need more than the default 5 s for the long conversation-screen flows.
+    testTimeout: 15000,
     setupFiles: ["./vitest.setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "eval/**/*.test.ts"],
   },

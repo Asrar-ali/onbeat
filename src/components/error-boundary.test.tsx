@@ -5,6 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetReports } from "@/lib/monitoring/report-client";
 import { ErrorBoundary, isLoadFailure } from "./error-boundary";
 
+const emergency = vi.hoisted(() => ({
+  registry: null as null | (() => Promise<unknown>),
+  speak: vi.fn(() => true),
+}));
+vi.mock("@/lib/profiles/registry", () => ({ openBrowserRegistry: () => (emergency.registry ?? (() => Promise.reject(new Error("no storage"))))() }));
+vi.mock("@/harness/emergency/speak", () => ({ canSpeak: () => true, speakEmergency: emergency.speak, stopEmergency: vi.fn() }));
+
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -173,5 +180,49 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>,
     );
     expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+});
+
+describe("ErrorBoundary in the root: Emergency still works", () => {
+  const rootFails = () =>
+    render(
+      <ErrorBoundary emergency>
+        <Reply text="x" />
+      </ErrorBoundary>,
+    );
+
+  it("says the active profile's own emergency message with one press, and the call link asks before it dials", async () => {
+    emergency.speak.mockClear();
+    emergency.registry = async () => ({
+      active: () => ({ id: "p1" }),
+      keyValue: { get: async () => ({ message: "I am Maya. Call my sister.", contacts: [] }), set: async () => {} },
+    });
+    rootFails();
+    expect(await screen.findByText("I am Maya. Call my sister.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Say emergency message" }));
+    expect(emergency.speak).toHaveBeenCalledTimes(1);
+    expect(emergency.speak.mock.calls[0]).toEqual(expect.arrayContaining(["I am Maya. Call my sister."]));
+    const call = screen.getByRole("link", { name: /^Call \d+$/ });
+    await userEvent.click(call);
+    expect(screen.getByRole("link", { name: /^Press again to call \d+$/ })).toBeVisible();
+  });
+
+  it("falls back to the default message and does not throw when storage is broken", async () => {
+    emergency.speak.mockClear();
+    emergency.registry = null;
+    rootFails();
+    expect(screen.getByRole("alert")).toBeVisible();
+    await userEvent.click(await screen.findByRole("button", { name: "Say emergency message" }));
+    expect(emergency.speak.mock.calls[0]).toEqual(expect.arrayContaining(["I need help. I can't speak well. Please call for help."]));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it("is not offered by the small boundaries inside a screen", () => {
+    render(
+      <ErrorBoundary>
+        <Reply text="x" />
+      </ErrorBoundary>,
+    );
+    expect(screen.queryByRole("button", { name: "Say emergency message" })).toBeNull();
   });
 });

@@ -1,46 +1,20 @@
 import AxeBuilder from "@axe-core/playwright";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { prepare, settle } from "./helpers";
 
 /**
  * Ask OnBeat end to end with the scripted model (AGENT_MOCK only works outside a production build,
- * so this file starts its own development server on E2E_PORT + 200, like agent.spec.ts does on + 100).
+ * the shared mock development server from playwright.config.ts on E2E_PORT + 100 serves it).
  * The mock answers "/share <text>" with a handoff.share that needs a yes, and anything else with "You said: <text>".
  */
-const port = Number(process.env.E2E_PORT ?? 3100) + 200;
+const port = Number(process.env.E2E_PORT ?? 3100) + 100;
 const base = `http://localhost:${port}`;
-let server: ChildProcess | null = null;
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
 test.use({ baseURL: base });
-
-test.beforeAll(async () => {
-  test.setTimeout(300_000);
-  server = spawn(`npx next dev -p ${port}`, {
-    shell: true,
-    stdio: "ignore",
-    env: { ...process.env, NODE_ENV: "development", AGENT_MOCK: "1", SESSION_SECRET: "end-to-end-tests-only-not-a-secret-0123456789" },
-  });
-  const until = Date.now() + 240_000;
-  for (;;) {
-    try {
-      const res = await fetch(`${base}/api/agent`, { method: "POST" });
-      if (res.status > 0) break;
-    } catch {}
-    if (Date.now() > until) throw new Error("The development server did not start");
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-});
-
-test.afterAll(() => {
-  if (!server?.pid) return;
-  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"]);
-  else server.kill("SIGTERM");
-});
 
 // The development server adds its own tools button, which is not OnBeat's.
 const axe = (page: Page) => new AxeBuilder({ page }).withTags(WCAG).exclude("nextjs-portal").analyze();
