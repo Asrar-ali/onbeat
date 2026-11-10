@@ -9,6 +9,12 @@ const LAST_UPDATED_TEXT = "2 November 2026";
 /** What every one of these pages says at the top, until someone qualified has reviewed them. */
 export const DRAFT_BANNER = "Draft — needs legal review";
 
+/** True once someone qualified has reviewed these pages and the operator set NEXT_PUBLIC_LEGAL_REVIEWED to 1 or true. */
+function legalReviewed(): boolean {
+  const v = process.env.NEXT_PUBLIC_LEGAL_REVIEWED?.trim().toLowerCase();
+  return v === "1" || v === "true";
+}
+
 /** Shown where the operator's own details go. The operator fills it in before OnBeat is offered to anyone. */
 export const CONTACT_PLACEHOLDER = "[Operator contact — to be filled in before launch]";
 
@@ -26,9 +32,11 @@ export function SitePage({ title, children }: { title: string; children: ReactNo
         </Link>
       </header>
       <main id="replies" tabIndex={-1} className="flex flex-col gap-6 outline-none">
-        <p className="rounded-card border-2 border-cue bg-surface px-4 py-3 text-body">
-          <strong>{DRAFT_BANNER}.</strong> This page says what OnBeat does today. It has not been checked by a lawyer yet.
-        </p>
+        {!legalReviewed() && (
+          <p className="rounded-card border-2 border-cue bg-surface px-4 py-3 text-body">
+            <strong>{DRAFT_BANNER}.</strong> This page says what OnBeat does today. It has not been checked by a lawyer yet.
+          </p>
+        )}
         <h1 className="text-title font-bold text-balance">{title}</h1>
         <p className="text-label text-muted">
           Last updated <time dateTime={LAST_UPDATED_ISO}>{LAST_UPDATED_TEXT}</time>

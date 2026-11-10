@@ -66,6 +66,9 @@ const NOT_CURRENT =
 /** A dose: a number with mg, mcg, g, ml, units, tablets, pills, puffs or drops ("5 mg", "two tablets"). */
 const DOSE_IN =
   /(?:\d(?:\.\d+)?\s?(?:mg|mcg|µg|μg|g|ml|units?|tablets?|pills?|puffs?|drops?)|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)\s(?:tablets?|pills?|puffs?|drops?))\b/i;
+/** How a medicine is taken: a weight unit spelled out, "take", "daily", "twice", "times a day", "every 6 hours", "every morning". */
+const REGIMEN_WORDS =
+  /\b(?:milligrams?|micrograms?|grams?|take|takes|taking|daily|twice|times a day|every (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve) hours?|every (?:morning|night|day))\b/i;
 const MEDICINE_WORDS = /\b(?:medications?|medicines?|meds|pills?|tablets?|capsules?|prescription\w*)\b/i;
 
 const namesOn = (line: string) => new Set([...line.matchAll(/[\p{L}][\p{L}\d-]*/gu)].flatMap((m) => medicineTerm(m[0]) ?? []));
@@ -112,7 +115,7 @@ function checkOne(note: DraftNote, doc: string, date: Date | null, file?: string
   }
 
   // Documents never suggest medicines or doses: the person adds those themselves.
-  if (DOSE_IN.test(text) || MEDICINE_WORDS.test(text)) return { ok: false };
+  if (DOSE_IN.test(text) || MEDICINE_WORDS.test(text) || REGIMEN_WORDS.test(text)) return { ok: false };
   if (/allerg/i.test(text)) {
     // An allergy is only ever one document line, quoted as it is.
     const line = allergyLine(doc, text);

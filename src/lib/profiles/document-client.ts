@@ -12,6 +12,8 @@ const MESSAGES: Record<string, string> = {
   unsupported: "OnBeat can read text (.txt, .md), Word (.docx) and PDF files.",
   no_text: "OnBeat couldn't find any text in that file. If it's a scan or a photo, type the notes yourself instead.",
   rate_limited: "Too many documents at once. Wait a minute and try again.",
+  daily_cap: "You have read a lot of documents today. Try again tomorrow. You can still type notes yourself.",
+  paused: "Reading documents is switched off right now. You can still type notes yourself.",
   unavailable: "The AI service is busy. Please try again in a minute. You can still type notes yourself.",
 };
 
