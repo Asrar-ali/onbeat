@@ -42,7 +42,15 @@ const UNCHECKABLE = "Approvals can't be checked right now, so nothing was done. 
  */
 export async function gate(input: GateInput, opts: GateOptions): Promise<GateDecision> {
   const { call, tier, policy } = input;
-  if (tier !== "external" && policy[tier] === "auto") return { kind: "run" };
+  if (tier !== "external" && policy[tier] === "auto") {
+    // A yes that comes with a call the policy lets through is spent all the same, so it cannot be replayed later under "ask".
+    if (input.grant && opts.secret) {
+      const signed = { sessionId: input.sessionId, actionId: call.id, tool: call.tool, args: call.args };
+      const verified = verifyApproval(input.grant.token, signed, opts.secret, opts.now?.() ?? Date.now());
+      if (verified.ok) await consumeApproval(input.grant.token, verified.expires, opts.store, opts.now?.() ?? Date.now()).catch(() => false);
+    }
+    return { kind: "run" };
+  }
   if (!opts.secret) return { kind: "refuse", reason: "Approvals can't be checked on this server, so nothing was done." };
 
   const now = opts.now?.() ?? Date.now();

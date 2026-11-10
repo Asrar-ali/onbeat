@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { fakeUpstash } from "./fake-upstash.test-util";
-import { CODE_ALPHABET, isEnded, MAX_EVENTS, MAX_ROOMS_PER_OWNER, memoryRoomStore, ROOM_TTL_MS, roomStore, TOMBSTONE_MS, upstashRoomStore, type RoomStore } from "./room";
+import { CODE_ALPHABET, isEnded, MAX_EVENTS, MAX_ROOMS_PER_OWNER, MAX_ROOMS_CREATED_PER_HOUR, memoryRoomStore, ROOM_TTL_MS, roomStore, TOMBSTONE_MS, upstashRoomStore, type RoomStore } from "./room";
 
 /** Both stores must behave the same: the contract is run against each. */
 const stores: [string, (now: () => number) => RoomStore][] = [
@@ -172,7 +172,35 @@ describe.each(stores)("room store (%s)", (_name, make) => {
   });
 });
 
+describe.each(stores)("room store (%s): how many rooms a session may make", (_name, make) => {
+  it("lets one session make 10 rooms an hour, refuses the 11th, and starts again after the hour", async () => {
+    let t = 1_000_000;
+    const store = make(() => t);
+    expect(MAX_ROOMS_CREATED_PER_HOUR).toBe(10);
+    for (let i = 0; i < MAX_ROOMS_CREATED_PER_HOUR; i++) {
+      t += 1000;
+      expect(await store.create("owner-a"), String(i)).not.toBeNull();
+    }
+    t += 1000;
+    expect(await store.create("owner-a")).toBeNull();
+    // Another session is counted on its own.
+    expect(await store.create("owner-b")).not.toBeNull();
+    t += 60 * 60 * 1000;
+    expect(await store.create("owner-a")).not.toBeNull();
+  });
+});
+
 describe("memory room store limits", () => {
+  it("does not count ended rooms toward the cap of 1000", async () => {
+    const t = 0;
+    const store = memoryRoomStore({ now: () => t, maxRooms: 3 });
+    const rooms = [(await store.create())!, (await store.create())!, (await store.create())!];
+    expect(await store.create()).toBeNull();
+    await store.end(rooms[0].code);
+    // Its tombstone is still kept for ten minutes, but it is not a room in use.
+    expect(await store.create()).not.toBeNull();
+  });
+
   it("refuses new rooms when full, and makes room by dropping rooms that are long over", async () => {
     let t = 0;
     const store = memoryRoomStore({ now: () => t, maxRooms: 3 });

@@ -119,4 +119,21 @@ describe("gate", () => {
     expect(await gate(input(), { ...opts(), secret: null })).toMatchObject({ kind: "refuse" });
     expect(await gate(input({ tier: "read" }), { ...opts(), secret: null })).toEqual({ kind: "run" });
   });
+
+  it("uses up a supplied yes even when the policy would have run the call anyway (no replay later)", async () => {
+    const o = opts();
+    const local = input({ tier: "local", call: { id: "c1", tool: "phrase.save", args: { text: "I need a minute." } }, summary: "Save the phrase." });
+    const asked = await gate(local, o);
+    if (asked.kind !== "ask") throw new Error("expected ask");
+    const grant = { actionId: "c1", token: asked.token };
+    // The standing policy turned to auto, and the browser sends the yes it holds: it runs, and the yes is spent.
+    expect(await gate({ ...local, policy: { ...DEFAULT_POLICY, local: "auto" }, grant }, o)).toEqual({ kind: "run" });
+    // The same yes cannot be used again once the policy asks.
+    expect(await gate({ ...local, grant }, o)).toMatchObject({ kind: "refuse" });
+  });
+
+  it("still runs an auto call that comes with a yes that does not check out", async () => {
+    const local = input({ tier: "local", call: { id: "c1", tool: "phrase.save", args: { text: "I need a minute." } }, policy: { ...DEFAULT_POLICY, local: "auto" } });
+    expect(await gate({ ...local, grant: { actionId: "c1", token: "1.0.nonsense" } }, opts())).toEqual({ kind: "run" });
+  });
 });
