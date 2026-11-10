@@ -64,3 +64,15 @@ describe("what a reply request sends, in words", () => {
     expect(screen.getByText(/send words or sound to other services/)).toBeInTheDocument();
   });
 });
+
+describe("What leaves this device and the study", () => {
+  it("leaves the Research study row out when no study can be joined, and keeps it when one can", () => {
+    expect(leavesDeviceItems("server", false).map(([f]) => f)).not.toContain("Research study");
+    expect(leavesDeviceItems("server", true).map(([f]) => f)).toContain("Research study");
+    const { unmount } = render(<WhatLeavesDevice study={false} />);
+    expect(screen.queryByText("Research study", { selector: "dt" })).not.toBeInTheDocument();
+    unmount();
+    render(<WhatLeavesDevice study />);
+    expect(screen.getByText("Research study", { selector: "dt" })).toBeInTheDocument();
+  });
+});

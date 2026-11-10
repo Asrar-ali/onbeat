@@ -186,20 +186,21 @@ describe("DocumentImport", () => {
 
   it("says where each note came from and that OnBeat wrote it, and lets the person edit it first", async () => {
     const onSave = vi.fn();
-    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, notSuggested: 3, notes: [{ kind: "routine", text: "Physio twice a week." }] });
-    render(<DocumentImport onSave={onSave} onCancel={vi.fn()} readDocument={readDocument} now={new Date(2026, 10, 4)} />);
+    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, notSuggested: 3, documentDate: "2026-09-23", notes: [{ kind: "routine", text: "Physio twice a week." }] });
+    render(<DocumentImport onSave={onSave} onCancel={vi.fn()} readDocument={readDocument} />);
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "discharge.txt"));
     const box = await screen.findByLabelText("Physio twice a week.");
-    expect(box).toHaveAccessibleDescription("From discharge.txt, 4 Nov 2026. OnBeat wrote this.");
-    expect(screen.getByText("3 more items in the document were not suggested.")).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription("From your letter, 23 Sep 2026. OnBeat wrote this.");
+    expect(screen.getByText("3 more items were not suggested. Medicines and doses are left for you to add.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Edit: Physio twice a week." }));
     const field = screen.getByLabelText("Change this note");
     await userEvent.clear(field);
     await userEvent.type(field, "Physio on Tuesdays and Fridays.");
     await userEvent.click(screen.getByRole("button", { name: "Done changing" }));
-    // An edited note is the person's own words, so it is ticked.
-    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toBeChecked();
-    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toHaveAccessibleDescription("From discharge.txt, 4 Nov 2026. You changed this.");
+    // Editing does not keep it: the person ticks it when it is right.
+    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).not.toBeChecked();
+    await userEvent.click(screen.getByLabelText("Physio on Tuesdays and Fridays."));
+    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toHaveAccessibleDescription("From your letter, 23 Sep 2026. You changed this.");
     await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(onSave).toHaveBeenCalledWith([{ kind: "routine", text: "Physio on Tuesdays and Fridays." }]);
   });
@@ -569,5 +570,15 @@ describe("ProfileMenu", () => {
     await userEvent.click(screen.getByRole("button", { name: "Maya" }));
     await userEvent.click(screen.getByRole("button", { name: "Scripts" }));
     expect(onScripts).toHaveBeenCalled();
+  });
+});
+
+describe("DocumentImport source line", () => {
+  it("says the date was not found rather than using today's, and says your form", async () => {
+    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, documentDate: null, notes: [{ kind: "routine", text: "Physio twice a week." }] });
+    render(<DocumentImport onSave={vi.fn()} onCancel={vi.fn()} readDocument={readDocument} />);
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "intake-form.txt"));
+    expect(await screen.findByLabelText("Physio twice a week.")).toHaveAccessibleDescription("From your form, date not found. OnBeat wrote this.");
+    expect(document.body.textContent).not.toContain("intake-form");
   });
 });

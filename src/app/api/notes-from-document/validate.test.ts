@@ -92,17 +92,17 @@ describe("checkDocumentNotes: documents never suggest medicines or doses (post-c
   it("keeps non-medicine notes: routine, people, places", () => {
     const notes = [
       { kind: "routine" as const, text: "I have physio on Tuesdays at 10:30." },
-      { kind: "person" as const, name: "Leila", text: "Leila is my daughter. She studies in Toronto." },
+      { kind: "person" as const, name: "Leila", text: "Leila is my daughter." },
       { kind: "place" as const, name: "Lakeshore clinic", text: "I go to the Lakeshore clinic for physio." },
       { kind: "about-me" as const, text: "My speech is slow and quiet." },
     ];
-    expect(checkDocumentNotes(notes, DOC, today)).toEqual({ notes, dropped: 0 });
+    expect(checkDocumentNotes(notes, DOC, today)).toEqual({ notes, dropped: 0, date: new Date(Date.UTC(2026, 8, 23)) });
   });
 
   it("keeps an allergy only as a quote of one document line, with where it is from", () => {
     const doc = `${H}Allergy: penicillin (rash)
 Family doctor: Dr Rao`;
-    expect(quote(doc, "I am allergic to penicillin.", "discharge.pdf")).toBe("From discharge.pdf: 'Allergy: penicillin (rash)'");
+    expect(quote(doc, "I am allergic to penicillin.", "discharge.pdf")).toBe("From your letter: 'Allergy: penicillin (rash)'");
     expect(quote(doc, "Allergy: penicillin (rash)")).toBe("From your document: 'Allergy: penicillin (rash)'");
   });
 
@@ -199,14 +199,111 @@ Allergies: penicillin`).notes).toEqual([{ kind: "about-me", text: "From your doc
   });
 
   it("turns a time relative to the document into a date, and drops it when the document has no date", () => {
-    const r = checkDocumentNotes([{ kind: "routine", text: "I see my family doctor in two weeks for a blood pressure check." }], DOC);
+    const r = checkDocumentNotes([{ kind: "routine", text: "I see my family doctor in two weeks for a blood pressure check." }], DOC, new Date(Date.UTC(2026, 8, 24)));
     expect(r.notes[0].text).toBe("I see my family doctor around 7 Oct 2026 for a blood pressure check.");
-    expect(checkDocumentNotes([{ kind: "routine", text: "I see my doctor next week." }], "See your doctor next week.")).toEqual({ notes: [], dropped: 1 });
+    expect(checkDocumentNotes([{ kind: "routine", text: "I see my doctor next week." }], "See your doctor next week.")).toEqual({ notes: [], dropped: 1, date: null });
   });
 
   it("keeps an ordinary note as it is, and counts what it leaves out", () => {
     const notes = [{ kind: "about-me" as const, text: "My speech is slow and quiet." }];
-    expect(checkDocumentNotes(notes, DOC)).toEqual({ notes, dropped: 0 });
+    expect(checkDocumentNotes(notes, DOC)).toEqual({ notes, dropped: 0, date: new Date(Date.UTC(2026, 8, 23)) });
     expect(checkDocumentNotes([...notes, { kind: "routine", text: "Aspirin 325 mg once a day." }], DOC).dropped).toBe(1);
+  });
+});
+
+describe("checkDocumentNotes: dates, one fact, and no file names", () => {
+  const sep24 = new Date(Date.UTC(2026, 8, 24));
+  const check = (text: string, now = sep24) => checkDocumentNotes([{ kind: "routine", text }], DOC, now);
+
+  it("works a weekday out from the document's date, not from today", () => {
+    // 23 Sep 2026 is a Wednesday; the next Tuesday is 29 Sep.
+    expect(check("I see my doctor next Tuesday.").notes[0].text).toBe("I see my doctor on 29 Sep 2026.");
+  });
+
+  it("leaves out an appointment whose date has already passed", () => {
+    expect(check("I see my family doctor in two weeks.", today)).toMatchObject({ notes: [], dropped: 1 });
+    expect(check("I see my doctor next Tuesday.", today).notes).toEqual([]);
+    expect(check("My clinic visit is on 14 Oct 2026.", today).notes).toEqual([]);
+    expect(check("My clinic visit is on 14 Dec 2026.", today).notes).toHaveLength(1);
+  });
+
+  it("gives back the document's own date, or null", () => {
+    expect(check("I like tea.").date?.toISOString().slice(0, 10)).toBe("2026-09-23");
+    expect(checkDocumentNotes([{ kind: "about-me", text: "I like tea." }], "No dates.").date).toBeNull();
+  });
+
+  it("splits a note of two facts and leaves out the part that has no subject of its own", () => {
+    const two = checkDocumentNotes([{ kind: "routine", text: "I have physio on Tuesdays. I walk to the clinic on Fridays." }], DOC, sep24);
+    expect(two.notes.map((n) => n.text)).toEqual(["I have physio on Tuesdays.", "I walk to the clinic on Fridays."]);
+    const leaning = checkDocumentNotes([{ kind: "person", name: "Leila", text: "Leila is my daughter. She studies in Toronto." }], DOC, sep24);
+    expect(leaning.notes).toEqual([{ kind: "person", name: "Leila", text: "Leila is my daughter." }]);
+    expect(leaning.dropped).toBe(1);
+  });
+
+  it("says your letter or your form, never the file's name", () => {
+    const doc = `${DOC}\nAllergy: penicillin (rash)`;
+    const q = (file: string) => checkDocumentNotes([{ kind: "about-me", text: "I am allergic to penicillin." }], doc, sep24, file).notes[0]?.text;
+    expect(q("intake-form.pdf")).toBe("From your form: 'Allergy: penicillin (rash)'");
+    expect(q("Mehta_Raj_discharge.pdf")).toBe("From your letter: 'Allergy: penicillin (rash)'");
+    expect(q("scan0001.pdf")).toBe("From your document: 'Allergy: penicillin (rash)'");
+  });
+});
+
+describe("checkDocumentNotes: abbreviations, written dates and the document's own date", () => {
+  const sep24 = new Date(Date.UTC(2026, 8, 24));
+  const whole = (text: string) => checkDocumentNotes([{ kind: "about-me", text }], DOC, sep24).notes.map((n) => n.text);
+
+  it("keeps a note whole when a full stop follows an abbreviation or an initial", () => {
+    for (const text of ["Dr. Smith is my GP.", "Mrs. Patel visits me on Mondays.", "My neighbour J. Okafor drives me to church.", "I see Prof. Lee at the clinic.", "I like tea, e.g. green tea in the morning."]) {
+      expect(whole(text)).toEqual([text]);
+    }
+  });
+
+  it("keeps a note whole when a piece would be under three words", () => {
+    expect(whole("I use a cane. It helps.")).toEqual(["I use a cane. It helps."]);
+  });
+
+  it("still splits a genuine two-fact note, even with an abbreviation in it", () => {
+    expect(whole("Dr. Smith is my GP. I walk to the shop on Fridays.")).toEqual(["Dr. Smith is my GP.", "I walk to the shop on Fridays."]);
+  });
+
+  it("drops a past appointment written as Oct 14, 2026 or 2026-10-14", () => {
+    const now = new Date(Date.UTC(2026, 10, 5));
+    for (const text of ["My clinic visit is on Oct 14, 2026.", "My follow-up appointment is on 2026-10-14."]) {
+      expect(checkDocumentNotes([{ kind: "routine", text }], DOC, now).notes).toEqual([]);
+    }
+  });
+
+  it("takes the document's date from a Date line or the head, not a date in the body", () => {
+    const iso = (d: Date | null) => d?.toISOString().slice(0, 10);
+    expect(iso(documentDate("Date: 23 Sep 2026\nName: Raj\nHe was last seen on 3 Mar 2020 for a cough.", today))).toBe("2026-09-23");
+    expect(iso(documentDate("Clinic letter\n23 Sep 2026\nDear Raj,\nWe saw you on 3 Mar 2027 and 1 Feb 2026.", today))).toBe("2026-09-23");
+    const body = "Dear Raj,\n" + "We write about your care.\n".repeat(10) + "Last seen 3 Mar 2020.";
+    expect(iso(documentDate(body, today))).toBe("2020-03-03");
+    expect(iso(documentDate("Date of birth: 14 March 1958\nDate of letter: 2 Oct 2026", today))).toBe("2026-10-02");
+  });
+});
+
+describe("documentDate and a birth date", () => {
+  const iso = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+  const filler = (n: number) => "Some line of the letter.\n".repeat(n);
+
+  it("never takes a DOB, born or birth line as the document's date", () => {
+    const doc = `Discharge letter\nName: Raj Mehta\nDOB: 12 May 1950\n${filler(15)}Discharged: 23 Sep 2026\n`;
+    expect(iso(documentDate(doc, today))).toBe("2026-09-23");
+    for (const line of ["DOB: 12 May 1950", "D.O.B. 12 May 1950", "Born 12 May 1950", "Date: Birth 12 May 1950", "Patient born on 1950-05-12"]) {
+      expect(iso(documentDate(`Letter\n${line}\n${filler(3)}`, today)), line).toBeNull();
+    }
+  });
+
+  it("says no date when the only date is a birth date", () => {
+    expect(documentDate("DOB: 12 May 1950\nHe likes tea.", today)).toBeNull();
+  });
+});
+
+describe("the word no", () => {
+  it("is not an abbreviation: a sentence ending in no still splits", () => {
+    const r = checkDocumentNotes([{ kind: "about-me", text: "I said no. I left the room quietly." }], DOC, new Date(Date.UTC(2026, 8, 24)));
+    expect(r.notes.map((n) => n.text)).toEqual(["I said no.", "I left the room quietly."]);
   });
 });

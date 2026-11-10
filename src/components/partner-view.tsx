@@ -44,13 +44,14 @@ export function partnerCopy(name: string) {
     heading: (ended: boolean) => (name ? `${name} ${ended ? "shared" : "is sharing"} this conversation with you.` : `This conversation ${ended ? "was" : "is being"} shared with you.`),
     intro: name ? `You can read what ${name} says here, and type back below.` : "You can read what they say here, and type back below.",
     pausedText: `${who} paused sharing. It starts again by itself.`,
-    capturesHeading: "Your words",
+    capturesHeading: "What you said",
     capturesHint: name ? `What ${name}'s phone heard you say.` : "What their phone heard you say.",
     capturesEmpty: "Your words appear here when you speak.",
     repliesHeading: name ? `What ${name} says back` : "What they say back",
     repliesEmpty: name ? `What ${name} says back appears here.` : "What they say back appears here.",
     typing: name ? `${name} is typing\u2026` : "They are typing\u2026",
     typeHeading: `Type to ${them}`,
+    typePaused: name ? `${name} paused sharing. You can type again when sharing starts again.` : "Sharing is paused. You can type again when it starts again.",
     typeHint: name ? `This shows on ${name}'s phone.` : "This shows on their phone.",
     sent: `Sent to ${them}.`,
     tipsHeading: `Tips for talking with ${them}`,
@@ -174,6 +175,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
   const effective: Connection = key === "" ? "invalid" : connection;
   const over = effective === "ended" || effective === "gone" || effective === "invalid";
   const status = effective === "live" && sharingPaused ? copy.pausedText : CONNECTION_TEXT[effective];
+  const paused = effective === "live" && sharingPaused;
   const unclear = effective === "gone" || effective === "invalid";
 
   return (
@@ -190,6 +192,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
         </p>
       </header>
 
+      {over && !caption ? null : (
       <section aria-labelledby="captions-heading" className="flex flex-col gap-2 rounded-card border border-l-4 border-edge border-l-partner bg-surface p-4 shadow-lift">
         <h2 id="captions-heading" className="text-label font-bold text-partner">
           {copy.capturesHeading}
@@ -199,14 +202,16 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
           {caption || copy.capturesEmpty}
         </p>
       </section>
+      )}
 
+      {over && lines.length === 0 ? null : (
       <section id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3">
         <h2 id="replies-heading" className="text-label font-bold">
           {copy.repliesHeading}
         </h2>
         <div role="log" aria-labelledby="replies-heading" className="flex flex-col gap-3">
           {lines.length === 0 ? (
-            <p className="text-body text-muted">{copy.repliesEmpty}</p>
+            over ? null : <p className="text-body text-muted">{copy.repliesEmpty}</p>
           ) : (
             <ol className="flex flex-col gap-3">
               {lines.map((line) => (
@@ -229,6 +234,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
           {typing ? copy.typing : null}
         </p>
       </section>
+      )}
 
       {over ? null : (
         <section aria-labelledby="type-heading" className="flex flex-col gap-2">
@@ -243,6 +249,8 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
               id="partner-message"
               value={message}
               maxLength={TYPED_TEXT_MAX}
+              disabled={paused}
+              aria-describedby={paused ? "partner-paused" : undefined}
               rows={3}
               onChange={(e) => {
                 setMessage(e.target.value);
@@ -250,9 +258,11 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
               }}
               className="min-h-28 w-full rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted"
             />
-            <p className={hint}>{copy.typeHint}</p>
+            <p id="partner-paused" className={paused ? "text-body font-bold" : hint}>
+              {paused ? copy.typePaused : copy.typeHint}
+            </p>
             <div className="flex flex-col gap-3">
-              <button type="submit" className={`${primaryButton} min-h-14 w-full`} disabled={sendState === "sending"}>
+              <button type="submit" className={`${primaryButton} min-h-14 w-full`} disabled={sendState === "sending" || paused}>
                 Send
               </button>
               <p role="status" className={`${hint} min-h-6`}>

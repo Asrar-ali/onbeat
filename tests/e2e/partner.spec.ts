@@ -64,11 +64,11 @@ test("the other person scans the code and sees captions, my lines and when I typ
   // Tips, and large captions.
   await expect(partner.getByText("Give them time. Ask one question at a time.")).toBeVisible();
   await hear(page, "partial", "Where does it");
-  const caption = partner.getByRole("region", { name: "Your words" }).getByText("Where does it", { exact: true });
+  const caption = partner.getByRole("region", { name: "What you said" }).getByText("Where does it", { exact: true });
   await expect(caption).toBeVisible();
   expect(await caption.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(30);
   await hear(page, "turnEnd", "Where does it hurt?");
-  await expect(partner.getByRole("region", { name: "Your words" }).getByText("Where does it hurt?")).toBeVisible();
+  await expect(partner.getByRole("region", { name: "What you said" }).getByText("Where does it hurt?")).toBeVisible();
 
   // My typing is only a signal; my spoken line arrives in the list.
   await page.getByLabel("Type a reply").fill("My left");
@@ -119,10 +119,10 @@ test("off the record stops the sharing at once, and what was said meanwhile neve
   expect(publishes.map((body) => JSON.parse(body).events)).toEqual([[{ t: "paused", text: "on" }]]);
   await expect(replies.getByText("Private line.")).toHaveCount(0);
 
-  // What they type meanwhile is refused, and they are told.
-  await partner.getByLabel("Your message").fill("Are you there?");
-  await partner.getByRole("button", { name: "Send" }).click();
-  await expect(partner.getByText("Sharing is paused, so your message wasn't sent.")).toBeVisible();
+  // Their box is read-only while paused, with the reason, so nothing they type is refused after the fact.
+  await expect(partner.getByLabel("Your message")).toBeDisabled();
+  await expect(partner.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(partner.getByText("Sharing is paused. You can type again when it starts again.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Conversation lines" })).not.toContainText("Are you there?");
   await expect(partner.getByText("Heard off the record")).toHaveCount(0);
 

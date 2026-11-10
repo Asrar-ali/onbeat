@@ -391,10 +391,12 @@ describe("SettingsPanel", () => {
 
   it("lists what leaves the device, feature by feature, next to the toggles", () => {
     render(<SettingsPanel {...panelProps()} />);
+    // No study can be joined in tests (no contact or REB number set), so that row is left out.
+    expect(screen.queryByText("Research study", { selector: "dt" })).not.toBeInTheDocument();
     const section = within(screen.getByRole("region", { name: "What leaves this device" }));
     const features = section.getAllByRole("term").map((t) => t.textContent);
-    expect(features).toEqual(leavesDeviceItems("server").map(([feature]) => feature));
-    for (const feature of ["Words", "Ask OnBeat", "Partner view", "Scripts", "Research study", "Feedback"]) expect(features).toContain(feature);
+    expect(features).toEqual(leavesDeviceItems("server", false).map(([feature]) => feature));
+    for (const feature of ["Words", "Ask OnBeat", "Partner view", "Scripts", "Feedback"]) expect(features).toContain(feature);
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
     expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
     expect(said("Replies")).toMatch(/what the other person just said, the last 4 turns of the conversation \(both of you\), what you have typed, a line about the situation \(the day and time of day, the place, and the name of the person you are talking with, when you have set them\), the few notes that match, and a few of your saved phrases as style examples/);
