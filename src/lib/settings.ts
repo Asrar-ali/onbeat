@@ -36,6 +36,8 @@ export interface Settings {
   floorTone: FloorTone;
   /** Say the floor bar's hold line when the user starts typing while the other person is still talking. */
   autoHold: boolean;
+  /** Buzz the phone (where it can) when the other person says something new. Off until the user turns it on. */
+  buzz: boolean;
   /** Keep a content-free log of timings on this device, for the stats in Settings. Off until the user turns it on. */
   metricsLog: boolean;
   /** The first-Listen sheet about what leaves the device has been answered. */
@@ -59,6 +61,7 @@ const JOIN_LINES_KEY = "onbeat:join-lines";
 const CAPTION_SIZE_KEY = "onbeat:caption-size";
 const FLOOR_TONE_KEY = "onbeat:floor-tone";
 const AUTO_HOLD_KEY = "onbeat:auto-hold";
+const BUZZ_KEY = "onbeat:buzz";
 /** No longer written; see legacySimpleLanguage. */
 const SIMPLE_LANGUAGE_KEY = "onbeat:simple-language";
 const PRIVACY_ASKED_KEY = "onbeat:privacy-asked";
@@ -108,6 +111,7 @@ export function getSettings(): Settings {
       captionSize: CAPTION_SIZES.includes(size as CaptionSize) ? (size as CaptionSize) : "m",
       floorTone: FLOOR_TONES.includes(tone as FloorTone) ? (tone as FloorTone) : "polite",
       autoHold: read(AUTO_HOLD_KEY) === "on",
+      buzz: read(BUZZ_KEY) === "on",
       metricsLog: read(METRICS_KEY) === "on",
       privacyChoicesAsked: read(PRIVACY_ASKED_KEY) === "yes",
       scanMode: read(SCAN_MODE_KEY) === "step" ? "step" : "auto",
@@ -128,6 +132,7 @@ const SERVER_SETTINGS: Settings = {
   captionSize: "m",
   floorTone: "polite",
   autoHold: false,
+  buzz: false,
   metricsLog: false,
   privacyChoicesAsked: false,
   scanMode: "auto",
@@ -189,6 +194,23 @@ export function setCaptionSize(size: CaptionSize) {
 export function setFloorTone(tone: FloorTone) {
   write(FLOOR_TONE_KEY, tone === "polite" ? null : tone);
   update({ floorTone: tone });
+}
+
+export function setBuzz(on: boolean) {
+  write(BUZZ_KEY, on ? "on" : null);
+  update({ buzz: on });
+}
+
+/** The pattern buzzed for each new line from the other person. */
+export const BUZZ_PATTERN = [200, 100, 200];
+
+/** Buzzes if the browser can; does nothing, silently, where it cannot (iPhone Safari has no vibrate). */
+export function buzzNow(): boolean {
+  try {
+    return typeof navigator !== "undefined" && typeof navigator.vibrate === "function" && navigator.vibrate(BUZZ_PATTERN);
+  } catch {
+    return false;
+  }
 }
 
 export function setScanMode(mode: ScanMode) {

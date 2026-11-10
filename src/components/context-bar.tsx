@@ -163,7 +163,7 @@ export function ContextButton(props: Props) {
         type="button"
         aria-label={`Where and who: ${placeName}, ${personName}${packLabel ? `, ${packLabel}` : ""}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full items-center gap-x-3 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body"
+        className="flex min-h-12 w-full items-center gap-x-3 max-[24rem]:flex-col max-[24rem]:items-start max-[24rem]:gap-y-1 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body"
       >
         {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
         <span className="flex min-w-0 items-start gap-1.5">

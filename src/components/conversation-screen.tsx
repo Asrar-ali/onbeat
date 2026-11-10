@@ -50,6 +50,8 @@ import {
   learningTold,
   markLearningTold,
   setAutoHold,
+  setBuzz,
+  buzzNow,
   setCaptionSize,
   setCloudCaptions,
   setDigitKeys,
@@ -350,6 +352,8 @@ function Screen() {
   const words = useWordsOpen(capacity.profile.reading);
   // Beside the type box when there is room; on phones, and with one hand, a row of its own (a third button would crowd Speak).
   const wordsBesideTyping = wide && !capacity.adaptation.oneHand;
+  /** A phone: They said and Words sit on the type box's label row, so the box keeps the whole row with Speak and Words stays in the tray's pinned bottom. */
+  const wordsAboveTyping = !wide && !capacity.adaptation.oneHand;
   const capacityValue = useMemo(() => ({ profile: capacity.profile, mode: capacity.mode, adaptation: capacity.adaptation }), [capacity.profile, capacity.mode, capacity.adaptation]);
   const emergency = useEmergencyCard(activeProfileId, registry?.keyValue);
   const replies = useMemo(() => state.replies.slice(0, capacity.adaptation.options), [state.replies, capacity.adaptation.options]);
@@ -554,7 +558,7 @@ function Screen() {
   const places = notes.filter((n) => n.kind === "place");
   const people = notes.filter((n) => n.kind === "person");
   const pickedPartner = (state.partnerId && memory?.getNote(state.partnerId)?.entities[0]) || undefined;
-  const partnerName = pickedPartner ?? "Them";
+  const partnerName = pickedPartner ?? "Other person";
   // The partner view (QR code): shares captions and the lines said while a room is open, never off the record.
   const partnerRoom = usePartnerRoom({
     turns: state.turns,
@@ -582,15 +586,18 @@ function Screen() {
   // by cloud captions isn't read out again.
   const lastPartnerTurn = state.turns.findLast((t) => t.speaker === "partner");
   const announcedTurn = useRef<{ id: string; text: string } | null>(null);
+  const buzzOn = settings.buzz;
   useEffect(() => {
     if (!lastPartnerTurn) return;
     const before = announcedTurn.current;
     if (before?.id === lastPartnerTurn.id && before.text === lastPartnerTurn.text) return;
     announcedTurn.current = { id: lastPartnerTurn.id, text: lastPartnerTurn.text };
+    // A new line (not one that grew, and not one put back by a reload) buzzes, if the person chose that.
+    if (before?.id !== lastPartnerTurn.id && buzzOn && Date.now() - lastPartnerTurn.at < 5000) buzzNow();
     const grew = before?.id === lastPartnerTurn.id && lastPartnerTurn.text.startsWith(before.text);
     if (before?.id === lastPartnerTurn.id && !grew) return;
     announce(`${partnerName} said: ${grew ? lastPartnerTurn.text.slice(before.text.length).trim() : lastPartnerTurn.text}`);
-  }, [lastPartnerTurn, partnerName, announce]);
+  }, [lastPartnerTurn, partnerName, announce, buzzOn]);
 
   // Each line from the partner goes to learning once. A line that grew, or was corrected
   // by cloud captions, updates what was queued for it rather than being learned again.
@@ -959,6 +966,23 @@ function Screen() {
     focusWhenPresent("research-heading");
   };
 
+  const voiceStatus = (
+    <div className="typing-hide">
+      <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />
+    </div>
+  );
+  const keywordsPicker = (
+    <KeywordsComposer
+              open={words.open}
+              onToggle={wordsBesideTyping || wordsAboveTyping ? undefined : words.toggle}
+              profileId={activeProfileId}
+              record={!settings.offTheRecord}
+              notes={notes}
+              lastPartnerLine={heldPartnerTurn?.text}
+              onSpeak={(text) => speak(text, { quick: true, savePhrase: false, ledgered: true })}
+            />
+  );
+
   return (
     <CapacityProvider value={capacityValue}>
     <ScanProvider>
@@ -1073,7 +1097,7 @@ function Screen() {
             />
           </ErrorBoundary>
         )}
-        <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "px-4 pt-3" : "pb-4"}`}>
+        <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "shrink-0 px-4 pt-3 max-lg:max-h-[30dvh] max-lg:overflow-y-auto" : "pb-4"}`}>
           {/* The daily question waits while a script is being said: one thing to press at a time. */}
           {inConversation && capacity.needsCheckIn && !(runningScript && scriptStepping) && (
             <EnergyCheckIn
@@ -1295,6 +1319,9 @@ function Screen() {
               }
             />
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
+            {/* On a phone the open picker is above the type row, which stays pinned at the tray's bottom edge. */}
+            {wordsAboveTyping && keywordsPicker}
+            {wordsAboveTyping && voiceStatus}
             <TrayComposer>
             {theySaidOpen && (
               <TheySaidForm
@@ -1319,27 +1346,27 @@ function Screen() {
                 onChange={(text) => dispatch({ type: "typed", text })}
                 onSpeak={speak}
                 onFocusReplies={focusReplies}
+                above={
+                  wordsAboveTyping ? (
+                    <>
+                      <TheySaidButton dense onOpen={openTheySaid} />
+                      <WordsToggle dense open={words.open} onToggle={words.toggle} />
+                    </>
+                  ) : undefined
+                }
                 before={
-                  <>
-                    <TheySaidButton compact={!wide} onOpen={openTheySaid} />
-                    {wordsBesideTyping && <WordsToggle open={words.open} onToggle={words.toggle} />}
-                  </>
+                  wordsAboveTyping ? undefined : (
+                    <>
+                      <TheySaidButton compact={!wide} onOpen={openTheySaid} />
+                      {wordsBesideTyping && <WordsToggle open={words.open} onToggle={words.toggle} />}
+                    </>
+                  )
                 }
               />
             </div>
             </TrayComposer>
-            <KeywordsComposer
-              open={words.open}
-              onToggle={wordsBesideTyping ? undefined : words.toggle}
-              profileId={activeProfileId}
-              record={!settings.offTheRecord}
-              notes={notes}
-              lastPartnerLine={heldPartnerTurn?.text}
-              onSpeak={(text) => speak(text, { quick: true, savePhrase: false, ledgered: true })}
-            />
-            <div className="typing-hide">
-              <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />
-            </div>
+            {!wordsAboveTyping && keywordsPicker}
+            {!wordsAboveTyping && voiceStatus}
           </Tray>
         </div>
       </main>
@@ -1361,6 +1388,7 @@ function Screen() {
         joinLines={settings.joinLines}
         floorTone={settings.floorTone}
         autoHold={settings.autoHold}
+        buzz={settings.buzz}
         captionSize={settings.captionSize}
         ability={activeProfileId && capacity.ready ? capacity.profile : undefined}
         // Not until the stored card has been read: an editor that opened on the default could save it over what the person wrote.
@@ -1389,6 +1417,7 @@ function Screen() {
         onJoinLines={setJoinLines}
         onFloorTone={setFloorTone}
         onAutoHold={setAutoHold}
+        onBuzz={setBuzz}
         onCaptionSize={setCaptionSize}
         metricsLog={settings.metricsLog}
         onMetricsLog={setMetricsLog}

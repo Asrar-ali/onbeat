@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
 
 /** Opens the box for typing what the other person said. `compact` is a square + button, so the type box keeps its width on phones. */
-export function TheySaidButton({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+export function TheySaidButton({ onOpen, compact = false, dense = false }: { onOpen: () => void; compact?: boolean; dense?: boolean }) {
   return (
     <Selectable
       group="composer"
@@ -14,7 +14,7 @@ export function TheySaidButton({ onOpen, compact = false }: { onOpen: () => void
       // Focus stays in "Type a reply" until the click lands: on phones, leaving it brings the reactions back
       // and moves this button between mouse down and up.
       onMouseDown={(e) => e.preventDefault()}
-      className={`flex min-h-14 shrink-0 items-center gap-2 rounded-control border-2 border-edge bg-raised text-label font-bold text-muted transition-[border-color] duration-150 hover:border-ink ${
+      className={`flex ${dense ? "min-h-12" : "min-h-14"} shrink-0 items-center gap-2 rounded-control border-2 border-edge bg-raised text-label font-bold text-muted transition-[border-color] duration-150 hover:border-ink ${
         compact ? "w-14 justify-center" : "px-4"
       }`}
     >

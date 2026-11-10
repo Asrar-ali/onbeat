@@ -7,6 +7,8 @@ import {
   learningTold,
   markLearningTold,
   setAutoHold,
+  setBuzz,
+  buzzNow,
   setCaptionSize,
   setCloudCaptions,
   setDigitKeys,
@@ -36,6 +38,7 @@ describe("settings", () => {
       captionSize: "m",
       floorTone: "polite",
       autoHold: false,
+      buzz: false,
       metricsLog: false,
       privacyChoicesAsked: false,
       scanMode: "auto",
@@ -62,6 +65,7 @@ describe("settings", () => {
       captionSize: "m",
       floorTone: "polite",
       autoHold: false,
+      buzz: false,
       metricsLog: false,
       privacyChoicesAsked: false,
       scanMode: "auto",
@@ -225,5 +229,43 @@ describe("settings", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(getSettings().theme).toBe("dark");
     spy.mockRestore();
+  });
+});
+
+describe("buzz when they speak", () => {
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, "vibrate");
+  afterEach(() => {
+    if (original) Object.defineProperty(Navigator.prototype, "vibrate", original);
+    else delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+  });
+
+  it("is off until chosen, and the choice is kept", () => {
+    expect(getSettings().buzz).toBe(false);
+    setBuzz(true);
+    expect(getSettings().buzz).toBe(true);
+    expect(localStorage.getItem("onbeat:buzz")).toBe("on");
+    forgetSettings();
+    expect(getSettings().buzz).toBe(true);
+    setBuzz(false);
+    expect(localStorage.getItem("onbeat:buzz")).toBeNull();
+  });
+
+  it("vibrates 200, 100, 200 where the browser can", () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+    expect(buzzNow()).toBe(true);
+    expect(vibrate).toHaveBeenCalledExactlyOnceWith([200, 100, 200]);
+  });
+
+  it("does nothing, without an error, where it cannot", () => {
+    Object.defineProperty(navigator, "vibrate", { value: undefined, configurable: true });
+    expect(buzzNow()).toBe(false);
+    Object.defineProperty(navigator, "vibrate", {
+      value: () => {
+        throw new Error("blocked");
+      },
+      configurable: true,
+    });
+    expect(buzzNow()).toBe(false);
   });
 });

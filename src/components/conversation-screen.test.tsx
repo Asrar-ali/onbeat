@@ -8,7 +8,7 @@ import { LearningSession } from "@/lib/learning/session";
 import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
-import { forgetSettings, setOffTheRecord } from "@/lib/settings";
+import { forgetSettings, setBuzz, setOffTheRecord } from "@/lib/settings";
 import type { SuggestInput, SuggestUpdate } from "@/lib/suggest/client";
 import type { Reply } from "@/lib/types";
 import { DEFAULT_VOICE } from "@/lib/voice/choices";
@@ -314,6 +314,34 @@ describe("ConversationScreen", () => {
     await waitFor(() => expect(liveRegion()).toHaveTextContent("1 reply ready"), { timeout: 2000 });
     answer("Large, please.", "Medium, please.");
     await waitFor(() => expect(liveRegion()).toHaveTextContent("2 replies ready"), { timeout: 2000 });
+  });
+
+  it("labels their lines \"Other person\" until you say who it is, never \"Them\"", async () => {
+    await setUpPriya();
+    await partnerSays("Do you want soup?");
+    const line = (await screen.findByText("Do you want soup?")).closest("li")!;
+    expect(within(line).getByText("Other person")).toBeInTheDocument();
+    expect(screen.queryByText("Them")).not.toBeInTheDocument();
+  });
+
+  it("buzzes once for each new line from them when Buzz is on, and never when it is off or unsupported", async () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+    try {
+      await startWithMaya();
+      await partnerSays("What size?");
+      expect(vibrate).not.toHaveBeenCalled();
+      act(() => setBuzz(true));
+      await partnerSays("Anything else?");
+      await waitFor(() => expect(vibrate).toHaveBeenCalledExactlyOnceWith([200, 100, 200]));
+      // Where the browser cannot buzz, a new line is still fine.
+      Object.defineProperty(navigator, "vibrate", { value: undefined, configurable: true });
+      await partnerSays("Name?");
+      await waitFor(() => expect(liveRegion()).toHaveTextContent("Sam said: Name?"), { timeout: 4000 });
+    } finally {
+      act(() => setBuzz(false));
+      delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+    }
   });
 
   it("stops speech with Escape, and only clears the reply box when focus is in it or outside text fields", async () => {

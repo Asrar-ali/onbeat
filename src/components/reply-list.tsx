@@ -94,7 +94,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
       </ScanRegion>
       {replies.length === 0 ? (
         // min-h: three 4rem slots and the gaps between them.
-        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem] sm:min-h-[15rem]" : ""}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
+        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem] max-sm:[@media(height<700px)]:min-h-[12rem] sm:min-h-[15rem]" : "max-sm:[@media(height<700px)]:hidden"}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
       ) : (
         <ol
           data-one-hand={hand ?? undefined}
@@ -120,7 +120,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}
                   style={rowStyle}
-                  className={`reply-in flex min-h-16 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-card border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
+                  className={`reply-in flex min-h-16 max-sm:[@media(height<700px)]:min-h-14 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-card border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}
                 >
@@ -144,7 +144,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
             );
           })}
           {Array.from({ length: Math.max(0, slots - replies.length) }, (_, i) => (
-            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 sm:min-h-[4.5rem]" style={rowStyle} />
+            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 max-sm:[@media(height<700px)]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
           ))}
         </ol>
       )}

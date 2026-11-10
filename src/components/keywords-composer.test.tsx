@@ -105,8 +105,8 @@ describe("choosing words", () => {
     // The other person's words come first, then names, then everyday words.
     expect(names.indexOf("hurt")).toBeLessThan(names.indexOf("Rita"));
     expect(names.indexOf("Rita")).toBeLessThan(names.indexOf("pain"));
-    // A short note is a word on its own; a long one is not.
-    expect(names).toContain("I like green tea");
+    // A note's own text is never a chip, short or long: only names are.
+    expect(names).not.toContain("I like green tea");
     expect(names.some((n) => n?.startsWith("My sister"))).toBe(false);
   });
 

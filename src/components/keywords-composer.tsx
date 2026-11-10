@@ -51,7 +51,7 @@ export function useWordsOpen(reading: AbilityProfile["reading"]): { open: boolea
 }
 
 /** The "Words" toggle, for the row beside the type box. `compact` is a square, so the type box keeps its width on phones. */
-export function WordsToggle({ open, onToggle, compact = false }: { open: boolean; onToggle: () => void; compact?: boolean }) {
+export function WordsToggle({ open, onToggle, compact = false, dense = false }: { open: boolean; onToggle: () => void; compact?: boolean; dense?: boolean }) {
   return (
     <Selectable
       group="composer"
@@ -60,7 +60,7 @@ export function WordsToggle({ open, onToggle, compact = false }: { open: boolean
       aria-pressed={open}
       // Focus stays where it is until the click lands, as for "They said".
       onMouseDown={(e) => e.preventDefault()}
-      className={`flex min-h-14 shrink-0 items-center gap-2 rounded-control border-2 text-label font-bold transition-[border-color] duration-150 ${
+      className={`flex ${dense ? "min-h-12" : "min-h-14"} shrink-0 items-center gap-2 rounded-control border-2 text-label font-bold transition-[border-color] duration-150 ${
         open ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-muted hover:border-ink"
       } ${compact ? "w-14 justify-center" : "px-4"}`}
     >
@@ -93,6 +93,14 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
   }, [notes, lastPartnerLine, pack, typed]);
 
   useEffect(() => () => request.current?.abort(), []);
+
+  // Opened by a press (not already open when the screen came up): bring the picker into view in a tray that scrolls.
+  const panel = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) panel.current?.scrollIntoView?.({ block: "nearest" });
+    wasOpen.current = open;
+  }, [open]);
 
   const full = picked.length >= KEYWORDS_MAX;
   const targetPx = adaptation.targetPx;
@@ -195,7 +203,7 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
           </div>
         )}
         {open && (
-          <div role="group" aria-label="Your words" className="flex flex-col gap-3 border-l-4 border-ink pl-3">
+          <div ref={panel} role="group" aria-label="Your words" className="flex flex-col gap-3 border-l-4 border-ink pl-3 max-lg:scroll-mb-40">
             <div className="flex flex-wrap gap-2">
               {chips.map((word) => {
                 const on = picked.some((w) => same(w, word));

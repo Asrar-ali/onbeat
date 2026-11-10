@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { getServerSettings, getSettings, subscribeSettings } from "@/lib/settings";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { useDwell } from "./dwell";
+import { layoutIsSettling } from "./layout-shift";
 import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
 import { buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
 import { ScanContext, type ScanApi, type ScanEntry } from "./scan-context";
@@ -340,6 +341,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       const tapped = controlAt(e.target);
       const entry = tapped && entries.current.get(tapped);
       if (!tapped || !entry || entry.group === "confirm" || isTextEntry(tapped) || tapped instanceof HTMLSelectElement) return;
+      // The replies or the tray just moved: the tap is taken as it landed, never asked about.
+      if (layoutIsSettling()) return;
       // Only controls that take up room on the screen, and, with a panel open, only the panel’s: the page behind it cannot be tapped.
       // The topmost one: a sheet opened from a panel is last.
       const panel = [...document.querySelectorAll("dialog[open]")].at(-1);
