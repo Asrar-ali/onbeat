@@ -108,3 +108,28 @@ describe("history", () => {
     expect(h.partnerSaid).toBe("Are you in pain?");
   });
 });
+
+describe("buildInstructions caps the notes (round 2)", () => {
+  it("keeps 20 notes of 2,000 characters under about 8,000 characters and leaves the rest of the prompt whole", async () => {
+    const { buildInstructions } = await import("./prompt");
+    const notes = Array.from({ length: 20 }, (_, i) => ({ id: `n${i}`, kind: "about-me", text: `note ${i} `.padEnd(2000, "x") }));
+    const base = { ability: { summary: "Capacity: full. No limits declared.", mode: "full" as const, lowEnergy: false }, localNow: "2026-11-10T09:00" };
+    const withNotes = buildInstructions({ ...base, notes }, 12);
+    const without = buildInstructions({ ...base, notes: [] }, 12);
+    expect(withNotes.length - without.length).toBeLessThan(8_500);
+    expect(withNotes).toContain("You are OnBeat");
+    expect(withNotes).toContain("Skills you can load");
+    expect(withNotes).toContain("Today is");
+    expect(withNotes).toContain("The person's notes");
+  });
+
+  it("puts the notes that share words with what the person just said first, so they survive the cap", async () => {
+    const { buildInstructions } = await import("./prompt");
+    const notes = [
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, kind: "about-me", text: `filler ${i} `.padEnd(1500, "x") })),
+      { id: "hit", kind: "person", text: "Priya is my physio and she works Tuesdays." },
+    ];
+    const text = buildInstructions({ ability: { summary: "s", mode: "full", lowEnergy: false }, notes, messages: [{ role: "user", content: "What did Priya say?" }] }, 12);
+    expect(text).toContain("Priya is my physio");
+  });
+});

@@ -3,27 +3,69 @@ import type { ModelMessage } from "ai";
 /** The most characters one model step is sent (instructions and messages together): about 6k tokens. */
 export const STEP_INPUT_CHARS = 24_000;
 
+/** The most characters of known facts sent to one health check. */
+export const CHECK_FACT_CHARS = 4_000;
+
 const size = (m: ModelMessage) => (typeof m.content === "string" ? m.content.length : JSON.stringify(m.content).length);
+const isUntrusted = (m: ModelMessage) => m.role === "user" && typeof m.content === "string" && m.content.startsWith("<untrusted");
+const isDocument = (m: ModelMessage) => isUntrusted(m) && (m.content as string).startsWith('<untrusted source="document"');
+/** Plain words (no tool call or result) that can be dropped without leaving a call without its result. */
+const plain = (m: ModelMessage) => m.role !== "tool" && (typeof m.content === "string" || (Array.isArray(m.content) && m.content.every((p) => p.type === "text")));
 
 /**
- * The messages that fit in `budget` characters once the instructions are paid for. The oldest go
- * first, whole, and the first one kept is always a message from the person, so a tool result is never
- * left without its call. The latest message from the person and what follows it (this turn's own
- * calls and results) always stay, so a long conversation never loses the question being answered.
+ * The messages that fit in `budget` characters once the instructions are paid for. Two things always
+ * stay: the latest message the PERSON wrote (a document or the other person's line also has the role
+ * "user", but is wrapped in <untrusted>, so it is not taken for theirs) and the latest document, with
+ * everything from the earlier of the two to the end (this turn's own calls and results). What goes is
+ * the oldest history first, whole; the first message kept is a "user" one, so a tool result is never
+ * left without its call. If that is still too much, the oldest plain messages between the two go next.
  */
 export function capMessages(messages: ModelMessage[], instructionChars: number, budget = STEP_INPUT_CHARS): ModelMessage[] {
   let total = messages.reduce((n, m) => n + size(m), instructionChars);
   if (total <= budget) return messages;
-  const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+  const person = messages.findLastIndex((m) => m.role === "user" && !isUntrusted(m));
+  const doc = messages.findLastIndex(isDocument);
+  const anchor = Math.max(0, Math.min(...[person, doc].filter((i) => i >= 0), messages.length - 1));
   let start = 0;
-  while (total > budget && start < lastUser) {
+  while (total > budget && start < anchor) {
     total -= size(messages[start]);
     start++;
-    // Stop only on a message from the person: never start in the middle of a call and its result.
-    while (start < lastUser && messages[start].role !== "user") {
+    // Stop only on a message from a user (the person, a letter or the other person): never in the middle of a call and its result.
+    while (start < anchor && messages[start].role !== "user") {
       total -= size(messages[start]);
       start++;
     }
   }
-  return messages.slice(start);
+  const kept = messages.slice(start);
+  // Still too much: drop plain history between, oldest first, never the two that stay.
+  const protectedMsgs = new Set([messages[person], messages[doc]].filter(Boolean));
+  const out: ModelMessage[] = [];
+  for (const m of kept) {
+    if (total > budget && !protectedMsgs.has(m) && plain(m) && m !== kept.at(-1)) total -= size(m);
+    else out.push(m);
+  }
+  return out;
+}
+
+/** The facts for a health check, newest first, cut to about `max` characters. */
+export function capFacts<T extends { notes: { id: string; text: string }[]; userTexts: string[]; partnerSaid: string }>(src: T, max = CHECK_FACT_CHARS): T {
+  let left = max;
+  const take = (text: string) => {
+    if (left <= 0) return null;
+    const cut = text.length > left ? text.slice(0, left) : text;
+    left -= cut.length;
+    return cut;
+  };
+  // What the person just said first, then their notes; a note that no longer fits is dropped or cut.
+  const userTexts: string[] = [];
+  for (const t of [...src.userTexts].reverse()) {
+    const cut = take(t);
+    if (cut !== null) userTexts.unshift(cut);
+  }
+  const notes: { id: string; text: string }[] = [];
+  for (const n of [...src.notes].reverse()) {
+    const cut = take(n.text);
+    if (cut !== null) notes.unshift({ ...n, text: cut });
+  }
+  return { ...src, userTexts, notes };
 }

@@ -8,12 +8,16 @@ import type { AgentEvent, AgentTurnRequest } from "./types";
 /** The models the router offers, best first; each test sets them. */
 const models: { entry: ModelEntry; model: MockLanguageModelV4 }[] = [];
 const checkAnswer = vi.fn(async () => "ok");
+const checkAsked: { content: string }[][] = [];
 
 vi.mock("@/harness/router", async (orig) => ({
   ...(await orig<typeof import("@/harness/router")>()),
   rankedFor: () => models.map((m) => m.entry),
   languageModel: (entry: ModelEntry) => models.find((m) => m.entry.id === entry.id)!.model,
-  completeText: async () => ({ entry: models[0]?.entry, text: await checkAnswer() }),
+  completeText: async (_task: unknown, messages: { content: string }[]) => {
+    checkAsked.push(messages);
+    return { entry: models[0]?.entry, text: await checkAnswer() };
+  },
 }));
 
 const { runAgentTurn } = await import("./runtime");
@@ -221,6 +225,56 @@ describe("runAgentTurn", () => {
     expect(charged).toBe(3);
     expect(model.doStreamCalls).toHaveLength(3);
     expect(stopOf(events)).toEqual({ t: "stop", reason: "budget" });
+  });
+
+  describe("the health check is paid for and bounded (round 2)", () => {
+    const sentences = Array.from({ length: 12 }, (_, i) => `My knee hurts on stair ${i + 1}.`);
+    const turn = "Share my update with Priya";
+    const draft = { kind: "share", title: "Update", text: sentences.join(" ") };
+    const noteList = sentences.map((text, i) => ({ id: `s${i}`, kind: "about-me", text }));
+    const run = async (opts: Parameters<typeof runAgentTurn>[1] = {}) => {
+      models.length = 0;
+      checkAsked.length = 0;
+      checkAnswer.mockClear();
+      checkAnswer.mockResolvedValue("ok");
+      models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", draft), finish("tool-calls")]]) });
+      const ask = (await collect(request({ messages: [{ role: "user", content: turn }], pack: "physio", notes: noteList }), opts)).find((e) => e.t === "needs_approval");
+      if (ask?.t !== "needs_approval") throw new Error("expected approval");
+      return ask.action.items ?? [];
+    };
+
+    it("asks at most 8 checks in a turn, and leaves the other lines unticked as Added by OnBeat", async () => {
+      const items = await run();
+      expect(checkAnswer.mock.calls.length).toBeLessThanOrEqual(8);
+      expect(checkAnswer.mock.calls.length).toBeGreaterThan(0);
+      const notes = items.filter((i) => i.source === "notes");
+      const unchecked = items.filter((i) => i.source === "added" && i.detail === "a health detail");
+      expect(notes.length).toBeLessThanOrEqual(8);
+      expect(notes.length + unchecked.length).toBe(12);
+      expect(unchecked.length).toBeGreaterThanOrEqual(4);
+    });
+
+    it("charges every check to the day, and leaves a line unticked when the day cannot pay for it", async () => {
+      const chargeStep = vi.fn(async () => true);
+      await run({ chargeStep });
+      expect(chargeStep).toHaveBeenCalledTimes(checkAnswer.mock.calls.length);
+      const none = vi.fn(async () => false);
+      const items = await run({ chargeStep: none });
+      expect(checkAnswer).not.toHaveBeenCalled();
+      expect(items.some((i) => i.source === "notes")).toBe(false);
+      expect(items.filter((i) => i.detail === "a health detail").length).toBe(12);
+    });
+
+    it("sends the check at most about 4,000 characters of known facts", async () => {
+      models.length = 0;
+      checkAsked.length = 0;
+      models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", { kind: "share", title: "x", text: "My knee hurts." }), finish("tool-calls")]]) });
+      const notes = Array.from({ length: 20 }, (_, i) => ({ id: `n${i}`, kind: "about-me", text: `note ${i} `.padEnd(2000, "k") }));
+      await collect(request({ messages: [{ role: "user", content: "My knee hurts." }], pack: "physio", notes }));
+      expect(checkAsked.length).toBeGreaterThan(0);
+      const facts = checkAsked[0][1].content.split("Known facts about the person:")[1].split("Answer \"invented\"")[0];
+      expect(facts.length).toBeLessThan(4_400);
+    });
   });
 
   it("charges nothing for a request that takes one step", async () => {

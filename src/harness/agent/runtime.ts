@@ -14,7 +14,7 @@ import { handleCall, resolvePending, type TurnState } from "./calls";
 import { appendStep, formFieldsIn, readHistory, toModelMessages, type PastCall } from "./history";
 import { agentBackends, agentCooldown } from "./models";
 import { buildInstructions } from "./prompt";
-import { capMessages } from "./prompt-cap";
+import { capFacts, capMessages } from "./prompt-cap";
 import { modelTools, runStep, StepAborted, type StepOutcome } from "./step";
 import { AGENT_LIMITS, FAILED_MESSAGE, type AgentEvent, type AgentTurnRequest, type StopReason, type ToolContext } from "./types";
 
@@ -29,6 +29,9 @@ export interface TurnOptions {
    */
   chargeStep?: () => Promise<boolean>;
 }
+
+/** Most health checks (a model call each) one turn may ask for. The lines after them are left unticked. */
+export const MAX_HEALTH_CHECKS = 8;
 
 type Waiting = "needs_approval" | "client_tool";
 
@@ -62,6 +65,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
     const history = readHistory(req.messages);
     const health = !!req.pack && HEALTH_PACKS.has(req.pack);
     const backends = await agentBackends(env, { lowEnergy: req.ability.lowEnergy, privateMode: req.privateMode, health });
+    let checks = 0;
     const sources = { notes: req.notes, userTexts: history.userTexts, partnerSaid: history.partnerSaid };
     const ctx: ToolContext = {
       sessionId: req.sessionId,
@@ -77,7 +81,13 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
       get formFields() {
         return formFieldsIn(history);
       },
-      checkHealth: (draft) => checkHealthFacts(draft, sources, (messages) => backends.ask(messages, signal)),
+      checkHealth: async (draft) => {
+        // Each check is a model call: at most 8 a turn, each paid from the day. A line not checked is "invented": unticked, Added by OnBeat.
+        if (checks >= MAX_HEALTH_CHECKS) return "invented";
+        checks++;
+        if (opts.chargeStep && !(await opts.chargeStep())) return "invented";
+        return checkHealthFacts(draft, capFacts(sources), (messages) => backends.ask(messages, signal));
+      },
     };
     const state: TurnState = {
       req,
