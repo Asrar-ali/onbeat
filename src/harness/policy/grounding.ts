@@ -46,11 +46,9 @@ export function symptomOf(word: string): string | undefined {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The token sequence. "You said this" means the line's sequence equals one the person typed. The only
-// differences allowed: case; contractions written out (with or without the apostrophe); a, an, the;
-// am/is/are as one word; number words as digits; punctuation, except "?". Everything else is kept, in
-// its place: content words, numbers, negations, modals, tense, question words, quantifiers, and/or/but,
-// and I/me/my/mine and you/your (the person's first person stays first person, in the same place).
+// Token sequences, used only to find the reason an added line is added (and content words). They
+// never tick a line: see personSaid below. Contractions written out, a/an/the dropped, am/is/are as
+// one word, number words as digits, punctuation dropped except "?"; everything else kept in place.
 // ---------------------------------------------------------------------------------------------------
 
 const EXPAND: Record<string, string[]> = {
@@ -194,47 +192,53 @@ function candidates(text: string, turn: number): Candidate[] {
   return out;
 }
 
-/** Words that are not content: pronouns, to be/do/have, modals, negations, joining words, small prepositions. */
+/** Words that are not content: pronouns, to be/do/have, modals, negations, joining words, small prepositions, fillers. */
 const FUNCTION = new Set(
   (
-    "i me my mine myself you your yours yourself we us our he him his she her hers it its they them their this that these those there " +
+    "i me my mine myself you your yours yourself we us our he him his she her hers it its they them their this that these those there here " +
     "is be been being was were do does did done have has had having will would can could should shall must may might " +
-    "not no never nor and or but so if then than because to of in on at by for with from about into over up out as off " +
-    "yes yeah ok okay please thanks thank hi hello hey oh um uh well ?"
+    "not no never nor and or but so if then than because to of in on at by for with from about into over up out as off now " +
+    "yes yeah yep ok okay right correct please thanks thank hi hello hey oh um uh hmm well ?"
   ).split(" "),
 );
 const contentOf = (seq: string[]) => seq.filter((w) => !FUNCTION.has(w) && !negationWord(w));
 
-/** A turn or clause that takes back what came before it. */
-const RETRACT_START = /^(?:no|nope|nah|not|wrong|actually|sorry|wait|i mean|i meant|ignore|scratch|forget|correction|cancel)\b/;
-const RETRACT_ANY = /\b(?:actually|not true|(?:that is|that's|thats|it's|it is|i was) wrong|ignore that|scratch that|forget that|i mean|i meant|my mistake|correction)\b/;
-const retracts = (text: string) => {
-  const t = normalize(text).replace(/[^\p{L}\d' ]+/gu, " ").replace(/\s+/g, " ").trim();
-  return RETRACT_START.test(t) || RETRACT_ANY.test(t);
-};
+// ---------------------------------------------------------------------------------------------------
+// "You said this" (round 5 ruling): the line is a whole turn the person typed, word for word, and they
+// typed nothing after it but plain agreement. Only case, runs of spaces, curly quotes and one final
+// "." or "!" may differ. Nothing else ticks a line. The sequences above only pick the reason shown on
+// an added line.
+// ---------------------------------------------------------------------------------------------------
 
-/**
- * True when the line is the person's: its sequence equals a clause, sentence or turn they typed (the
- * latest such), no clause after it in that turn takes it back, and no later turn takes it back or
- * says anything about one of its content words.
- */
+/** A whole turn or line, compared as typed: lower case, one space, straight quotes, no final . or !. */
+export function asTyped(text: string): string {
+  return text
+    .replace(/[‘’‚‛′]/g, "'")
+    .replace(/[“”„‟″]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]$/, "")
+    .trimEnd();
+}
+
+/** "yes", "ok", "that's right", "yes, correct.": agreement that adds nothing to what came before. */
+const AGREE = /^(?:(?:yes|yeah|yep|ok|okay|right|correct|that's right|thats right|that is right)[\s,.!]*)+$/;
+const agrees = (turn: string) => AGREE.test(asTyped(turn));
+
+/** At least one word that says something ("No.", "Yes.", "OK." say nothing of their own). */
+const hasContent = (text: string) => contentOf(sequence(text)).length > 0;
+
+/** The person typed this line as a whole turn, and nothing after it but agreement. */
 function personSaid(line: string, userTexts: string[]): boolean {
-  const seq = lineSequence(line);
-  if (!seq.length) return false;
-  const match = userTexts
-    .flatMap((t, i) => candidates(t, i))
-    .filter((c) => same(c.seq, seq))
-    .at(-1);
-  if (!match) return false;
-  const [s, k] = match.at;
-  const after = sentencesOf(userTexts[match.turn]).flatMap((clauses, si) => clauses.filter((_, ki) => si > s || (si === s && ki > k)));
-  if (after.some(retracts)) return false;
-  const mine = new Set(contentOf(seq));
-  return !userTexts.slice(match.turn + 1).some((t) => retracts(t) || contentOf(sequence(t)).some((w) => mine.has(w)));
+  const want = asTyped(line);
+  if (!want || !hasContent(line)) return false;
+  const at = userTexts.map(asTyped).lastIndexOf(want);
+  return at >= 0 && userTexts.slice(at + 1).every(agrees);
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The reason an added line is added (for the card and to refuse a place name in a reminder).
+// The reason an added line is added, for the card. It never ticks a line.
 // ---------------------------------------------------------------------------------------------------
 
 const MODALS = new Set("can could should must would will may might shall".split(" "));
@@ -252,8 +256,8 @@ const negations = (seq: string[]) => seq.map((w) => negationWord(w)).filter((w):
  * Why a line is not what the person said, when the reason is a word that changes meaning: a "no" or
  * "not" added or dropped, or a modal, tense, number, question, quantifier or joining word changed, or
  * the content words in another order. Judged against the clause sharing most content words with the
- * line (the latest on a tie), on the same sequences as "You said this". Null when no clause shares a
- * word, or none of those changed.
+ * line (on a tie the one with fewest words of its own, then the latest). Null when no clause shares a
+ * word, or none of those changed. Only for the reason on the card: it never makes a line the person's.
  */
 export function meaningChange(text: string, sources: string[]): "no or not" | "dropped no" | "changed" | null {
   const line = lineSequence(text);
@@ -265,8 +269,6 @@ export function meaningChange(text: string, sources: string[]): "no or not" | "d
       const theirs = new Set(contentOf(c.seq));
       const shared = [...theirs].filter((w) => mine.has(w)).length;
       const extra = theirs.size - shared;
-      // Most content words shared; on a tie the one with fewest words of its own (the clause, not its
-      // whole sentence); then the latest.
       if (shared > 0 && (!best || shared > best.shared || (shared === best.shared && extra <= best.extra))) best = { seq: c.seq, shared, extra };
     }
   }
@@ -281,13 +283,8 @@ export function meaningChange(text: string, sources: string[]): "no or not" | "d
   return null;
 }
 
-/**
- * The first fact the line adds that the person's words and notes do not back: a symptom, a negation,
- * number, name, health word or date (meaningGuard and the reply guard), or a change of meaning against
- * the clause it was built from. Null when it adds none. A null does not make a line the person's:
- * only groundLine's verbatim match does that.
- */
-export function addedFact(text: string, src: GroundSources): string | null {
+/** The specific fact a line adds, for the card: a symptom, a negation, number, name, health word or date, or a change of meaning. */
+function reasonFor(text: string, src: GroundSources): string | null {
   const notes = src.notes.map((n) => n.text);
   const families = new Set([...src.userTexts, ...notes].flatMap((t) => tokenize(t)).flatMap((w) => symptomOf(w) ?? []));
   for (const w of tokenize(text)) {
@@ -308,14 +305,24 @@ export function addedFact(text: string, src: GroundSources): string | null {
 }
 
 /**
+ * The same rule as groundLine, for text the person will send: null only when they typed it as a whole
+ * turn with nothing after it but agreement. Otherwise the fact it adds, or "a rewording".
+ */
+export function addedFact(text: string, src: GroundSources): string | null {
+  if (personSaid(text, src.userTexts)) return null;
+  return reasonFor(text, src) ?? "a rewording";
+}
+
+/**
  * Where one line comes from, for the approval card: see LineSource. "You said this" only when the
- * line, as a token sequence, equals a clause the person typed (see `sequence` for the few differences
- * allowed), and nothing they typed after it takes it back or touches its content words. Everything
- * else is added, and unticked; "From your notes" when the notes give the content words the person didn't.
+ * line is a whole turn the person typed, word for word (case, spaces, curly quotes and a final . or !
+ * aside), has a word that says something, and nothing they typed after it but plain agreement.
+ * Everything else is added, and unticked: with the fact it adds when there is one; "From your notes"
+ * when the notes give the content words the person didn't.
  */
 export function groundLine(text: string, src: GroundSources): ReviewLine {
   if (personSaid(text, src.userTexts)) return { text, source: "you" };
-  const detail = addedFact(text, src);
+  const detail = reasonFor(text, src);
   if (detail) return { text, source: "added", detail };
   const words = contentOf(lineSequence(text));
   const own = new Set(src.userTexts.flatMap((t) => contentOf(sequence(t))));
@@ -324,24 +331,24 @@ export function groundLine(text: string, src: GroundSources): ReviewLine {
   return { text, source: "added" };
 }
 
-const NEGATION_OR_MODAL = (seq: string[]) => seq.some((w) => !!negationWord(w) || MODALS.has(w) || w === "?") || /\b(?:have|has|had|need|needs|ought) to\b/.test(seq.join(" "));
+/** A turn whose start can't be a title: it has a not, a modal, a question, a hedge or a cancel anywhere. */
+const UNSURE = /^(?:cancel\w*|stop\w*|postpone\w*|resched\w*|moved|think|thought|maybe|perhaps|probably|guess|unsure|wrong)$/;
+const unsureTurn = (turn: string) => {
+  const seq = sequence(turn);
+  return seq.some((w) => !!negationWord(w) || MODALS.has(w) || w === "?" || UNSURE.test(w)) || /\b(?:have|has|had|need|needs|ought) to\b/.test(seq.join(" "));
+};
 
 /**
- * A title is a label, not a sentence: it is the person's if its sequence is an unbroken run of one
- * clause they typed, and that clause has no negation, modal or question ("Physio tomorrow" from
- * "physio tomorrow arm worse night"; nothing from "physio not tomorrow").
+ * A title is the person's if it is a whole turn they typed (compared as groundLine compares), or the
+ * start of one, ending at a word's end, when that turn has no not, modal, question, hedge or cancel
+ * ("Physio tomorrow" from "physio tomorrow arm worse night"; nothing from "physio, not tomorrow").
  */
 export function titleFromPerson(title: string, userTexts: string[]): boolean {
-  const want = sequence(title).filter((w) => w !== "?");
-  if (!want.length) return false;
-  return userTexts.some((t) =>
-    sentencesOf(t).some((clauses) =>
-      clauses.some((clause) => {
-        const have = withQuestion(clause);
-        if (NEGATION_OR_MODAL(have)) return false;
-        for (let i = 0; i + want.length <= have.length; i++) if (same(have.slice(i, i + want.length), want)) return true;
-        return false;
-      }),
-    ),
-  );
+  const want = asTyped(title);
+  if (!want || !hasContent(title)) return false;
+  return userTexts.some((t) => {
+    const turn = asTyped(t);
+    if (turn === want) return true;
+    return turn.startsWith(want) && /^[^\p{L}\p{N}'-]/u.test(turn.slice(want.length)) && !unsureTurn(t);
+  });
 }

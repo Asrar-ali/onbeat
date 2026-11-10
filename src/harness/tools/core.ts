@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Handoff, ToolContext, ToolDef } from "@/harness/agent/types";
-import { addedFact, groundLine, titleFromPerson, type GroundSources, type ReviewLine } from "@/harness/policy/grounding";
-import { checkSpoken, HEALTH_PACKS, HEALTH_REJECTED, type SpokenSources } from "@/harness/policy/hooks";
+import { groundLine, titleFromPerson, type GroundSources, type ReviewLine } from "@/harness/policy/grounding";
+import { HEALTH_PACKS, type SpokenSources } from "@/harness/policy/hooks";
 import { loadSkill } from "@/harness/skills";
 import { PHONE } from "@/lib/phone";
 import { registerTool } from "./registry";
@@ -22,20 +22,6 @@ export const short = (text: string, max = 80) => (text.length <= max ? text : `$
 
 /** What backs a line: the person's own saved words (first, so a later turn wins a tie), what they typed, their notes. */
 export const groundSources = (ctx: ToolContext): SpokenSources & GroundSources => ({ notes: ctx.notes, userTexts: [...(ctx.ownWords ?? []), ...ctx.userTexts], partnerSaid: ctx.partnerSaid });
-
-/**
- * The reply guard, the no-invention check (no symptom, no, name, number, day or health word the person
- * and their notes don't give) and, in a health pack, the agent.check pass, for text the person will say or send.
- */
-export async function checkDraft(text: string, ctx: ToolContext, maxWords?: number, label = "The draft"): Promise<void> {
-  const checked = checkSpoken(text, groundSources(ctx), maxWords);
-  if (!checked.ok) throw new ToolError(`${label}: ${checked.reason}`);
-  const added = addedFact(text, groundSources(ctx));
-  if (added) throw new ToolError(`${label}: It says "${added}", which the person did not say. Use only their words, or ask them.`);
-  if (ctx.pack && HEALTH_PACKS.has(ctx.pack) && ctx.checkHealth && (await ctx.checkHealth(text)) === "invented") {
-    throw new ToolError(`${label}: ${HEALTH_REJECTED}`);
-  }
-}
 
 /**
  * Each line tagged by where it came from: the person's words, their notes, or OnBeat. In a health pack

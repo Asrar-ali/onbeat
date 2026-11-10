@@ -137,9 +137,10 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Scripts" }).click();
-  await expect(page.getByText("Physio", { exact: true })).toBeVisible();
+  // "Physio" does not start what the person typed, so the title is the plain dated one.
+  await expect(page.getByText(/^My script(, \d{1,2} [A-Z][a-z]{2})?$/)).toBeVisible();
   await expect(page.getByText("3 steps")).toBeVisible();
-  await page.getByRole("button", { name: "Run Physio" }).click();
+  await page.getByRole("button", { name: /^Run My script/ }).click();
   await page.getByRole("button", { name: "Say it", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken)).toContain("I use this device to talk.");
 });
@@ -205,7 +206,7 @@ test("arm worse night: every line arrives unticked, the pain line tagged, nothin
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Scripts" }).click();
-  // "Physio" is an unbroken run of what the person typed, so it stays the title.
+  // "Physio" starts what the person typed (and that turn has no not, modal or question), so it stays the title.
   await expect(page.getByText("Physio", { exact: true })).toBeVisible();
   await expect(page.getByText("1 step", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run Physio" }).click();

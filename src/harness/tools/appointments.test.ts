@@ -41,12 +41,10 @@ describe("appointment tools", () => {
 
 describe("visit.prepare", () => {
   it("puts the person's own questions and changes on the sheet, with medications from the notes", async () => {
-    const sheet = await run("visit.prepare", {
-      questions: ["Is swallowing harder at dinner?"],
-      medications: ["baclofen 10 mg"],
-      changes: ["Swallowing is harder at dinner."],
-    }, ctx({ userTexts: ["swallowing is harder at dinner. is swallowing harder at dinner?"] }));
-    expect(sheet).toEqual({ questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] });
+    const asked = await run("visit.prepare", { questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: [] }, ctx({ userTexts: ["is swallowing harder at dinner?"] }));
+    expect(asked).toEqual({ questions: ["Is swallowing harder at dinner?"], medications: ["baclofen 10 mg"], changes: [] });
+    const told = await run("visit.prepare", { questions: [], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] }, ctx({ userTexts: ["swallowing is harder at dinner"] }));
+    expect(told).toEqual({ questions: [], medications: ["baclofen 10 mg"], changes: ["Swallowing is harder at dinner."] });
   });
 
   it("leaves a question or change OnBeat wrote off the sheet, and offers it unticked with where it came from", async () => {
@@ -263,13 +261,16 @@ describe("reminder.ics", () => {
     await expect(t.precheck!(t.args.parse({ title: "Physio", start: day(-5) }), c)).rejects.toBeInstanceOf(ToolError);
   });
 
-  it("checks its place, and keeps only a title and note the person gave", async () => {
+  it("keeps a place, title and note only when the person typed them (round 5: a whole turn, or the start of one for a title)", async () => {
     const t = getTool("reminder.ics")!;
-    await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", location: "12 Elm Street" }), ctx())).rejects.toBeInstanceOf(ToolError);
-    await expect(t.precheck!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", location: "The clinic" }), ctx())).resolves.toBeUndefined();
+    const at = { start: "2026-11-03T14:30" };
     const c = ctx({ userTexts: ["physio tuesday, bring the shoes"] });
-    expect(t.normalize!(t.args.parse({ title: "Physio", start: "2026-11-03T14:30", notes: "Take warfarin." }), c)).toMatchObject({ title: "Physio", notes: undefined });
-    expect(t.normalize!(t.args.parse({ title: "Stroke rehab review", start: "2026-11-03T14:30", notes: "Bring the shoes." }), c)).toMatchObject({ title: "Appointment", notes: "Bring the shoes." });
+    expect(t.normalize!(t.args.parse({ ...at, title: "Physio", location: "12 Elm Street", notes: "Take warfarin." }), c)).toMatchObject({ title: "Physio", location: undefined, notes: undefined });
+    // Part of a turn is not the whole turn.
+    expect(t.normalize!(t.args.parse({ ...at, title: "Stroke rehab review", notes: "Bring the shoes." }), c)).toMatchObject({ title: "Appointment", notes: undefined });
+    expect(t.normalize!(t.args.parse({ ...at, title: "Physio", location: "12 Elm Street" }), ctx({ userTexts: ["12 Elm Street"] }))).toMatchObject({ location: "12 Elm Street" });
+    expect(t.normalize!(t.args.parse({ ...at, title: "Physio", notes: "Bring the shoes." }), ctx({ userTexts: ["bring the shoes"] }))).toMatchObject({ notes: "Bring the shoes." });
+    await expect(t.precheck!(t.args.parse({ ...at, title: "Physio", location: "The clinic" }), ctx())).resolves.toBeUndefined();
   });
 
   it("is external, and its card says when in plain words", () => {

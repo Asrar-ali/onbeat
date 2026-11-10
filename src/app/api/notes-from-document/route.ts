@@ -51,8 +51,8 @@ export async function POST(request: Request): Promise<Response> {
       firstTokenTimeoutMs: 15_000,
       idleTimeoutMs: 15_000,
     });
-    // Medicine notes keep their dose and how often; times relative to the document become dates.
-    const { notes, dropped } = checkDocumentNotes(parseDocumentNotes(output), used);
+    // A medicine note becomes the one document line it comes from, quoted; times relative to the document become dates.
+    const { notes, dropped } = checkDocumentNotes(parseDocumentNotes(output), used, new Date(), file.name);
     const notSuggested = dropped + parseSkipped(output);
     // Document content is never logged.
     return json({ notes, truncated, ...(notSuggested ? { notSuggested } : {}) }, 200);

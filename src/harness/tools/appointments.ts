@@ -6,7 +6,7 @@ import { dayInWords, parseLocal, whenInWords } from "@/lib/local-time";
 import { normalize, tokenize } from "@/lib/text";
 import type { ReviewLine } from "@/harness/policy/lines";
 import { groundLine } from "@/harness/policy/grounding";
-import { checkDraft, checkWords, keptLines, PHONE, plainTitle, reviewLines, short, ToolError } from "./core";
+import { checkWords, groundSources, keptLines, PHONE, plainTitle, reviewLines, short, ToolError } from "./core";
 import { registerTool } from "./registry";
 
 /**
@@ -261,14 +261,13 @@ const reminderIcs: ToolDef<z.infer<typeof ReminderIcsArgs>, Handoff> = {
   tier: "external",
   where: "server",
   args: ReminderIcsArgs,
-  // A title the person didn't give is "Appointment"; a note they didn't give is left off.
+  // A title the person didn't give is "Appointment"; a note or place they didn't type as a whole turn is left off.
   normalize(a, ctx) {
-    const keepNotes = !!a.notes && groundLine(a.notes, { userTexts: ctx.userTexts, notes: ctx.notes, partnerSaid: ctx.partnerSaid }).source === "you";
-    return { ...a, title: plainTitle(a.title, "Appointment", ctx), notes: keepNotes ? a.notes : undefined };
+    const theirs = (text?: string) => !!text && groundLine(text, groundSources(ctx)).source === "you";
+    return { ...a, title: plainTitle(a.title, "Appointment", ctx), location: theirs(a.location) ? a.location : undefined, notes: theirs(a.notes) ? a.notes : undefined };
   },
   async precheck(args, ctx) {
     checkAhead(parseStart(args.start), ctx);
-    if (args.location) await checkDraft(args.location, ctx, undefined, "The place");
   },
   preview(a) {
     const start = parseStart(a.start);

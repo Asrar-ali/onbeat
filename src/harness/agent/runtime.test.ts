@@ -347,13 +347,14 @@ describe("runAgentTurn", () => {
   });
 
   it("asks before a script is saved, showing every line, then hands the lines the person ticked to the browser", async () => {
-    const script = { title: "Physio", lines: ["I use this device to talk.", "Can you write that down for me?"] };
+    // "Help me prepare" starts what the person typed, so it stays the title.
+    const script = { title: "Help me prepare", lines: ["I use this device to talk.", "Can you write that down for me?"] };
     models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", script), finish("tool-calls")]]) });
     const req = request();
     const events = await collect(req);
     const ask = events.find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action).toMatchObject({ tool: "script.prepare", tier: "local", preview: "Physio\n\n1. I use this device to talk.\n2. Can you write that down for me?" });
+    expect(ask.action).toMatchObject({ tool: "script.prepare", tier: "local", preview: "Help me prepare\n\n1. I use this device to talk.\n2. Can you write that down for me?" });
     // OnBeat wrote both lines, so neither is ticked until the person ticks it.
     expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added"]);
     expect(events.some((e) => e.t === "client_tool")).toBe(false);
@@ -371,9 +372,9 @@ describe("runAgentTurn", () => {
 });
 
 describe("the no-invention gate (UX-01)", () => {
-  // The person's line in its own clause, word for word: "My arm is worse at night."
-  const raj = () => request({ messages: [{ role: "user", content: "physio tomorrow, my arm is worse at night" }], notes: [] });
-  const script = { title: "Physio", lines: ["My arm is worse at night.", "My arm pain is worse at night."] };
+  // The person typed the line as a whole turn, word for word: "My arm is worse at night." "My arm" starts that turn.
+  const raj = () => request({ messages: [{ role: "user", content: "my arm is worse at night" }], notes: [] });
+  const script = { title: "My arm", lines: ["My arm is worse at night.", "My arm pain is worse at night."] };
 
   async function asked(req: AgentTurnRequest) {
     models.push({ entry: entry("a"), model: scripted([[call("c1", "script_prepare", script), finish("tool-calls")]]) });
@@ -400,14 +401,14 @@ describe("the no-invention gate (UX-01)", () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask);
-    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "Physio", lines: ["My arm is worse at night."] } });
+    expect(ran[0]).toEqual({ t: "client_tool", id: "c1", tool: "script.prepare", args: { title: "My arm", lines: ["My arm is worse at night."] } });
   });
 
   it("saves exactly the lines the person kept, edits included", async () => {
     const req = raj();
     const ask = await asked(req);
     const ran = await approve(req, ask, [{ i: 0 }, { i: 1, text: "My arm aches at night." }]);
-    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "Physio", lines: ["My arm is worse at night.", "My arm aches at night."] } });
+    expect(ran[0]).toMatchObject({ t: "client_tool", args: { title: "My arm", lines: ["My arm is worse at night.", "My arm aches at night."] } });
   });
 
   it("refuses kept lines that are not among those proposed (review: kept is a subset)", async () => {
@@ -476,13 +477,13 @@ describe("the no-invention gate (UX-01)", () => {
     expect(ask.action.args).toMatchObject({ title: "Message" });
   });
 
-  it("counts the person's saved emergency message as theirs: an SMS from it arrives ticked, OnBeat's sentence unticked", async () => {
+  it("does not tick lines from the saved emergency message: only a whole typed turn is the person's (round 5)", async () => {
     const sms = { kind: "sms", to: "0412 345 678", title: "Help", text: "I need help. I can't speak well. My arm hurts." };
     models.push({ entry: entry("a"), model: scripted([[call("c1", "handoff_share", sms), finish("tool-calls")]]) });
     const req = { ...request({ messages: [{ role: "user", content: "text my daughter" }], notes: [] }), ownWords: ["I need help. I can't speak well. Please call for help."] };
     const ask = (await collect(req)).find((e) => e.t === "needs_approval");
     if (ask?.t !== "needs_approval") throw new Error("expected approval");
-    expect(ask.action.items?.map((i) => i.source)).toEqual(["you", "you", "added"]);
+    expect(ask.action.items?.map((i) => i.source)).toEqual(["added", "added", "added"]);
   });
 
   it("tells the model the person didn't approve a card that was forced under auto (review round 2)", async () => {

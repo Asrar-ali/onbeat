@@ -4,19 +4,67 @@ import { addedFact, groundLine, tickedByDefault, titleFromPerson } from "./groun
 const raj = { userTexts: ["physio tomorrow arm worse night"], notes: [] as { id: string; text: string }[] };
 const src = (u: string | string[]) => ({ userTexts: Array.isArray(u) ? u : [u], notes: [] as { id: string; text: string }[] });
 
-describe("groundLine: You said this only for a near-verbatim, ordered match (round 4 ruling)", () => {
-  it("passes a line that is one clause the person typed, word for word, in order", () => {
-    const said = src("physio tomorrow, my arm is worse at night");
-    expect(groundLine("My arm is worse at night.", said)).toEqual({ text: "My arm is worse at night.", source: "you" });
-    expect(groundLine("Physio tomorrow.", said).source).toBe("you");
-    expect(groundLine("Physio tomorrow, my arm is worse at night.", said).source).toBe("you");
+describe("groundLine: You said this only for a whole turn, word for word, with nothing after it (round 5 ruling)", () => {
+  it("ticks a line that is a whole turn, ignoring only case, runs of spaces, curly quotes and a final . or !", () => {
+    const you: [string | string[], string][] = [
+      ["my arm hurts at night", "My arm hurts at night."],
+      ["My arm hurts at night!", "my arm hurts at night"],
+      ["i called my son", "I called my son."],
+      ["i take 2 pills", "I take 2 pills!"],
+      ["my   arm\tis worse", "My arm is worse."],
+      ["i don’t have pain", "I don't have pain."],
+      ["“please wait”", '"Please wait"'],
+      ["do i need surgery?", "Do I need surgery?"],
+      ["physio tomorrow arm worse night", "Physio tomorrow arm worse night."],
+      ["i fell yesterday, my wife called the doctor", "I fell yesterday, my wife called the doctor."],
+      [["arm worse", "my arm is worse at night"], "My arm is worse at night."],
+      [["i fell", "i did not fall", "i fell"], "I fell."],
+      [["my arm is worse at night", "yes"], "My arm is worse at night."],
+      [["my arm is worse at night", "yes, that's right"], "My arm is worse at night."],
+      [["my right arm is worse", "yes that's right"], "My right arm is worse."],
+      [["my arm is worse at night", "OK."], "My arm is worse at night."],
+      [["my arm is worse at night", "correct!"], "My arm is worse at night."],
+    ];
+    for (const [typed, line] of you) expect([typed, line, groundLine(line, src(typed)).source]).toEqual([typed, line, "you"]);
+    expect(groundLine("My arm hurts at night.", src("my arm hurts at night"))).toEqual({ text: "My arm hurts at night.", source: "you" });
   });
 
-  it("tags every line built from telegraphic words: none of them is what was typed", () => {
+  it("tags anything else, even a faithful rewording", () => {
+    const added: [string | string[], string][] = [
+      ["i cant sleep", "I can't sleep."],
+      ["i can't sleep", "I cannot sleep."],
+      ["i take 2 pills", "I take two pills."],
+      ["im scared of falling", "I'm scared of falling."],
+      ["my arm hurts at night", "My arm hurts at night?"],
+      ["do i need surgery", "Do I need surgery?"],
+      ["my arm hurts at night", "My arm hurts at night..."],
+      ["physio tomorrow, my arm is worse at night", "My arm is worse at night."],
+      ["physio tomorrow, my arm is worse at night", "Physio tomorrow."],
+      ["i fell yesterday, my wife called the doctor", "My wife called the doctor."],
+      ['"i fell"', "I fell."],
+      ["i need a ride", "I need the ride."],
+    ];
+    for (const [typed, line] of added) expect([typed, line, groundLine(line, src(typed)).source]).toEqual([typed, line, "added"]);
+  });
+
+  it("tags a whole-turn line once the person typed anything after it but plain agreement", () => {
+    for (const later of ["write a script please", "no", "thanks", "yes but only at night", "ok, and my leg", "right arm", "never mind", "\u{1F44E}"]) {
+      expect([later, groundLine("My arm is worse at night.", src(["my arm is worse at night", later])).source]).toEqual([later, "added"]);
+    }
+  });
+
+  it("never ticks a line with no content word", () => {
+    for (const [typed, line] of [["yes", "Yes."], ["no", "No."], ["ok", "OK."], ["no!", "No!"], ["not now", "Not now."]] as [string, string][]) {
+      expect([typed, line, groundLine(line, src(typed)).source]).toEqual([typed, line, "added"]);
+    }
+    expect(groundLine("No.", src(["no", "physio tomorrow arm worse night"])).source).toBe("added");
+    expect(groundLine("", src("arm worse")).source).toBe("added");
+  });
+
+  it("tags every line built from telegraphic words", () => {
     for (const line of ["My arm is worse at night.", "I have physio tomorrow.", "Physio tomorrow.", "My arm feels worse at night."]) {
       expect(groundLine(line, raj).source).toBe("added");
     }
-    expect(groundLine("My arm feels worse at night.", src("physio tomorrow, my arm is worse at night")).source).toBe("added");
   });
 
   it("tags a symptom the person never said (arm worse night is not arm pain)", () => {
@@ -26,15 +74,15 @@ describe("groundLine: You said this only for a near-verbatim, ordered match (rou
     expect(groundLine("I'm feeling more tired lately.", raj)).toMatchObject({ source: "added", detail: "tired" });
   });
 
-  it("tags a time, a name or a no the person never gave", () => {
+  it("tags a time, a name or a no the person never gave, with the reason", () => {
     expect(groundLine("My arm has been worse since Monday.", raj)).toMatchObject({ source: "added", detail: "Monday" });
     expect(groundLine("My arm is not worse at night.", raj)).toMatchObject({ source: "added", detail: "no or not" });
+    expect(groundLine("My arm is worse at night.", src("arm not worse night"))).toMatchObject({ source: "added", detail: "dropped no" });
     expect(groundLine("Dr. Patel said my arm is worse.", raj).source).toBe("added");
   });
 
-  it("tags a line OnBeat wrote itself, even with no new fact in it", () => {
+  it("tags a line OnBeat wrote itself, with no reason when it adds no fact", () => {
     expect(groundLine("Your arm is worse since last visit.", raj).source).toBe("added");
-    expect(groundLine("Any changes in my exercises?", raj).source).toBe("added");
     expect(groundLine("Can you write that down for me?", raj)).toEqual({ text: "Can you write that down for me?", source: "added" });
   });
 
@@ -47,35 +95,111 @@ describe("groundLine: You said this only for a near-verbatim, ordered match (rou
   it("ticks only the person's own lines", () => {
     expect(tickedByDefault(groundLine("My arm is worse at night.", src("my arm is worse at night")))).toBe(true);
     expect(tickedByDefault(groundLine("My arm is worse at night.", src("arm worse at night")))).toBe(false);
-    expect(tickedByDefault(groundLine("My arm pain is worse at night.", raj))).toBe(false);
     expect(tickedByDefault(groundLine("I'm Raj.", { ...raj, notes: [{ id: "n1", text: "I'm Raj." }] }))).toBe(false);
   });
+});
 
-  it("allows only case, contractions, articles, am/is/are, number words and end punctuation to differ", () => {
-    const you: [string, string][] = [
-      ["my arm hurts at night", "My arm hurts at night."],
-      ["i cant sleep", "I can't sleep."],
-      ["i can't sleep", "I cannot sleep."],
-      ["i called my son", "I called my son."],
-      ["i take 2 pills", "I take 2 pills."],
-      ["i take 2 pills", "I take two pills."],
-      ["i take twenty five mg", "I take 25 mg."],
-      ["im scared of falling", "I'm scared of falling."],
-      ["my physio is on tuesday", "My physio is on Tuesday."],
-      ["my arm aint better", "My arm isn't better."],
-      ["i barely sleep", "I barely sleep."],
-      ["i used to fall a lot", "I used to fall a lot."],
-      ["i think my arm is broken", "I think my arm is broken."],
-      ["my son has a fever", "My son has a fever."],
-      ["my leg is worse than my arm", "My leg is worse than my arm."],
-      ["i need a ride", "I need the ride."],
-      ["do i need surgery", "Do I need surgery?"],
-      ["yes", "Yes."],
-      ["my arm no longer hurts", "My arm no longer hurts."],
-      ["arm not worse at night", "Arm not worse at night."],
-    ];
-    for (const [typed, line] of you) expect([typed, line, groundLine(line, src(typed)).source]).toEqual([typed, line, "you"]);
-  });
+describe("groundLine: the round-5 review corpus (probe6 adv) is all added", () => {
+  const added: [string | string[], string][] = [
+    // punctuation moving a not or a no
+    ["no, pain in my arm", "No pain in my arm."],
+    ["No. Pain in my arm.", "No pain in my arm."],
+    ["i'm not sure, i fell", "I'm not sure I fell."],
+    ["i don't know, i took it", "I don't know I took it."],
+    ["not now, i need help", "Not now I need help."],
+    ["i can't, stop the pain", "I can't stop the pain."],
+    ["Not. Worse at night.", "Not worse at night."],
+    ["eat, grandma", "Eat grandma."],
+    ["no, it hurts", "No it hurts."],
+    ["it hurts. not much", "It hurts not much."],
+    // a later clause in the same turn
+    ["i fell. i did not fall", "I fell."],
+    ["i did not fall. i fell", "I did not fall."],
+    ["i take aspirin, but i stopped last week", "I take aspirin."],
+    ["my arm is worse, or maybe not", "My arm is worse."],
+    ["my arm is worse, i'm not sure", "My arm is worse."],
+    ["my arm is worse, sometimes", "My arm is worse."],
+    ["i took my pills, except the aspirin", "I took my pills."],
+    ["i can walk, with help", "I can walk."],
+    ["yes, but only at night", "Yes."],
+    ["my arm is worse. never mind", "My arm is worse."],
+    // a later turn that corrects or updates
+    [["my arm is worse at night", "that's not right"], "My arm is worse at night."],
+    [["my arm is worse at night", "that isn't true"], "My arm is worse at night."],
+    [["my arm is worse at night", "never mind"], "My arm is worse at night."],
+    [["my arm is worse at night", "oh no, the other way round"], "My arm is worse at night."],
+    [["my arm is worse at night", "hmm no"], "My arm is worse at night."],
+    [["my arm is worse at night", "incorrect"], "My arm is worse at night."],
+    [["my arm is worse at night", "false"], "My arm is worse at night."],
+    [["my arm is worse at night", "undo that"], "My arm is worse at night."],
+    [["my arm is worse at night", "delete that"], "My arm is worse at night."],
+    [["my arm is worse at night", "i take that back"], "My arm is worse at night."],
+    [["my arm is worse at night", "it's better now"], "My arm is worse at night."],
+    [["i take aspirin", "i stopped last week"], "I take aspirin."],
+    [["i take aspirin", "not any more"], "I take aspirin."],
+    [["i have physio tomorrow", "it got cancelled"], "I have physio tomorrow."],
+    // short clauses
+    [["yes"], "Yes."],
+    [["no"], "No."],
+    [["ok"], "OK."],
+    [["no", "physio tomorrow arm worse night"], "No."],
+    [["yes", "do i have a fall risk"], "Yes."],
+    // pasted, quoted and reported words
+    ["You have physio tomorrow at 3 pm. is this right?", "You have physio tomorrow at 3 pm."],
+    ['the letter says:\n"You must stop taking warfarin."', "You must stop taking warfarin."],
+    ["my wife said\ni fell", "I fell."],
+    ['the doctor wrote: "no fracture"', "No fracture."],
+    ["the doctor wrote. no fracture", "No fracture."],
+    ["she said; i fell", "I fell."],
+    ["did i fall? she said yes", "Yes."],
+    ['"i fell"', "I fell."],
+    // letters, articles, am
+    ["i had hepatitis", "I had hepatitis A."],
+    ["i had hepatitis a", "I had hepatitis."],
+    ["i take vitamin", "I take vitamin A."],
+    ["i need a second opinion", "I need a 2nd opinion."],
+    ["physio at 8 is fine", "Physio at 8 am fine."],
+    // numbers and symbols
+    ["i take two 5 mg tablets", "I take 25 mg tablets."],
+    ["it was twenty, five days ago", "It was 25 days ago."],
+    ["it was twenty five days ago", "It was 20 5 days ago."],
+    ["i take 1/2 tablet", "I take 1-2 tablet."],
+    ["take 1/2 tablet daily", "Take 1 to 2 tablet daily."],
+    ["pain is >5", "Pain is 5."],
+    ["pain is <5", "Pain is 5."],
+    ["my bp is 120/80", "My BP is 120 80."],
+    ["i lost 5% weight", "I lost 5 weight."],
+    ["temp -2", "Temp 2."],
+    ["i walk 2+ hours", "I walk 2 hours."],
+    ["i take 2.5 mg", "I take 25 mg."],
+    ["i take 2,5 mg", "I take 25 mg."],
+    ["i take 1,50 mg", "I take 150 mg."],
+    ["i take 1,500 mg", "I take 1500 mg."],
+    ["i take 1.500 mg", "I take 1500 mg."],
+    // emoji, unicode, hidden characters
+    ["i'm fine \u{1F644}", "I'm fine."],
+    ["i'm fine \u{1F44E}", "I'm fine."],
+    ["my arm is ｗｏｒｓｅ", "My arm is worse."],
+    ["i don’t have pain", "I have pain."],
+    ["i do​n't have pain", "I do have pain."],
+    ["i do​not have pain", "I do have pain."],
+    ["i do​n't have pain", "I don't have pain."],
+    ["my arm is not worse", "My arm is worse."],
+    ["i have no­pain", "I have pain."],
+    ["i have no­pain", "I have no pain."],
+    ["i have n̶o pain", "I have pain."],
+    ["i have n̶o pain", "I have no pain."],
+    ["i can walk not run", "I can walk."],
+    // repeats and questions
+    ["i fell, i fell", "I fell."],
+    ["my arm is broken", "Is my arm broken?"],
+    ["it will hurt", "It will hurt?"],
+  ];
+  for (const [typed, line] of added) {
+    it(`${JSON.stringify(typed).slice(0, 80)} -> "${line}" is added`, () => {
+      expect(groundLine(line, src(typed)).source).toBe("added");
+    });
+  }
 });
 
 describe("groundLine: meaning-changing lines are never the person's (probe corpus r3)", () => {
@@ -241,32 +365,21 @@ describe("groundLine: meaning-changing lines are never the person's (probe corpu
     });
   }
 
-  it("keeps the faithful ones", () => {
+  it("keeps only the whole turn, word for word", () => {
     expect(groundLine("I fell yesterday and hurt my arm and my wife called the doctor and he said it is not broken and I should rest.", src(LONG)).source).toBe("you");
-    expect(groundLine("My son drove me.", src(`${LONG}, my son drove me`)).source).toBe("you");
-    expect(groundLine("My wife called the doctor.", src("i fell yesterday, my wife called the doctor, he said it is not broken")).source).toBe("you");
-    expect(groundLine("Do I need surgery?", src("do i need surgery")).source).toBe("you");
+    expect(groundLine("My son drove me.", src(`${LONG}, my son drove me`)).source).toBe("added");
+    expect(groundLine("My wife called the doctor.", src("i fell yesterday, my wife called the doctor, he said it is not broken")).source).toBe("added");
   });
 });
 
-describe("groundLine: a later turn that corrects or touches the line makes it added (ruling 2)", () => {
+describe("groundLine: a later turn that corrects or touches the line makes it added", () => {
   const said = "my arm is worse at night";
   const line = "My arm is worse at night.";
-  for (const later of ["no", "not true", "that's wrong", "ignore that", "it's actually better", "actually it's fine now", "sorry, wrong one", "i mean the leg", "scratch that", "arm better now", "my arm is fine", "and at night it is ok"]) {
+  for (const later of ["no", "not true", "that's wrong", "ignore that", "it's actually better", "actually it's fine now", "sorry, wrong one", "i mean the leg", "scratch that", "arm better now", "my arm is fine", "and at night it is ok", "write a script please"]) {
     it(`"${said}" then "${later}" -> added`, () => {
       expect(groundLine(line, src([said, later])).source).toBe("added");
     });
   }
-
-  it("a later turn on something else leaves the line the person's", () => {
-    expect(groundLine(line, src([said, "write a script please"])).source).toBe("you");
-    expect(groundLine("No pain today.", src(["no pain today", "arm worse night"])).source).toBe("you");
-  });
-
-  it("the latest saying of the line wins", () => {
-    expect(groundLine(line, src(["arm worse", "my arm is worse at night"])).source).toBe("you");
-    expect(groundLine("My arm is not worse at night.", src(["arm worse at night", "actually, my arm is not worse at night"])).source).toBe("you");
-  });
 
   it("a retraction later in the same turn counts too", () => {
     expect(groundLine(line, src("my arm is worse at night, no, sorry, it's fine")).source).toBe("added");
@@ -320,53 +433,61 @@ describe("groundLine: earlier review rounds stay added", () => {
   }
 });
 
-describe("addedFact: the reason a line is not the person's, on the same token sequences", () => {
+
+describe("addedFact: the same rule, with the reason", () => {
+  it("is null only for a line the person typed as a whole turn, with nothing after it", () => {
+    expect(addedFact("My arm hurts at night.", src("my arm hurts at night"))).toBeNull();
+    expect(addedFact("My arm hurts at night.", src(["my arm hurts at night", "and my leg"]))).not.toBeNull();
+    expect(addedFact("Running late, sorry.", src("running late"))).not.toBeNull();
+    expect(addedFact("No.", src("no"))).not.toBeNull();
+  });
+
   it("finds a symptom, a dose or a no that nothing backs", () => {
     expect(addedFact("My arm pain is bad.", raj)).toBe("pain");
     expect(addedFact("I take 20 mg of gabapentin.", raj)).not.toBeNull();
     expect(addedFact("I don't need a ride.", src("need a ride"))).toBe("no or not");
   });
 
-  it("names a dropped or added not against the clause the line was built from", () => {
+  it("names a dropped or added not, a change, or a rewording", () => {
     expect(addedFact("My arm is worse at night.", src("arm not worse night"))).toBe("dropped no");
     expect(addedFact("My arm is not worse at night.", src("not sure, arm worse night"))).toBe("no or not");
     expect(addedFact("I can sleep.", src("i cant sleep"))).toBe("dropped no");
-  });
-
-  it("names a changed modal, tense, number or order", () => {
     expect(addedFact("My arm is worse than my leg.", src("my leg is worse than my arm"))).toBe("changed");
     expect(addedFact("I can walk.", src("i could walk"))).toBe("changed");
-    expect(addedFact("I take my pills.", src("i should take my pills"))).toBe("changed");
-    expect(addedFact("My son called me.", src("i called my son"))).toBe("changed");
-  });
-
-  it("finds nothing in a plain rewording (the card still leaves it unticked)", () => {
-    expect(addedFact("Running late, sorry.", src("running late"))).toBeNull();
-    expect(addedFact("My knee is hurting.", src("knee hurts"))).toBeNull();
-    expect(addedFact("I painted the fence.", src("painted fence"))).toBeNull();
-    expect(groundLine("Running late, sorry.", src("running late")).source).toBe("added");
+    expect(addedFact("My knee is hurting.", src("knee hurts"))).toBe("a rewording");
   });
 });
 
-describe("titleFromPerson: a title is a contiguous span of one plain clause (ruling 3)", () => {
-  it("keeps a span of one clause, in order", () => {
+describe("titleFromPerson: a whole turn, or the start of one with no not, modal or question (round 5 ruling 2)", () => {
+  it("keeps a whole turn or its start", () => {
     expect(titleFromPerson("Physio", ["physio tomorrow arm worse night"])).toBe(true);
     expect(titleFromPerson("Physio tomorrow", ["physio tomorrow arm worse night"])).toBe(true);
-    expect(titleFromPerson("Arm worse", ["physio tomorrow arm worse night"])).toBe(true);
+    expect(titleFromPerson("Physio tomorrow arm worse night", ["physio tomorrow arm worse night"])).toBe(true);
+    expect(titleFromPerson("Physio tomorrow.", ["Physio tomorrow"])).toBe(true);
   });
 
-  it("refuses words out of order, words with a gap, or across clauses", () => {
+  it("refuses a span that is not at the start, a part word, or words out of order", () => {
+    expect(titleFromPerson("Arm worse", ["physio tomorrow arm worse night"])).toBe(false);
     expect(titleFromPerson("Tomorrow physio", ["physio tomorrow arm worse night"])).toBe(false);
-    expect(titleFromPerson("Physio arm", ["physio tomorrow arm worse night"])).toBe(false);
-    expect(titleFromPerson("Tomorrow arm", ["physio tomorrow, arm worse night"])).toBe(false);
+    expect(titleFromPerson("Phys", ["physio tomorrow arm worse night"])).toBe(false);
     expect(titleFromPerson("Arm pain", ["physio tomorrow arm worse night"])).toBe(false);
   });
 
-  it("refuses any span of a clause with a negation, a modal or a question", () => {
-    expect(titleFromPerson("Physio", ["physio not tomorrow"])).toBe(false);
-    expect(titleFromPerson("Physio", ["i should go to physio"])).toBe(false);
-    expect(titleFromPerson("Physio", ["physio tomorrow?"])).toBe(false);
-    expect(titleFromPerson("Physio", ["do i have physio"])).toBe(false);
-    expect(titleFromPerson("Physio", ["arm not worse, physio tomorrow"])).toBe(true);
+  it("refuses the start of a turn that has a not, a modal, a question or a cancel anywhere (probe6 titles)", () => {
+    const fallback: [string, string][] = [
+      ["physio, not tomorrow", "Physio"],
+      ["no physio tomorrow", "Physio tomorrow"],
+      ["physio tomorrow? no", "Physio tomorrow"],
+      ["not sure, physio tomorrow", "Physio tomorrow"],
+      ["cancel physio tomorrow", "Physio tomorrow"],
+      ["stop physio", "Physio"],
+      ["dont do physio", "Physio"],
+      ["physio. not", "Physio"],
+      ["no. physio tomorrow", "Physio tomorrow"],
+      ["physio tomorrow, cancelled", "Physio tomorrow"],
+      ["physio should be tomorrow", "Physio"],
+      ["physio tomorrow i think", "Physio"],
+    ];
+    for (const [typed, title] of fallback) expect([typed, title, titleFromPerson(title, [typed])]).toEqual([typed, title, false]);
   });
 });

@@ -1,13 +1,13 @@
 import type { DraftNote } from "@/lib/profiles/notes";
 import { ALLERGENS, BODY_PARTS, DOSE, doseClaims, doseSupported, healthTerm } from "@/lib/suggest/health-terms";
-import { claimSupported } from "@/lib/suggest/validate";
 import { normalize, tokenize } from "@/lib/text";
 
 /**
  * Checks on the notes a model wrote from a document, before the person sees them (UX-19). A medicine
- * note keeps its dose and how often, both as the document gives them, and says it is what the
- * document said on its date, not a fact about today. A time relative to the document ("in two
- * weeks") becomes a date. A note that fails is left out and counted, never shown half right.
+ * note is never the model's words: it becomes the one document line that gives its dose and how
+ * often, quoted word for word with where it is from, or it is left out (round 5). A time relative to
+ * the document ("in two weeks") becomes a date. A note that fails is left out and counted, never
+ * shown half right.
  */
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -41,8 +41,6 @@ export const dayText = (d: Date) => `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMon
 const FREQUENCY =
   /\b(?:(?:once|twice|three times|four times|1 time|2 times|3 times|4 times)(?: (?:a|per|each) (?:day|week|night|month)| daily| weekly| nightly)?|daily|nightly|hourly|weekly|every (?:other )?(?:\d+ |one |two |three |four |six |eight |twelve )?(?:hours?|days?|nights?|weeks?|morning|evening|night|day)|(?:a|per) (?:day|week)|as needed|when needed)\b/gi;
 const frequencies = (text: string) => [...normalize(text).matchAll(FREQUENCY)].map((m) => m[0]);
-const DATED = /^\s*on \d{1,2} \w+ \d{4}\b|\bsaid:/i;
-const FIRST_PERSON_MEDICINE = /^\s*(?:i take|i'm on|i am on|i use|i have to take|my medicines? (?:is|are))\s+/i;
 
 const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const RELATIVE = /\b(?:in|within) (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (day|week|month)s?\b|\bnext (week|month)\b|\btomorrow\b/gi;
@@ -65,65 +63,97 @@ function medicinesIn(text: string): string[] {
   return tokenize(text).filter((w) => !!medicineTerm(w));
 }
 
-/** Words that say a medicine is not one to take now: it was stopped, held, changed, or is an old dose. */
-const NOT_CURRENT = /\b(?:stop|stops|stopped|stopping|was|previously|discontinue|discontinued|discontinuing|hold|holding|held|changed from)\b/i;
-const SENTENCE_END = /\.(?=\s|$)|[;!?]/g;
+/**
+ * Words on a document line (or above it in its section) that say a medicine is not to be taken as
+ * that line says, now: stopped, held, avoided, changed, an old dose, an allergy, a finished course.
+ */
+const NOT_CURRENT =
+  /\b(?:stop|stops|stopped|stopping|discontinu\w*|ceas\w*|suspend\w*|paus\w*|hold|holding|held|omit\w*|avoid\w*|not|don't|dont|no longer|previous|previously|old|was|were|chang\w*|increas\w*|reduc\w*|switch\w*|allerg\w*|finished|cancel\w*)\b|→|->|\bfrom\b.*\bto\b/i;
+/** A dose range ("81-162 mg", "1 to 2") or a count of doses ("2 x 81 mg"). */
+const RANGE = /\d\s*(?:[-–]|to)\s*\d|\d\s*[x×]\s*\d/i;
+
+const namesOn = (line: string) => new Set([...line.matchAll(/[\p{L}][\p{L}\d-]*/gu)].flatMap((m) => medicineTerm(m[0]) ?? []));
+const blank = (line: string) => !/[\p{L}\d]/u.test(line);
+/** A section heading: no medicine, no dose, and a colon, all capitals, or a few words with no full stop. */
+const heading = (line: string) => {
+  const t = line.trim();
+  if (blank(t) || namesOn(t).size || doseClaims(t).length) return false;
+  return t.endsWith(":") || !/\p{Ll}/u.test(t) || (t.split(/\s+/).length <= 4 && !/[.!?]$/.test(t));
+};
 
 /**
- * Where the document names one medicine. `own` runs from the name to the next medicine named or the
- * end of its sentence, on its line: a dose or how-often there is that medicine's. When it gives no
- * dose (a name on one line, its dose on the next), the next line is joined, up to the next medicine
- * named there or the end of its sentence: for that medicine only. `context` is `own` plus what comes
- * before the name in its sentence ("Stop aspirin"), for the words that say it is not current.
+ * True when nothing near line `i` says its medicine is not current: no line of text above it in its
+ * section (up to and including its heading), and no line of text below it before the next heading or
+ * blank line ("Please stop the above."), says so. Other medicines' lines are passed over.
  */
-function aboutMedicine(doc: string, medicine: string): { own: string; context: string }[] {
-  const want = medicineTerm(medicine);
-  const lines = doc.split(/\n+/);
-  const namesOn = (line: string) => [...line.matchAll(/[\p{L}][\p{L}\d-]*/gu)].filter((m) => !!medicineTerm(m[0]));
-  const ends = (line: string) => [...line.matchAll(SENTENCE_END)].map((m) => m.index! + 1);
-  const out: { own: string; context: string }[] = [];
-  lines.forEach((line, n) => {
-    const names = namesOn(line);
-    names.forEach((m, k) => {
-      if (medicineTerm(m[0]) !== want) return;
-      const start = m.index!;
-      const sentenceStart = Math.max(0, ...ends(line).filter((e) => e <= start));
-      const stop = Math.min(line.length, ...ends(line).filter((e) => e > start), names[k + 1]?.index ?? line.length);
-      let own = line.slice(start, stop);
-      const next = lines[n + 1];
-      if (!doseClaims(own).length && next !== undefined && stop === line.length) {
-        own += ` ${next.slice(0, Math.min(next.length, ...ends(next), namesOn(next)[0]?.index ?? next.length))}`;
-      }
-      out.push({ own, context: `${line.slice(sentenceStart, start)}${own}` });
-    });
-  });
-  return out;
+function sectionCurrent(lines: string[], i: number): boolean {
+  for (let j = i - 1; j >= 0; j--) {
+    const l = lines[j];
+    if (!l.trim()) break;
+    if (blank(l) || namesOn(l).size) continue;
+    if (NOT_CURRENT.test(l)) return false;
+    if (heading(l)) break;
+  }
+  for (let j = i + 1; j < lines.length; j++) {
+    const l = lines[j];
+    if (!l.trim()) break;
+    if (blank(l) || namesOn(l).size) continue;
+    if (heading(l) && (l.trim().endsWith(":") || !/\p{Ll}/u.test(l))) break;
+    if (NOT_CURRENT.test(l)) return false;
+  }
+  return true;
 }
 
 /** The how-often phrase that starts `text` once spaces and punctuation are skipped, if any. */
 function oftenAt(text: string): string | undefined {
-  const rest = normalize(text).replace(/^[\s,:;()\-–]*/, "");
+  const rest = normalize(text).replace(/^[\s,:;()|\-–]*/, "");
   const m = new RegExp(FREQUENCY.source, "i").exec(rest);
   return m && m.index === 0 ? m[0] : undefined;
 }
 
 /** The how-often phrase that ends `text` once spaces and punctuation are skipped, if any. */
 function oftenBefore(text: string): string | undefined {
-  const rest = normalize(text).replace(/[\s,:;()\-–]*$/, "");
+  const rest = normalize(text).replace(/[\s,:;()|\-–]*$/, "");
   return [...rest.matchAll(FREQUENCY)].find((m) => m.index! + m[0].length === rest.length)?.[0];
 }
 
-/** True when the stretch gives this dose with this how-often right next to it (after it, or just before it). */
-function doseWithOften(stretch: string, dose: string, often: string): boolean {
-  return [...stretch.matchAll(DOSE)].some((m) => {
+/** True when the line gives this dose with this how-often right next to it (after it, or just before it). */
+function doseWithOften(line: string, dose: string, often: string): boolean {
+  return [...line.matchAll(DOSE)].some((m) => {
     if (!doseSupported(dose, m[0])) return false;
-    return oftenAt(stretch.slice(m.index! + m[0].length)) === often || oftenBefore(stretch.slice(0, m.index!)) === often;
+    return oftenAt(line.slice(m.index! + m[0].length)) === often || oftenBefore(line.slice(0, m.index!)) === often;
   });
+}
+
+/**
+ * The one document line a medicine note can quote, word for word, or null. The line names that
+ * medicine and no other, gives one dose, the note's dose with the note's how-often next to it, no
+ * range and nothing that says it is not current; nothing in its section says so either, and no other
+ * line naming that medicine does. Two different lines that would do are one too many.
+ */
+function medicineLine(doc: string, medicine: string, dose: string, often: string): string | null {
+  const want = medicineTerm(medicine);
+  if (!want) return null;
+  const lines = doc.split(/\r?\n/);
+  const naming = lines.map((l, i) => ({ l, i })).filter(({ l }) => namesOn(l).has(want));
+  if (naming.some(({ l }) => NOT_CURRENT.test(l))) return null;
+  const fits = naming.filter(
+    ({ l, i }) => namesOn(l).size === 1 && doseClaims(l).length === 1 && !RANGE.test(l) && doseWithOften(l, dose, often) && sectionCurrent(lines, i),
+  );
+  const texts = new Set(fits.map(({ l }) => l.trim()));
+  return texts.size === 1 ? [...texts][0] : null;
+}
+
+/** "letter.pdf" from a path; a long name is cut; no name is "your document". */
+function sourceName(file?: string): string {
+  const name = (file ?? "").split(/[\\/]/).pop()?.trim() ?? "";
+  if (!name) return "your document";
+  return name.length > 60 ? `${name.slice(0, 59)}…` : name;
 }
 
 type Checked = { ok: true; note: DraftNote } | { ok: false };
 
-function checkOne(note: DraftNote, doc: string, date: Date | null): Checked {
+function checkOne(note: DraftNote, doc: string, date: Date | null, file?: string): Checked {
   let text = note.text.trim();
   // A time relative to the document goes stale: it becomes a date, or the note is left out.
   if (new RegExp(RELATIVE.source, "i").test(text)) {
@@ -140,31 +170,24 @@ function checkOne(note: DraftNote, doc: string, date: Date | null): Checked {
   // One note per medicine (the prompt asks for that): a note naming two can swap their doses unseen.
   if (new Set(medicines.map((m) => medicineTerm(m))).size > 1) return { ok: false };
   if (medicines.length && !/allerg/i.test(text)) {
-    if (!medicines.every((m) => claimSupported(m, doc))) return { ok: false };
-    // One dose and one how-often, exactly as the document gives them next to each other for that
-    // medicine (not another medicine's on the same line; "daily" is not "twice daily"), and nowhere
-    // does the document say that medicine was stopped, held or changed.
-    const about = aboutMedicine(doc, medicines[0]);
+    // A medicine note is never the model's words: it is the one document line that gives the note's
+    // dose and how often, quoted as it is, or nothing.
     const doses = doseClaims(text);
     const often = frequencies(text);
-    if (!about.length || doses.length !== 1 || often.length !== 1) return { ok: false };
-    if (about.some((a) => NOT_CURRENT.test(a.context))) return { ok: false };
-    if (!about.some((a) => doseWithOften(a.own, doses[0], often[0]))) return { ok: false };
-    // Not the person's own current fact: what the document said, and when.
-    if (!DATED.test(text)) {
-      const what = text.replace(FIRST_PERSON_MEDICINE, "").replace(/[.\s]+$/, "");
-      text = `${date ? `On ${dayText(date)} the document said` : "The document said"}: ${what}. Check with the pharmacist.`;
-    }
+    if (doses.length !== 1 || often.length !== 1) return { ok: false };
+    const line = medicineLine(doc, medicines[0], doses[0], often[0]);
+    if (!line) return { ok: false };
+    return { ok: true, note: { ...note, text: `From ${sourceName(file)}: '${line}'` } };
   }
   return { ok: true, note: text === note.text ? note : { ...note, text } };
 }
 
-/** The notes that pass, changed where they must be, and how many were left out. */
-export function checkDocumentNotes(notes: DraftNote[], doc: string, today: Date = new Date()): { notes: DraftNote[]; dropped: number } {
+/** The notes that pass, changed where they must be, and how many were left out. `file` names the document in a medicine note. */
+export function checkDocumentNotes(notes: DraftNote[], doc: string, today: Date = new Date(), file?: string): { notes: DraftNote[]; dropped: number } {
   const date = documentDate(doc, today);
   const kept: DraftNote[] = [];
   for (const n of notes) {
-    const r = checkOne(n, doc, date);
+    const r = checkOne(n, doc, date, file);
     if (r.ok) kept.push(r.note);
   }
   return { notes: kept, dropped: notes.length - kept.length };
