@@ -248,3 +248,38 @@ describe("checkDocumentNotes: dates, one fact, and no file names", () => {
     expect(q("scan0001.pdf")).toBe("From your document: 'Allergy: penicillin (rash)'");
   });
 });
+
+describe("checkDocumentNotes: abbreviations, written dates and the document's own date", () => {
+  const sep24 = new Date(Date.UTC(2026, 8, 24));
+  const whole = (text: string) => checkDocumentNotes([{ kind: "about-me", text }], DOC, sep24).notes.map((n) => n.text);
+
+  it("keeps a note whole when a full stop follows an abbreviation or an initial", () => {
+    for (const text of ["Dr. Smith is my GP.", "Mrs. Patel visits me on Mondays.", "My neighbour J. Okafor drives me to church.", "I see Prof. Lee at the clinic.", "I like tea, e.g. green tea in the morning."]) {
+      expect(whole(text)).toEqual([text]);
+    }
+  });
+
+  it("keeps a note whole when a piece would be under three words", () => {
+    expect(whole("I use a cane. It helps.")).toEqual(["I use a cane. It helps."]);
+  });
+
+  it("still splits a genuine two-fact note, even with an abbreviation in it", () => {
+    expect(whole("Dr. Smith is my GP. I walk to the shop on Fridays.")).toEqual(["Dr. Smith is my GP.", "I walk to the shop on Fridays."]);
+  });
+
+  it("drops a past appointment written as Oct 14, 2026 or 2026-10-14", () => {
+    const now = new Date(Date.UTC(2026, 10, 5));
+    for (const text of ["My clinic visit is on Oct 14, 2026.", "My follow-up appointment is on 2026-10-14."]) {
+      expect(checkDocumentNotes([{ kind: "routine", text }], DOC, now).notes).toEqual([]);
+    }
+  });
+
+  it("takes the document's date from a Date line or the head, not a date in the body", () => {
+    const iso = (d: Date | null) => d?.toISOString().slice(0, 10);
+    expect(iso(documentDate("Date: 23 Sep 2026\nName: Raj\nHe was last seen on 3 Mar 2020 for a cough.", today))).toBe("2026-09-23");
+    expect(iso(documentDate("Clinic letter\n23 Sep 2026\nDear Raj,\nWe saw you on 3 Mar 2027 and 1 Feb 2026.", today))).toBe("2026-09-23");
+    const body = "Dear Raj,\n" + "We write about your care.\n".repeat(10) + "Last seen 3 Mar 2020.";
+    expect(iso(documentDate(body, today))).toBe("2020-03-03");
+    expect(iso(documentDate("Date of birth: 14 March 1958\nDate of letter: 2 Oct 2026", today))).toBe("2026-10-02");
+  });
+});

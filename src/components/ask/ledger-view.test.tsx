@@ -90,3 +90,15 @@ describe("LedgerView", () => {
     expect(onDone).toHaveBeenCalled();
   });
 });
+
+describe("LedgerView old rows", () => {
+  it("prints the date once for a row older than a week", async () => {
+    const kv = memoryKeyValue();
+    await appendLedger("p1", { at: 1_800_000_000_000, kind: "spoken", how: "typed", aiDrafted: false, textHash: await hashText("x") }, kv);
+    render(<LedgerView profileId="p1" kv={kv} onDone={vi.fn()} now={1_800_000_000_000 + 30 * 86_400_000} />);
+    const text = (await screen.findAllByRole("listitem"))[0].textContent ?? "";
+    const stamp = new Date(1_800_000_000_000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    expect(text.split(stamp)).toHaveLength(2);
+    expect(text).not.toContain("(");
+  });
+});

@@ -70,14 +70,14 @@ describe("PartnerView", () => {
   it("shows captions in large text, replacing them as they change, and clears them", async () => {
     await setup();
     await push({ t: "caption", text: "Where does it hurt", at: 1 });
-    const captions = screen.getByRole("region", { name: "What they said" });
+    const captions = screen.getByRole("region", { name: "What you said" });
     expect(within(captions).getByText("Where does it hurt").className).toContain("text-caption");
     await push({ t: "caption", text: "Where does it hurt?", at: 2 });
     expect(within(captions).queryByText("Where does it hurt")).not.toBeInTheDocument();
     expect(within(captions).getByText("Where does it hurt?")).toBeInTheDocument();
     await push({ t: "caption", at: 3 });
     expect(within(captions).queryByText("Where does it hurt?")).not.toBeInTheDocument();
-    expect(within(captions).getByText("Captions appear here when someone speaks.")).toBeInTheDocument();
+    expect(within(captions).getByText("Your words appear here when you speak.")).toBeInTheDocument();
   });
 
   it("lists the lines they speak, in order", async () => {
@@ -181,7 +181,7 @@ describe("PartnerView", () => {
     await tick(1000);
     expect(fake.connections).toHaveLength(1);
     await push({ t: "caption", text: "Captions are back", at: 1 });
-    expect(within(screen.getByRole("region", { name: "What they said" })).getByText("Captions are back")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "What you said" })).getByText("Captions are back")).toBeInTheDocument();
     expect(connection()).toBeEmptyDOMElement();
   });
 
@@ -225,7 +225,7 @@ describe("PartnerView", () => {
     await push({ t: "ended", at: 1 });
     expect(connection()).toHaveTextContent("This conversation has ended. Thank you.");
     expect(document.body.textContent).not.toMatch(/appear here/i);
-    expect(screen.queryByRole("region", { name: "What they said" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What you said" })).not.toBeInTheDocument();
     expect(screen.queryByRole("log")).not.toBeInTheDocument();
   });
 
@@ -258,8 +258,8 @@ describe("PartnerView says who is sharing", () => {
     await named();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Raj is sharing this conversation with you.");
     expect(screen.getByRole("heading", { name: "What Raj says back" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "What Raj said" })).toBeInTheDocument();
-    expect(screen.getByText("What Raj's phone heard, as it comes in.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What you said" })).toBeInTheDocument();
+    expect(screen.getByText("What Raj's phone heard you say.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Type to Raj" })).toBeInTheDocument();
     expect(screen.getByText("This shows on Raj's phone.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Tips for talking with Raj" })).toBeInTheDocument();

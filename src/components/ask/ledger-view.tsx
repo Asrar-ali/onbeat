@@ -17,7 +17,14 @@ const HOW: Record<LedgerEntry["how"], string> = {
   quick: "Floor line",
 };
 
-const clock = (at: number) => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+const clockOf = (at: number) => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+/** "2 min ago (Jan 15, 2027, 3:00 AM)"; the clock is not printed twice when the date is all there is. */
+const timeText = (at: number, now: number) => {
+  const rel = ago(at, now);
+  const clock = clockOf(at);
+  return rel === clock ? clock : `${rel} (${clock})`;
+};
 
 /** "just now", "2 min ago", "3 hours ago", "2 days ago"; older than a week, the date and time. */
 export function ago(at: number, now: number): string {
@@ -27,7 +34,7 @@ export function ago(at: number, now: number): string {
   const hours = Math.floor(min / 60);
   if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
   const days = Math.floor(hours / 24);
-  return days <= 7 ? `${days} ${days === 1 ? "day" : "days"} ago` : clock(at);
+  return days <= 7 ? `${days} ${days === 1 ? "day" : "days"} ago` : clockOf(at);
 }
 
 /** Saves the record as a file the person keeps or hands over. */
@@ -145,7 +152,7 @@ function RecordBody({ profileId, kv, onDone, announce, now: nowProp }: Props) {
                 {list.length - i} of {list.length}. {e.kind === "spoken" ? HOW[e.how] : `You approved: ${e.tool ?? "an action"}`}
               </p>
               <p className="text-label text-muted">
-                {ago(e.at, now)} ({clock(e.at)}). {e.kind === "spoken" ? "" : `${HOW[e.how]}. `}
+                {timeText(e.at, now)}. {e.kind === "spoken" ? "" : `${HOW[e.how]}. `}
                 {e.aiDrafted ? "OnBeat drafted the words." : "You wrote the words."}
               </p>
               {e.text && <p className="text-body break-words">{e.text}</p>}
