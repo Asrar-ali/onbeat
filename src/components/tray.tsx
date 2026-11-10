@@ -22,5 +22,5 @@ export function Tray({ children }: { children: ReactNode }) {
 
 /** The type row, kept at the bottom edge of a tray that scrolls, so Speak is never below the fold (UX-18). */
 export function TrayComposer({ children }: { children: ReactNode }) {
-  return <div className="sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[@media(height<700px)]:gap-2 bg-surface px-3 pb-1 sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">{children}</div>;
+  return <div data-tray-composer className="sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[@media(height<700px)]:gap-2 bg-surface px-3 pb-1 sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">{children}</div>;
 }

@@ -60,3 +60,22 @@ export function chipWords(args: { notes: readonly Note[]; lastPartnerLine?: stri
   }
   return out;
 }
+
+/**
+ * The everyday words in fixed groups, so a word keeps its place from one conversation to the next
+ * and can be found by its kind. Every core word is in exactly one group; a word a pack adds that has no group goes last.
+ */
+export function coreGroups(pack: string | undefined): { label: string; words: string[] }[] {
+  const GROUPS: [string, string[]][] = [
+    ["Answer", ["yes", "no", "don't", "more", "stop"]],
+    ["Need", ["help", "water", "tea", "food", "sleep"]],
+    ["Feel", ["pain", "tired", "cold", "hot"]],
+    ["Places", ["bathroom", "home"]],
+  ];
+  const core = coreWords(pack);
+  const placed = new Set(GROUPS.flatMap(([, words]) => words));
+  const out = GROUPS.map(([label, words]) => ({ label, words: words.filter((w) => core.includes(w)) }));
+  const rest = core.filter((w) => !placed.has(w));
+  if (rest.length) out.push({ label: "More words", words: [...rest] });
+  return out.filter((g) => g.words.length > 0);
+}
