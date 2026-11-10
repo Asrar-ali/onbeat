@@ -128,13 +128,19 @@ const AMBIGUOUS = new Set([...YES_WORDS, ...NO_WORDS, "not", "both", "all", "the
 const notContent = (w: string) => FUNCTION_WORDS.has(w) || POLARITY.includes(w) || ["please", "thanks", "thank"].includes(w);
 
 /** A reply that says something of its own, nothing about health, and nothing about the held half's topics. */
-function answersOtherHalf(reply: string, held: string): boolean {
+function answersOtherHalf(reply: string, held: string, others: string[]): boolean {
   if (TOPIC.test(reply) || healthWordAsked(reply)) return false;
   const [mine, theirs] = [topicsOf(reply), topicsOf(held)];
   if ([...mine].some((t) => theirs.has(t))) return false;
-  // Yes, no, both, all, either: could answer either half, so it is held.
-  if (tokenize(reply).some((w) => AMBIGUOUS.has(w))) return false;
-  return tokenize(reply).some((w) => w.length > 1 && !notContent(w));
+  const words = tokenize(reply);
+  const own = (w: string) => w.length > 1 && !notContent(w) && !AMBIGUOUS.has(w);
+  // A word of the health half in the reply: it may be about that half.
+  const heldWords = new Set(tokenize(held).filter(own));
+  if (words.some((w) => heldWords.has(w))) return false;
+  // Yes, no, both, all, either could answer either half: held, unless the reply names a word of the ordinary half.
+  const ordinary = new Set(others.flatMap((o) => tokenize(o)).filter((w) => own(w) && !["like", "want", "would", "some"].includes(w)));
+  if (words.some((w) => AMBIGUOUS.has(w)) && !words.some((w) => ordinary.has(w)) ) return false;
+  return words.some(own);
 }
 
 /** One of the partner's sentences asks about the person's health, identity or consent to care. */
@@ -569,7 +575,7 @@ export function guardReply<R extends Guarded>(reply: R, ctx: GuardContext): R {
   if (reply.source === "phrase" || !isSensitiveQuestion(ctx.partnerSaid)) return reply;
   // A line with a health half and an ordinary half: a reply that is plainly about the ordinary half stands.
   const split = heldHalf(ctx.partnerSaid);
-  if (split && answersOtherHalf(reply.text, split.held)) return reply;
+  if (split && answersOtherHalf(reply.text, split.held, split.others)) return reply;
   const noted = reply.noteIds.some((id) => {
     const note = ctx.notes?.get(id) ?? reply.noteTexts?.[id];
     return note !== undefined && noteSpeaksTo(note, ctx.partnerSaid, reply.text);

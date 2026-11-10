@@ -73,3 +73,24 @@ describe("fix round 1: history and punctuation", () => {
     expect(texts(shapeReplies([r("Yes, I am.")], "are you still taking baclofen", "", true))).toEqual(["Not sure.", "Let me type that."]);
   });
 });
+
+describe("fix round 2: history", () => {
+  const note = (text: string, n: string): Reply => ({ text, noteIds: ["n1"], noteTexts: { n1: n }, source: "model" });
+  const BACLOFEN = "I have been on baclofen since March.";
+  it("Tom Q4: a note naming a medicine with a time cue leads when the question has no subject", () => {
+    expect(texts(shapeReplies([note("No, since March.", BACLOFEN), r("Yes, first time.")], "Is this your first time on this one?", "", true))).toEqual(["No, since March.", "Not sure.", "Let me type that."]);
+    expect(texts(shapeReplies([note("No, since March.", BACLOFEN)], "Have you taken this before?", "", true))).toEqual(["No, since March.", "Not sure.", "Let me type that."]);
+  });
+  it("without the note it is Not sure and Let me type that", () => {
+    expect(texts(shapeReplies([r("Yes, first time."), r("No.")], "Is this your first time on this one?", "", true))).toEqual(["Not sure.", "Let me type that."]);
+    expect(texts(shapeReplies([note("No.", "I walk for an hour since March.")], "Have you taken this before?", "", true))).toEqual(["Not sure.", "Let me type that."]);
+  });
+  it("a reply's time words must come from the note", () => {
+    expect(texts(shapeReplies([note("Yes, for 5 years.", BACLOFEN)], "Have you taken this before?", "", true))).toEqual(["Not sure.", "Let me type that."]);
+  });
+  it("catches loose time words the person did not type", () => {
+    for (const w of ["a while", "ages", "lately", "recently", "a long time", "a bit", "forever"]) {
+      expect(texts(shapeReplies([r(`Yep, been on it ${w}.`)], "How long have you been on it?", "yes", true)), w).toEqual(["Not sure.", "Let me type that."]);
+    }
+  });
+});

@@ -116,3 +116,10 @@ describe("fix round 1", () => {
     expect(def.withLines!(normal, [INPUT]).text).toBe(INPUT);
   });
 });
+
+it("a lead too long for a script line still lets the drop rules clean the model's lines", async () => {
+  const def = getTool("script.prepare")!;
+  const c = ctx({ maxReplyWords: 3 });
+  const out = def.normalize!(def.args.parse({ title: "x", lines: ["I'm tired.", "Can we slow down?"] }), c) as { lines: string[] };
+  expect(out.lines).toEqual(["Can we slow down?"]);
+});

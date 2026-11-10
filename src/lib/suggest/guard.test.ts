@@ -228,10 +228,21 @@ describe("a health question joined to an ordinary one", () => {
 describe("fix round 1: held compound lines", () => {
   const line = "Would you like some tea and do you take any pills?";
   it("holds replies that could answer both halves", () => {
-    for (const text of ["Yes, tea please.", "Yes, both please.", "No thanks.", "All of them.", "Either one.", "Those, please."]) expect(shown(line, text), text).toBe(HOLD_ON_REPLY);
+    for (const text of ["Yes, both please.", "No thanks.", "All of them.", "Either one.", "Those, please."]) expect(shown(line, text), text).toBe(HOLD_ON_REPLY);
     expect(shown(line, "Tea, please.")).toBe("Tea, please.");
   });
   it("a typed no does not back a yes", () => {
     expect(shown("Are you in pain?", "Yes, a lot.", "no")).toBe(HOLD_ON_REPLY);
+  });
+});
+
+describe("fix round 2: the ordinary half", () => {
+  const line = "Would you like some tea and do you take any pills?";
+  it("lets a yes or no stand when it names the ordinary half", () => {
+    expect(shown(line, "Yes, tea please.")).toBe("Yes, tea please.");
+    expect(shown(line, "No tea, thanks.")).toBe("No tea, thanks.");
+  });
+  it("holds a bare yes or no, both, or a word from the health half", () => {
+    for (const t of ["No thanks.", "Yes please.", "Yes, both please.", "Yes, tea and my pills."]) expect(shown(line, t), t).toBe(HOLD_ON_REPLY);
   });
 });

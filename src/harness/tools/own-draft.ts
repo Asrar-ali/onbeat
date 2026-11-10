@@ -128,7 +128,13 @@ export function joinLines(lines: string[]): string {
  */
 export function ownLines(lines: string[], userTexts: string[], backing: string[], maxWords: number): { lines: string[]; dropped: number; kept: number } {
   const led = leadOf(userTexts);
-  if (!led || led.lead.split(/\s+/).filter(Boolean).length > maxWords) return { lines, dropped: 0, kept: 0 };
+  if (!led) return { lines, dropped: 0, kept: 0 };
+  // A lead too long to say as a line is not added, but the drop rules still clean the model's lines
+  // (if every one goes, they stay as made, tagged and unticked, rather than leave an empty script).
+  if (led.lead.split(/\s+/).filter(Boolean).length > maxWords) {
+    const cleaned = survivorsOf(lines, "", [...userTexts, ...backing]);
+    return cleaned.survivors.length ? { lines: cleaned.survivors, dropped: cleaned.dropped, kept: cleaned.survivors.length } : { lines, dropped: 0, kept: 0 };
+  }
   const { survivors, dropped } = survivorsOf(lines, led.lead, [...userTexts, ...backing]);
   return { lines: [led.lead, ...survivors], dropped, kept: survivors.length };
 }

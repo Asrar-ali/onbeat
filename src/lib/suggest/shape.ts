@@ -1,4 +1,5 @@
 import { normalize, tokenize } from "@/lib/text";
+import { isMedicineWord } from "./health-terms";
 import type { Reply } from "@/lib/types";
 import { isSensitiveQuestion, typedBacks } from "./guard";
 import { notSureReplies } from "./local-answers";
@@ -36,16 +37,22 @@ const asksHistory = (partnerSaid: string) =>
 
 /** Words of a question that are not its subject (the medicine, the thing asked about). */
 const NOT_SUBJECT = new Set(
-  "are you is this that your the a an on in of it one still taking take took been long have has had when did last time first how many days weeks months years often since ever before taken tried used using what does do were was i my me to for with and or any currently ago".split(" "),
+  "pills pill medicine medicines medication medications meds tablets drug drugs are you is this that your the a an on in of it one still taking take took been long have has had when did last time first how many days weeks months years often since ever before taken tried used using what does do were was i my me to for with and or any currently ago".split(" "),
 );
 /** Words that state how long, when or how often: a reply may say them only if a note or the person did. */
-const DURATION = /^(?:\d+|years?|months?|weeks?|days?|ago|since|always|first|never|before|once|twice|every|daily|last|ever|new|started|began|stopped|long|forever|lifetime)$/;
+const DURATION = /^(?:\d+|years?|months?|weeks?|days?|ago|since|always|first|never|before|once|twice|every|daily|last|ever|new|started|began|stopped|long|forever|lifetime|while|ages|lately|recently|bit)$/;
 
 /** A note answers the question when it says something about time AND names what the question is about. */
 function notesAnswer(reply: Reply, question: string): boolean {
   const subject = tokenize(question).filter((w) => w.length > 1 && !NOT_SUBJECT.has(w));
-  if (!subject.length) return false;
-  return Object.values(reply.noteTexts ?? {}).some((t) => HISTORY_CUE.test(t) && tokenize(t).some((w) => subject.includes(w)));
+  const notes = Object.values(reply.noteTexts ?? {});
+  // No subject ("this one", "this"): a note that names a medicine and says when is the answer.
+  const names = (t: string) => (subject.length ? tokenize(t).some((w) => subject.includes(w)) : tokenize(t).some(isMedicineWord));
+  const backing = notes.filter((t) => HISTORY_CUE.test(t) && names(t));
+  if (!backing.length) return false;
+  // How long, since when: only as the note says it.
+  const said = new Set(backing.flatMap((t) => tokenize(t)));
+  return tokenize(reply.text).every((w) => !DURATION.test(w) || said.has(w));
 }
 
 /** The person's typed words back the reply: same yes or no, and no duration or time word they did not type. */
