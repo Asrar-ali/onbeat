@@ -48,14 +48,14 @@ describe("ApprovalCard with lines (UX-01, UX-09)", () => {
 
   it("saves only the ticked lines", async () => {
     const { card, onApprove } = show();
-    await userEvent.click(within(card).getByRole("button", { name: "Save on this phone" }));
+    await userEvent.click(within(card).getByRole("button", { name: "Save 1 line" }));
     expect(onApprove).toHaveBeenCalledWith(script, "tok", [{ i: 0 }]);
   });
 
   it("can't save with nothing ticked, and Don't save saves nothing", async () => {
     const { card, onApprove, onDeny } = show();
     await userEvent.click(within(card).getByRole("checkbox", { name: /My arm is worse at night/ }));
-    expect(within(card).getByRole("button", { name: "Save on this phone" })).toBeDisabled();
+    expect(within(card).getByRole("button", { name: "Save lines" })).toBeDisabled();
     await userEvent.click(within(card).getByRole("button", { name: "Don't save" }));
     expect(onApprove).not.toHaveBeenCalled();
     expect(onDeny).toHaveBeenCalledWith("c1");
@@ -63,8 +63,10 @@ describe("ApprovalCard with lines (UX-01, UX-09)", () => {
 
   it("removing a row and editing a line change what is saved", async () => {
     const { card, onApprove } = show();
+    await userEvent.click(within(card).getByRole("button", { name: "More for: My arm is worse at night." }));
     await userEvent.click(within(card).getByRole("button", { name: "Remove: My arm is worse at night." }));
     expect(within(card).queryByRole("checkbox", { name: /My arm is worse at night/ })).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "More for: Please give me time." }));
     await userEvent.click(within(card).getByRole("button", { name: "Edit: Please give me time." }));
     const box = within(card).getByRole("textbox", { name: "Change this line" });
     await userEvent.clear(box);
@@ -72,8 +74,39 @@ describe("ApprovalCard with lines (UX-01, UX-09)", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Done changing" }));
     // An edited line is the person's own, so it is ticked.
     expect(within(card).getByRole("checkbox", { name: /Please give me a moment/ })).toBeChecked();
-    await userEvent.click(within(card).getByRole("button", { name: "Save on this phone" }));
+    await userEvent.click(within(card).getByRole("button", { name: "Save 1 line" }));
     expect(onApprove).toHaveBeenCalledWith(script, "tok", [{ i: 2, text: "Please give me a moment." }]);
+  });
+
+  it("keeps Change and Remove out of sight until a line's More button is pressed", async () => {
+    const { card } = show();
+    expect(within(card).queryByRole("button", { name: /^Edit:/ })).toBeNull();
+    expect(within(card).queryByRole("button", { name: /^Remove:/ })).toBeNull();
+    const more = within(card).getByRole("button", { name: "More for: Please give me time." });
+    await userEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(within(card).getByRole("button", { name: "Edit: Please give me time." })).toBeVisible();
+  });
+
+  it("counts the ticks on the button, names the device and says the instruction once", async () => {
+    const { card } = show({ ...script, tool: "other.save", note: "Tick the lines you want." });
+    expect(within(card).getByText("Lines to save")).toBeVisible();
+    expect(within(card).getByText(/This saves on this phone only/)).toBeVisible();
+    await userEvent.click(within(card).getByRole("checkbox", { name: /My arm pain/ }));
+    expect(within(card).getByRole("button", { name: "Save 2 lines" })).toBeEnabled();
+    expect(within(card).queryByText(/Tick the lines to keep/)).toBeNull();
+    expect(within(card).getByText("Nothing is saved until you tick it.")).toBeVisible();
+  });
+
+  it("says this computer on a wide screen", () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    try {
+      const { card } = show();
+      expect(within(card).getByText(/This saves on this computer only/)).toBeVisible();
+    } finally {
+      window.matchMedia = real;
+    }
   });
 
   it("keeps the old card, with the whole preview, for an action with no lines", () => {
