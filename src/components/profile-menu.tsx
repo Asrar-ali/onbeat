@@ -4,6 +4,7 @@ import {
   ArrowsClockwise,
   CaretDown,
   ChatCircleDots,
+  ChartBar,
   ClockCounterClockwise,
   DownloadSimple,
   Flask,
@@ -54,6 +55,8 @@ interface Props {
   onScripts?: () => void;
   /** Your record: what you said and what you let OnBeat do. */
   onRecord?: () => void;
+  /** Session summary: numbers about each session, to print or save for a clinician. */
+  onSummary?: () => void;
   /** Phones: the toggle shows ☰ only (its name stays the profile's) and the menu rises from the bottom as a sheet. */
   compact?: boolean;
   /** Phones: Settings lives in this menu instead of behind a gear. */
@@ -361,6 +364,11 @@ export function ProfileMenu(props: Props) {
                     {props.onRecord && (
                       <Row icon={<ClockCounterClockwise size={ICON} />} onClick={() => act(props.onRecord!)}>
                         Your record
+                      </Row>
+                    )}
+                    {props.onSummary && (
+                      <Row icon={<ChartBar size={ICON} />} onClick={() => act(props.onSummary!)}>
+                        Session summary
                       </Row>
                     )}
                   </>
