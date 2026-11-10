@@ -12,7 +12,7 @@ export const SCAN_GROUPS = ["replies", "floor", "composer", "top", "emergency", 
 export type ScanGroup = (typeof SCAN_GROUPS)[number];
 
 /** Groups that take over scanning while they exist: the "Did you mean?" question and an open panel. */
-export type ModalGroup = "confirm" | "dialog";
+export type ModalGroup = "confirm" | "dialog" | "menu";
 /** "stop" is made on the fly: the stop controls and any waiting cards, scanned first (see buildLayout). */
 export type AnyGroup = ScanGroup | ModalGroup | "stop";
 
@@ -25,6 +25,7 @@ export const GROUP_NAMES: Record<AnyGroup, string> = {
   cards: "Questions",
   confirm: "Did you mean",
   dialog: "Panel",
+  menu: "Menu open",
   stop: "Stop",
 };
 
@@ -54,7 +55,7 @@ export const isUrgent = (group: AnyGroup | undefined): boolean => group === "sto
  */
 export function buildLayout(items: readonly ScanItem[]): ScanLayout {
   const byOrder = (list: readonly ScanItem[]) => list.toSorted((a, b) => a.order - b.order).map((i) => i.id);
-  const modal = (["confirm", "dialog"] as const).find((g) => items.some((i) => i.group === g));
+  const modal = (["confirm", "dialog", "menu"] as const).find((g) => items.some((i) => i.group === g));
   if (modal) return [{ group: modal, ids: byOrder(items.filter((i) => i.group === modal)) }];
 
   const stops = items.filter((i) => i.priority === "stop");
@@ -82,7 +83,7 @@ export interface ScanStep {
  * A panel or a question is the only thing scanned, so there is no group to choose first: the highlight
  * starts on its first control.
  */
-export const isModalLayout = (layout: ScanLayout): boolean => layout.length === 1 && (layout[0].group === "dialog" || layout[0].group === "confirm");
+export const isModalLayout = (layout: ScanLayout): boolean => layout.length === 1 && (layout[0].group === "dialog" || layout[0].group === "confirm" || layout[0].group === "menu");
 
 export const startPos = (layout: ScanLayout): ScanPos | null => {
   if (!layout.length) return null;
@@ -124,7 +125,13 @@ export function describePos(pos: ScanPos | null, layout: ScanLayout, labelOf: (i
   const p = clampPos(pos, layout);
   if (!p) return "";
   const group = layout[p.g];
-  return p.level === "group" ? GROUP_NAMES[group.group] : labelOf(group.ids[p.i]);
+  if (p.level === "item") return group.group === "menu" ? `Menu open. ${labelOf(group.ids[p.i])}` : labelOf(group.ids[p.i]);
+  // The top bar is named by what is in it, so a person hears what they would be going into.
+  if (group.group === "top") {
+    const names = group.ids.map(labelOf);
+    return `Top bar: ${names.slice(0, 4).join(", ")}${names.length > 4 ? `, and ${names.length - 4} more` : ""}`;
+  }
+  return GROUP_NAMES[group.group];
 }
 
 export interface Box {

@@ -58,7 +58,7 @@ async function press(page: Page, label: RegExp | string) {
 test("a switch opens the menu and selects Settings in 3 presses or fewer", async ({ page }) => {
   await setUp(page);
   let presses = 0;
-  presses += await press(page, "Menu");
+  presses += await press(page, /^Top bar: Menu/);
   presses += await press(page, /^(Menu|Lena|Profile and menu)$/);
   const panel = page.getByRole("dialog").last();
   await expect(panel).toBeVisible();
@@ -68,7 +68,7 @@ test("a switch opens the menu and selects Settings in 3 presses or fewer", async
   expect(presses).toBeLessThanOrEqual(3);
   expect(await keys(page)).toBe(presses);
   // The emergency editor in Settings passes axe too.
-  await expect(page.getByRole("button", { name: "Check your emergency message" })).toBeAttached();
+  await expect(page.getByRole("button", { name: "Check my emergency message" })).toBeAttached();
   await axe(page);
 });
 

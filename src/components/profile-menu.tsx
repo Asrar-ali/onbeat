@@ -180,6 +180,7 @@ export function ProfileMenu(props: Props) {
         aria-controls={`${id}-panel`}
         // A switch hears "Menu", not the person's name.
         data-scan-label="Menu"
+        data-scan-menu-button=""
         onClick={() => (open ? close(false) : setOpen(true))}
         className={`flex min-h-12 max-w-full items-center gap-2 rounded-full border-2 ${props.note ? "border-ink" : "border-edge"} bg-raised px-4 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink sm:max-w-[16rem] sm:text-body ${props.compact ? "min-w-12 justify-center px-3" : ""}`}
       >
@@ -201,6 +202,7 @@ export function ProfileMenu(props: Props) {
           }}
           title={label}
           closeLabel="Close menu"
+          closeScansLast
         >
           <div
             id={`${id}-panel`}
@@ -220,9 +222,14 @@ export function ProfileMenu(props: Props) {
         open && (
           <div
             id={`${id}-panel`}
+            data-scan-menu=""
             className="absolute top-full right-0 z-20 mt-2 flex popover-scroll w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 rounded-card border border-edge bg-surface p-4 shadow-tray"
           >
             {panel()}
+            {/* Last in the scan: a switch can always leave the menu. */}
+            <button type="button" onClick={() => close()} className={secondaryButton}>
+              Close menu
+            </button>
           </div>
         )
       )}

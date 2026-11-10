@@ -79,7 +79,11 @@ describe("EmergencyEditor", () => {
     vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: (u: { text: string }) => said.push(u.text) });
     render(<EmergencyEditor card={card} onSave={vi.fn()} />);
     await userEvent.type(screen.getByRole("textbox", { name: "Emergency message" }), " Thanks.");
-    await userEvent.click(screen.getByRole("button", { name: "Check your emergency message" }));
+    await userEvent.click(screen.getByRole("button", { name: "Check my emergency message" }));
+    // Opening the check shows the text and says nothing.
+    expect(said).toEqual([]);
+    expect(screen.getByText("I had a stroke. Please call my sister. Thanks.", { selector: "#emergency-check" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Say it" }));
     expect(said).toEqual(["I had a stroke. Please call my sister. Thanks."]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
@@ -90,10 +94,11 @@ describe("EmergencyEditor", () => {
     vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
     vi.stubGlobal("speechSynthesis", { speaking: false, pending: false, getVoices: () => [], cancel: vi.fn(), speak: vi.fn() });
     render(<EmergencyEditor card={card} onSave={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Check your emergency message" }));
+    await userEvent.click(screen.getByRole("button", { name: "Check my emergency message" }));
+    await userEvent.click(screen.getByRole("button", { name: "Say it" }));
     expect(screen.getByRole("button", { name: "Stop speaking" })).toHaveAttribute("data-scan-order", "-1");
     await userEvent.clear(screen.getByRole("textbox", { name: "Emergency message" }));
-    expect(screen.getByRole("button", { name: "Check your emergency message" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check my emergency message" })).toBeDisabled();
     vi.unstubAllGlobals();
   });
 });

@@ -20,6 +20,7 @@ export function EmergencyEditor({ card, onSave }: { card: EmergencyCard; onSave:
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [showing, setShowing] = useState(false);
   // Leaving the page ends a check, so the message is never left running behind another screen.
   useEffect(() => () => stopEmergency(), []);
 
@@ -75,9 +76,28 @@ export function EmergencyEditor({ card, onSave }: { card: EmergencyCard; onSave:
       {canSpeak() && (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={check} disabled={!message.trim()} className={secondaryButton}>
-              Check your emergency message
+            <button
+              type="button"
+              aria-expanded={showing}
+              aria-controls={showing ? "emergency-check" : undefined}
+              disabled={!message.trim()}
+              // Showing it never speaks: the message is read on the screen first, and said only when "Say it" is pressed.
+              onClick={() => {
+                if (showing) {
+                  stopEmergency();
+                  setChecking(false);
+                }
+                setShowing(!showing);
+              }}
+              className={secondaryButton}
+            >
+              Check my emergency message
             </button>
+            {showing && !checking && (
+              <button type="button" onClick={check} className={secondaryButton}>
+                Say it
+              </button>
+            )}
             {checking && (
               <button
                 type="button"
@@ -93,7 +113,12 @@ export function EmergencyEditor({ card, onSave }: { card: EmergencyCard; onSave:
               </button>
             )}
           </div>
-          <p className={hint}>Says it out loud once, so you can hear it. It does not open the card or call anyone.</p>
+          {showing && (
+            <p id="emergency-check" className="text-body font-bold break-words">
+              {message}
+            </p>
+          )}
+          <p className={hint}>Shows what it will say. “Say it” speaks it once so you can hear it. It does not open the card or call anyone.</p>
         </div>
       )}
       <div className="flex flex-col gap-3">
