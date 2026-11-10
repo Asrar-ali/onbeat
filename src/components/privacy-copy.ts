@@ -68,7 +68,11 @@ export const PARTNER_VIEW_HINT =
  * Suggested notes and Clearer captions paragraphs; if one of those changes, this does too. A feature that
  * sends something new adds its row here.
  */
-export const leavesDeviceItems = (voice: EngineChoice = "server"): [feature: string, sentence: string][] => [
+export const leavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true): [feature: string, sentence: string][] =>
+  allLeavesDeviceItems(voice).filter(([feature]) => studyJoinable || feature !== "Research study");
+
+/** `studyJoinable` false leaves out the Research study row: no study can be joined, so there is nothing to describe. */
+const allLeavesDeviceItems = (voice: EngineChoice): [feature: string, sentence: string][] => [
   ["Captions", "They are made on this device from the microphone. The sound stays here unless Clearer captions is on."],
   [
     "Clearer captions",
