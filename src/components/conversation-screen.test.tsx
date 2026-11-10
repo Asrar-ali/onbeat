@@ -1754,6 +1754,23 @@ describe("ConversationScreen off the record", () => {
     expect(h.learnBodies[0].lines.map((l) => l.text)).toEqual(["Your physio moved to Thursdays.", "Same time as before."]);
   });
 
+  it("keeps no phrase and drops no cache for what is said off the record", async () => {
+    const { SuggestClient } = await import("@/lib/suggest/client");
+    const addPhrase = vi.spyOn(MemoryStore.prototype, "addPhrase");
+    const clearCache = vi.spyOn(SuggestClient.prototype, "clearCache");
+    await startWithMaya();
+    await userEvent.click(toggle());
+    clearCache.mockClear();
+    await partnerSays("What size?");
+    answer("Large, please.");
+    await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(addPhrase).not.toHaveBeenCalled();
+    expect(clearCache).not.toHaveBeenCalled();
+    addPhrase.mockRestore();
+    clearCache.mockRestore();
+  });
+
   it("says so under the top bar while it is on, on a wide screen", async () => {
     await startWithMaya();
     // The announcement is a separate, screen-reader-only copy outside the top bar.

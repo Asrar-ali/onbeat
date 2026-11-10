@@ -8,7 +8,7 @@ import { useDwell } from "./dwell";
 import { layoutIsSettling } from "./layout-shift";
 import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
 import { BACK_ID, BACK_LABEL, DONE_TYPING, buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
-import { ScanContext, type ScanApi, type ScanEntry } from "./scan-context";
+import { ScanContext, ScanHoldContext, type ScanApi, type ScanEntry } from "./scan-context";
 import { Selectable } from "./selectable";
 
 interface Scan {
@@ -37,6 +37,8 @@ export const EMERGENCY_ARM_MS = 3000;
 /** A control marked data-scan-confirm (Call 911) waits this long for its second press, in any scan mode. */
 export const CONFIRM_ARM_MS = 4000;
 const CALL_HELP = "Press again to call for help";
+/** After the choice under the highlight changed by itself, a select is ignored for this long: the person pressed for what they saw before. */
+export const CHANGED_UNDER_MS = 700;
 /** Holding the on-screen Select this long closes an open panel. */
 export const LONG_SELECT_MS = 1500;
 /** The words a control marked data-scan-confirm asks with. */
@@ -99,6 +101,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   const doneRef = useRef<HTMLButtonElement | null>(null);
   /** When the last select counted: selects that come sooner are one press (a switch that bounces, a shaking hand). */
   const lastSelect = useRef(0);
+  /** When the choice under the highlight last changed without the person moving it. */
+  const changedAt = useRef(0);
   const settingsRef = useRef(settings);
   const choose = useCallback((el: HTMLElement) => {
     if (isTextEntry(el)) entered.current = el;
@@ -159,6 +163,13 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       // A sheet closing hands the focus back to its button: that must not make the next Space press it again.
       if (prev.layout[0]?.group === "dialog" && !isModalLayout(layout) && isMenuToggle(document.activeElement)) (document.activeElement as HTMLElement).blur();
       const pos = back ?? (moved ? startPos(layout) : clampPos(prev.pos, layout));
+      // The choice under the highlight is not the one the person was looking at (a reply streamed in and replaced it).
+      const litOf = (pos2: ScanPos | null, l: ScanLayout) => {
+        const id = pos2?.level === "item" ? l[pos2.g]?.ids[pos2.i] : undefined;
+        return id ?? null;
+      };
+      const was = litOf(prev.pos, prev.layout);
+      if (was && !moved && !back && !isModalLayout(layout) && litOf(pos, layout) !== was) changedAt.current = Date.now();
       // The question belongs to one control: once the highlight is elsewhere (or the layout changed) it is gone, and scanning goes on.
       const a = armedRef.current;
       if (a) {
@@ -201,6 +212,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     (event: ScanEvent): boolean => {
       // Two selects this close are one press.
       if (event === "select") {
+        // A press for what the person saw a moment ago must not choose what replaced it: the status line says what is lit now.
+        if (Date.now() - changedAt.current < CHANGED_UNDER_MS && latest.current.pos?.level === "item") return true;
         const now = Date.now();
         if (now - lastSelect.current < settingsRef.current.selectDebounceMs) return true;
         lastSelect.current = now;
@@ -509,9 +522,10 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   // The page behind an open panel is inert, so what must stay usable is put inside the panel.
   const put = (node: ReactNode) => (dialog ? createPortal(node, dialog) : node);
 
+  const heldGroup = scanning && scan.pos ? (scan.layout[scan.pos.g]?.group ?? null) : null;
   return (
     <ScanContext.Provider value={api}>
-      {children}
+      <ScanHoldContext.Provider value={heldGroup}>{children}</ScanHoldContext.Provider>
       {scanning &&
         put(
         <div role="group" aria-label="Switch controls" data-scan-skip className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">

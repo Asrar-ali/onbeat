@@ -1,8 +1,9 @@
 "use client";
 
 import { Stop } from "@phosphor-icons/react";
-import { forwardRef, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
+import { forwardRef, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
+import { useScanHolding } from "@/harness/input/scan-context";
 import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import type { SuggestStatus } from "@/lib/conversation/reducer";
 import type { Reply } from "@/lib/types";
@@ -39,7 +40,13 @@ interface Props {
   targetPx?: number;
 }
 
-export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, below, slots = SLOTS, targetPx = 44 }, ref) {
+export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies: arrived, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, below, slots = SLOTS, targetPx = 44 }, ref) {
+  // While a switch's highlight is in the replies they stay as they were: new ones wait until it moves on, so a press never lands on a different reply.
+  const holding = useScanHolding("replies");
+  const [held, setHeld] = useState<Reply[] | null>(null);
+  if (holding && held === null && arrived.length > 0) setHeld(arrived);
+  else if (!holding && held !== null) setHeld(null);
+  const replies = holding && held ? held : arrived;
   const rowPx = targetPx + ROW_PADDING;
   // The usual size is left to the classes, so the layout is exactly what it was.
   const sized = slots !== SLOTS || targetPx !== 44;

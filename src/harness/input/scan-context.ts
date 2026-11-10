@@ -37,3 +37,9 @@ export const NO_SCAN: ScanApi = {
 export const ScanContext = createContext<ScanApi>(NO_SCAN);
 
 export const useScanApi = (): ScanApi => useContext(ScanContext);
+
+/** The group the scan highlight is in (at group or choice level), or null. Kept apart from ScanApi so a moving highlight does not re-register every control. */
+export const ScanHoldContext = createContext<AnyGroup | null>(null);
+
+/** True while the scan highlight is inside `group`: a list that changes under a switch user's highlight should wait. */
+export const useScanHolding = (group: AnyGroup): boolean => useContext(ScanHoldContext) === group;

@@ -494,7 +494,8 @@ function Screen() {
       // quick phrase was made on purpose: only the user's own new words are learned from.
       if (!opts?.quick && !state.replies.some((r) => r.text.trim() === t)) void learning.session?.addLine({ speaker: "user", text: t, ...lineContext() });
       // Sentences the AI made from keywords are not the person's own phrases, and would become style examples.
-      if (opts?.savePhrase === false) return true;
+      // Off the record, nothing the person says is kept in their phrases either.
+      if (opts?.savePhrase === false || settings.offTheRecord) return true;
       void memory?.addPhrase(t, { now: new Date(), placeId: state.placeId, partnerId: state.partnerId }).then(() => {
         // A cached result embeds style examples drawn from phrases, so a new
         // phrase makes the cache stale (mirrors R13's reasoning for choosePersona).
@@ -502,7 +503,7 @@ function Screen() {
       });
       return true;
     },
-    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown, recordSpoken],
+    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown, recordSpoken, settings.offTheRecord],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
   useEffect(() => {
