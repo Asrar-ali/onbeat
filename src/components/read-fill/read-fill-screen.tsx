@@ -160,6 +160,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
               <div className="flex flex-col gap-3">
                 <h3 className="text-reply font-bold">What it says</h3>
                 <p className="max-w-[60ch] text-reply">{results.read.plain}</p>
+                {results.read.leftOut && <p className="max-w-[60ch] text-body text-muted">Some details weren&apos;t shown because I couldn&apos;t find them in the letter.</p>}
                 {results.read.keyPoints.length > 0 && (
                   <ul className="flex list-disc flex-col gap-1 pl-6 text-body">
                     {results.read.keyPoints.map((p, i) => (

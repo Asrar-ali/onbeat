@@ -75,6 +75,12 @@ describe("toItems with a visit sheet", () => {
     expect(items[1]).toMatchObject({ kind: "prep", sheet: { ...sheet, notInNotes: ["warfarin"] } });
   });
 
+  it("keeps an offered medication in the sheet it shows", () => {
+    const offered = [{ text: "baclofen 10 mg", source: "notes", part: "medications" }];
+    const items = toItems([call("c1", "visit.prepare"), { t: "tool_result", id: "c1", ok: true, result: { ...sheet, medications: [], offered } }]);
+    expect(items[0]).toMatchObject({ kind: "prep", sheet: { offered } });
+  });
+
   it("shows no sheet for another tool, a failed call, or a result that is not a sheet", () => {
     for (const events of [
       [call("c1", "notes.search"), { t: "tool_result", id: "c1", ok: true, result: sheet }],

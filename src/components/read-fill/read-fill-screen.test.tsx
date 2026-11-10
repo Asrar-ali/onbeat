@@ -231,6 +231,20 @@ describe("ReadFillScreen: filling", () => {
   });
 });
 
+describe("ReadFillScreen: details left out", () => {
+  it("tells the person when some details were not shown", async () => {
+    const events: AgentEvent[] = [
+      { t: "tool_call", id: "c1", tool: "document.read", args: {} },
+      { t: "tool_result", id: "c1", ok: true, result: { plain: PLAIN, keyPoints: [], deadlines: [], leftOut: true } },
+      { t: "stop", reason: "done" },
+    ];
+    replies = [() => ndjson(events)];
+    const { choose } = await setup();
+    await choose();
+    expect(await screen.findByText("Some details weren't shown because I couldn't find them in the letter.")).toBeVisible();
+  });
+});
+
 describe("ReadFillScreen: a letter that gives orders", () => {
   const action = {
     id: "c9",

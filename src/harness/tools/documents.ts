@@ -33,9 +33,13 @@ const documentRead: ToolDef<z.infer<typeof DocumentReadArgs>, DocumentReadResult
     // Only what the document says: a sentence, key point or deadline with a number, date, dose or medicine it does not give is left out.
     const doc = ctx.untrustedTexts.join("\n");
     const backed = (t: string) => unbackedFact(t, doc) === undefined;
-    const plain = sentencesOf(args.plain).filter(backed).join(" ");
+    const all = sentencesOf(args.plain);
+    const plain = all.filter(backed).join(" ");
     if (!plain) throw new ToolError("Nothing in that reading is something the document says. Read the document again and use only its words.");
-    return { plain, keyPoints: args.keyPoints.filter(backed), deadlines: args.deadlines.filter(backed) };
+    const keyPoints = args.keyPoints.filter(backed);
+    const deadlines = args.deadlines.filter(backed);
+    const leftOut = keyPoints.length < args.keyPoints.length || deadlines.length < args.deadlines.length || plain.split(" ").length < all.join(" ").split(" ").length;
+    return { plain, keyPoints, deadlines, ...(leftOut ? { leftOut: true as const } : {}) };
   },
   summary: () => "Read the document in plain words.",
 };

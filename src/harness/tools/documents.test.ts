@@ -87,6 +87,13 @@ describe("document.read grounding (final review)", () => {
     expect(out.plain).toBe("Bring your baclofen.");
   });
 
+  it("says so when something was left out, and says nothing otherwise", async () => {
+    const left = (await run("document.read", { plain: "Your visit is on May 3. You must pay by June 12.", keyPoints: [], deadlines: [] }, withLetter())) as { leftOut?: boolean };
+    expect(left.leftOut).toBe(true);
+    const whole = (await run("document.read", { plain: "Your visit is on May 3.", keyPoints: [], deadlines: [] }, withLetter())) as { leftOut?: boolean };
+    expect(whole).not.toHaveProperty("leftOut");
+  });
+
   it("refuses a reading with nothing in it the document backs", async () => {
     await expect(run("document.read", { plain: "Pay 200 dollars by June 12.", keyPoints: [], deadlines: [] }, withLetter())).rejects.toThrow(/document/);
   });

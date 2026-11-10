@@ -15,7 +15,10 @@ export const DocumentReadArgs = z.object({
   keyPoints: z.array(z.string().trim().min(1).max(240)).max(6).default([]),
   deadlines: z.array(z.string().trim().min(1).max(160)).max(5).default([]),
 });
-export type DocumentReadResult = z.infer<typeof DocumentReadArgs>;
+export type DocumentReadResult = z.infer<typeof DocumentReadArgs> & {
+  /** Present (true) when sentences, points or dates were left out because the document does not say them. */
+  leftOut?: true;
+};
 
 export const FormExtractArgs = z.object({
   fields: z
