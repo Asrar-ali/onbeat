@@ -16,7 +16,7 @@ async function firstRun(page: Page) {
     }
     await page.waitForTimeout(250);
   }
-  await expect(page.getByText("You can add or change notes any time from your profile menu.")).toBeVisible();
+  await expect(page.locator("#main").getByText("You can add or change notes any time from your profile menu.")).toBeVisible();
 }
 
 /** The line is fully on screen and nothing (notice, tray, composer) is painted over its middle. */

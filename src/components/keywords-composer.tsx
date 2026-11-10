@@ -16,6 +16,8 @@ import { useAnnounce } from "./announcer";
 interface Props {
   /** The Words toggle is on (see useWordsOpen). */
   open: boolean;
+  /** How many times the toggle was pressed; a new press brings the picker into view. */
+  presses?: number;
   /** Shows the Words toggle above the picker, for a screen with no room for it beside the type box. */
   onToggle?: () => void;
   /** Whose ledger the spoken lines go to; none (a demo) means nothing is written. */
@@ -44,10 +46,18 @@ const FAILED = "Could not make sentences now. You can say your words as they are
  * Whether the Words picker is open. Until the person decides, it follows their profile (open for
  * someone who reads key words), which may load after the screen does.
  */
-export function useWordsOpen(reading: AbilityProfile["reading"]): { open: boolean; toggle: () => void } {
+export function useWordsOpen(reading: AbilityProfile["reading"]): { open: boolean; toggle: () => void; presses: number } {
   const [choice, setChoice] = useState<boolean | null>(null);
+  const [presses, setPresses] = useState(0);
   const open = choice ?? reading === "keywords";
-  return { open, toggle: () => setChoice(!open) };
+  return {
+    open,
+    toggle: () => {
+      setChoice(!open);
+      setPresses((n) => n + 1);
+    },
+    presses,
+  };
 }
 
 /** The "Words" toggle, for the row beside the type box. `compact` is a square, so the type box keeps its width on phones. */
@@ -75,7 +85,7 @@ export function WordsToggle({ open, onToggle, compact = false, dense = false }: 
  * ask for sentences, tap one to say it. The words as they are can always be said. Chips come first,
  * then the sentences, then Speak, in the page and in the order a scanning switch steps through them.
  */
-export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartnerLine, onSpeak, kv, pack = "en", record = true }: Props) {
+export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes, lastPartnerLine, onSpeak, kv, pack = "en", record = true }: Props) {
   const { mode, adaptation } = useCapacity();
   const announce = useAnnounce();
   const [picked, setPicked] = useState<string[]>([]);
@@ -94,13 +104,18 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
 
   useEffect(() => () => request.current?.abort(), []);
 
-  // Opened by a press (not already open when the screen came up): bring the picker into view in a tray that scrolls.
+  // Opened by a press (not open from the start for someone who reads key words): bring the picker into view in a tray that scrolls.
   const panel = useRef<HTMLDivElement>(null);
-  const wasOpen = useRef(open);
   useEffect(() => {
-    if (open && !wasOpen.current) panel.current?.scrollIntoView?.({ block: "nearest" });
-    wasOpen.current = open;
-  }, [open]);
+    if (presses > 0 && open) panel.current?.scrollIntoView?.({ block: "nearest" });
+    // Only a new press: the picker coming open by itself must not move the tray.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presses]);
+  // New sentences (or the words as they are) appear below the buttons: bring them into view too.
+  const sentenceList = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (status === "done" || status === "failed") sentenceList.current?.scrollIntoView?.({ block: "nearest" });
+  }, [status, sentences]);
 
   const full = picked.length >= KEYWORDS_MAX;
   const targetPx = adaptation.targetPx;
@@ -258,7 +273,7 @@ export function KeywordsComposer({ open, onToggle, profileId, notes, lastPartner
             {status === "done" && sentences.length === 0 && <p className="text-body text-ink">{NO_SENTENCES}</p>}
             {status === "failed" && <p className="text-body text-ink">{failure}</p>}
             {(sentences.length > 0 || status === "done" || status === "failed") && (
-              <ol aria-label="Sentences" className="flex flex-col gap-3">
+              <ol ref={sentenceList} aria-label="Sentences" className="flex flex-col gap-3 max-lg:scroll-mb-40">
                 {sentences.length > 0 ? (
                   sentences.map((s) => (
                     <li key={s}>

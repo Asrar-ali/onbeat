@@ -974,6 +974,7 @@ function Screen() {
   const keywordsPicker = (
     <KeywordsComposer
               open={words.open}
+              presses={words.presses}
               onToggle={wordsBesideTyping || wordsAboveTyping ? undefined : words.toggle}
               profileId={activeProfileId}
               record={!settings.offTheRecord}

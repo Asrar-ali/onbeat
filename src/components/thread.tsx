@@ -31,13 +31,13 @@ interface Props {
 }
 
 /**
- * On a phone the reply tray gives way before the thread does: the thread always keeps room for their newest line
+ * On a phone (under 640 px) the reply tray gives way before the thread does: the thread always keeps room for their newest line
  * (and a line typed on their phone, which has its own banner), so nothing above or below can cover it.
  */
 function thinThreadClass(hasLines: boolean, banner: boolean): string {
-  if (banner) return "max-lg:min-h-[15rem] max-lg:[@media(height<700px)]:min-h-[12rem]";
-  if (hasLines) return "max-lg:min-h-[9.5rem] max-lg:[@media(height<700px)]:min-h-[7.5rem]";
-  return "max-lg:min-h-[11rem] max-lg:[@media(height<700px)]:min-h-[4.5rem]";
+  if (banner) return "max-sm:min-h-[15rem] max-sm:[@media(height<700px)]:min-h-[12rem]";
+  if (hasLines) return "max-sm:min-h-[9.5rem] max-sm:[@media(height<700px)]:min-h-[7.5rem]";
+  return "max-sm:min-h-[11rem] max-sm:[@media(height<700px)]:min-h-[4.5rem]";
 }
 
 export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, onStop, onNewConversation, captionSize = "m" }: Props) {

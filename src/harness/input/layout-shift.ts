@@ -24,14 +24,33 @@ export function forgetLayoutShifts() {
   lastShift = -Infinity;
 }
 
-/** Marks every change to the shape of `ref`'s element, or of what is inside it, as a layout shift. */
+/** Where every button inside `el` is, as one string: it changes exactly when a button moved or changed size. */
+function signature(el: Element): string {
+  return Array.from(el.querySelectorAll("button, a, input, select"), (c) => {
+    const r = c.getBoundingClientRect();
+    return `${Math.round(r.top)}:${Math.round(r.left)}:${Math.round(r.height)}:${Math.round(r.width)}`;
+  }).join("|");
+}
+
+/**
+ * Marks a layout shift whenever a control inside `ref`'s element moves or changes size (replies arriving, the tray
+ * growing). Changes that move nothing, such as a status line's words changing, are not shifts.
+ */
 export function useWatchLayoutShift(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => noteLayoutShift());
+    let seen = signature(el);
+    const check = () => {
+      const now = signature(el);
+      if (now !== seen) {
+        seen = now;
+        noteLayoutShift();
+      }
+    };
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
     resize?.observe(el);
-    const mutate = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => noteLayoutShift());
+    const mutate = typeof MutationObserver === "undefined" ? null : new MutationObserver(check);
     mutate?.observe(el, { childList: true, subtree: true });
     return () => {
       resize?.disconnect();
