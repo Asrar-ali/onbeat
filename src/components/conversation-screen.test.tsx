@@ -2350,6 +2350,31 @@ describe("ConversationScreen words", () => {
   });
 });
 
+describe("a line the device could not play", () => {
+  it("is not recorded as spoken, and one that played is", async () => {
+    const ledger = await import("@/harness/ledger/ledger");
+    const append = vi.spyOn(ledger, "appendLedger").mockResolvedValue(undefined as never);
+    const realSpeak = h.voice.speak;
+    try {
+      await setUpPriya();
+      await partnerSays("What size?");
+      answer("Large, please.", "Small, please.");
+      h.voice.speak = async () => {
+        throw new Error("speech failed");
+      };
+      await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(append).not.toHaveBeenCalled();
+      h.voice.speak = realSpeak;
+      await userEvent.click(screen.getByRole("button", { name: "Small, please." }));
+      await waitFor(() => expect(append).toHaveBeenCalledOnce());
+    } finally {
+      h.voice.speak = realSpeak;
+      append.mockRestore();
+    }
+  });
+});
+
 describe("a switch user reaches the whole of every screen", () => {
   const key = (k: string) => fireEvent.keyDown(document.body, { key: k, code: k === " " ? "Space" : k });
   const where = () => document.querySelector('[aria-label="Switch controls"] [role=status]')?.textContent ?? "";

@@ -379,7 +379,7 @@ describe("the browser voice and Kokoro", () => {
 
   it("loads Kokoro after the first Chatterbox failure", async () => {
     const engine = await voice();
-    await engine.speak("Hello there");
+    await engine.speak("Hello there").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
     expect(FakeWorker.made).toHaveLength(1);
     expect(FakeWorker.made[0].sent).toEqual([{ type: "load" }]);
   });
@@ -387,8 +387,8 @@ describe("the browser voice and Kokoro", () => {
   it("does not load Kokoro when the voice server is paused or not set up", async () => {
     for (const error of ["paused", "unconfigured"]) {
       const engine = await voice(false, JSON.stringify({ error }));
-      await engine.speak("Hello there");
-      await engine.speak("And again");
+      await engine.speak("Hello there").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
+      await engine.speak("And again").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
       await new Promise((r) => setTimeout(r, 20));
       expect(FakeWorker.made).toHaveLength(0);
     }
@@ -459,8 +459,8 @@ describe("the browser voice and Kokoro", () => {
 
   it("never loads Kokoro with saveData", async () => {
     const engine = await voice(true);
-    await engine.speak("Hello there");
-    await engine.speak("And again");
+    await engine.speak("Hello there").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
+    await engine.speak("And again").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
     await new Promise((r) => setTimeout(r, 20));
     expect(FakeWorker.made).toHaveLength(0);
   });

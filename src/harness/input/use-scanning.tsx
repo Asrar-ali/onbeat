@@ -10,6 +10,7 @@ import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions"
 import { BACK_ID, BACK_LABEL, DONE_TYPING, buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
 import { ScanContext, ScanHoldContext, type ScanApi, type ScanEntry } from "./scan-context";
 import { Selectable } from "./selectable";
+import { SoundNotices } from "./sound-notices";
 
 interface Scan {
   pos: ScanPos | null;
@@ -605,11 +606,14 @@ export function ScanProvider({ children }: { children: ReactNode }) {
           </button>
         </div>,
         )}
-      {asking?.by === "dwell" && (
-        <p role="status" data-scan-skip className="fixed inset-x-3 top-3 z-50 mx-auto max-w-md rounded-control border-2 border-ink bg-surface p-3 text-center text-body font-bold shadow-tray">
-          {asking.text}
-        </p>
-      )}
+      {/* Inside an open panel, like the switch bar: the page behind it is inert, so a prompt out there could not be read or answered. */}
+      {asking?.by === "dwell" &&
+        put(
+          <p role="status" data-scan-skip className="fixed inset-x-3 top-3 z-50 mx-auto max-w-md rounded-control border-2 border-ink bg-surface p-3 text-center text-body font-bold shadow-tray">
+            {asking.text}
+          </p>,
+        )}
+      {put(<SoundNotices dwell={dwell} />)}
       {question &&
         put(
         <div role="alertdialog" aria-label="Did you mean?" className="fixed inset-x-3 top-1/4 z-50 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl border-2 border-ink bg-surface p-4 shadow-tray">

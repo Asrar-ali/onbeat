@@ -483,11 +483,16 @@ function Screen() {
         logEvent({ type: "reply_chosen", at: Date.now(), ...how });
       }
       overTheirTalk.current = opts?.isReaction ? t : null;
-      void voice.speak(t);
+      // A line the device could not play is not a line that was said: it is recorded once it has been (the voice puts
+      // "Couldn't play the sound" on screen when it fails).
+      const said = voice.speak(t);
       // Every spoken line goes in the ledger: when, how it was chosen, and whether the AI drafted it. The words
       // only with "keep my words" (the ledger drops them otherwise). Not off the record, and not twice for a
       // line the words composer or the script runner has already recorded.
-      if (!opts?.ledgered) recordSpoken(t, ledgerHow(opts, t, state.replies));
+      if (!opts?.ledgered) {
+        const how = ledgerHow(opts, t, state.replies);
+        void said.then(() => recordSpoken(t, how), () => {});
+      } else void said.catch(() => {});
       // A quick reaction (e.g. "Thanks!") or a floor-bar line isn't a phrase the user composed;
       // saving it would pollute their saved phrases.
       if (opts?.isReaction) return true;

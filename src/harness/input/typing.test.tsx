@@ -143,3 +143,27 @@ describe("a bouncing switch is one press", () => {
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
   });
 });
+
+describe("the Dwell again prompt", () => {
+  it("is shown inside an open panel, as the switch bar is, since the page behind it is inert", async () => {
+    const { Selectable } = await import("./selectable");
+    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: { ...adaptation("minimal", DEFAULT_ABILITY), dwell: true, confirmAmbiguous: false } };
+    vi.useFakeTimers();
+    render(
+      <CapacityProvider value={value}>
+        <ScanProvider>
+          <dialog open>
+            <Selectable group="cards" order={0} data-scan-confirm="Press again to call 911">
+              Call 911
+            </Selectable>
+          </dialog>
+        </ScanProvider>
+      </CapacityProvider>,
+    );
+    await act(async () => {});
+    fireEvent.pointerOver(screen.getByRole("button", { name: "Call 911" }));
+    act(() => void vi.advanceTimersByTime(900));
+    const prompt = screen.getByText("Dwell again to call 911");
+    expect(prompt.closest("dialog")).not.toBeNull();
+  });
+});
