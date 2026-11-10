@@ -229,6 +229,8 @@ test.describe("Did you mean", () => {
     await setUpWith(page, ["Only key words"]);
     const first = page.getByRole("button", { name: "Please wait, I'm typing.", exact: true });
     await expect(first).toBeVisible();
+    // A tap within 700 ms of the screen moving is taken as it landed, so let the first load settle.
+    await page.waitForTimeout(900);
     const box = (await first.boundingBox())!;
     await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2);
     const question = page.getByRole("alertdialog", { name: "Did you mean?" });

@@ -8,7 +8,7 @@ import { LearningSession } from "@/lib/learning/session";
 import { HearingEngine } from "@/lib/hearing/engine";
 import * as browserMemory from "@/lib/memory/browser";
 import { MemoryStore } from "@/lib/memory/store";
-import { forgetSettings, setOffTheRecord } from "@/lib/settings";
+import { forgetSettings, setBuzz, setOffTheRecord } from "@/lib/settings";
 import type { SuggestInput, SuggestUpdate } from "@/lib/suggest/client";
 import type { Reply } from "@/lib/types";
 import { DEFAULT_VOICE } from "@/lib/voice/choices";
@@ -314,6 +314,40 @@ describe("ConversationScreen", () => {
     await waitFor(() => expect(liveRegion()).toHaveTextContent("1 reply ready"), { timeout: 2000 });
     answer("Large, please.", "Medium, please.");
     await waitFor(() => expect(liveRegion()).toHaveTextContent("2 replies ready"), { timeout: 2000 });
+  });
+
+  it("labels their lines \"Other person\" until you say who it is, never \"Them\"", async () => {
+    await setUpPriya();
+    await partnerSays("Do you want soup?");
+    const line = (await screen.findByText("Do you want soup?")).closest("li")!;
+    expect(within(line).getByText("Other person")).toBeInTheDocument();
+    expect(screen.queryByText("Them")).not.toBeInTheDocument();
+  });
+
+  it("buzzes for each new line they say or send, not for one you typed with + They said, and never when off or unsupported", async () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+    const heard = (text: string) => act(() => h.hear("turnEnd", { text, startedAt: Date.now() - 1500, endedAt: Date.now() - 100 }));
+    try {
+      await startWithMaya();
+      // Off: nothing buzzes.
+      heard("What size?");
+      await waitFor(() => expect(liveRegion()).toHaveTextContent("Sam said: What size?"));
+      expect(vibrate).not.toHaveBeenCalled();
+      act(() => setBuzz(true));
+      // A line the person typed for them is theirs, not something that just happened to them.
+      await partnerSays("Typed by me");
+      expect(vibrate).not.toHaveBeenCalled();
+      heard("Anything else?");
+      await waitFor(() => expect(vibrate).toHaveBeenCalledExactlyOnceWith([200, 100, 200]));
+      // Where the browser cannot buzz, a new line is still fine.
+      Object.defineProperty(navigator, "vibrate", { value: undefined, configurable: true });
+      heard("Name?");
+      await waitFor(() => expect(liveRegion()).toHaveTextContent("Sam said: Name?"), { timeout: 4000 });
+    } finally {
+      act(() => setBuzz(false));
+      delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+    }
   });
 
   it("stops speech with Escape, and only clears the reply box when focus is in it or outside text fields", async () => {
@@ -1890,6 +1924,28 @@ describe("ConversationScreen restore after a reload", () => {
     expect(screen.getByLabelText("Talking with")).toHaveValue("m-leila");
     // The reply to the last thing they said is asked for again.
     await waitFor(() => expect(h.requests.length).toBeGreaterThan(0));
+  });
+
+  it("does not buzz for a line put back by a reload, even one that came from their phone", async () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+    try {
+      await startWithMaya();
+      await partnerSays("What size?");
+      await waitForSave(1);
+      const saved = JSON.parse(sessionStorage.getItem(KEY)!);
+      saved.lines[0].via = "Typed on Sam's phone";
+      saved.lines[0].untrusted = true;
+      sessionStorage.setItem(KEY, JSON.stringify(saved));
+      act(() => setBuzz(true));
+      await reloadInto(/^Maya/);
+      expect(within(screen.getByRole("list", { name: "Conversation lines" })).getByText("What size?")).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 100));
+      expect(vibrate).not.toHaveBeenCalled();
+    } finally {
+      act(() => setBuzz(false));
+      delete (navigator as unknown as { vibrate?: unknown }).vibrate;
+    }
   });
 
   it("keeps the place and person when nothing has been said yet", async () => {

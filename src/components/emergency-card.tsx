@@ -114,11 +114,12 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
           say();
         }}
         title="Emergency"
+        data-emergency-word={showWord ? "" : undefined}
         className={`flex h-12 shrink-0 items-center justify-center gap-2 rounded-full border-2 border-ink bg-cue ${showWord ? "min-w-12 px-4 max-sm:group-has-[[data-scan-priority=stop]]/row:size-12 max-sm:group-has-[[data-scan-priority=stop]]/row:px-0" : "size-12"} text-on-cue shadow-lift active:translate-y-px disabled:opacity-60 ${className}`}
       >
         {/* The top bar has to stay one row, so the button is the siren alone; its name is there for everyone who reads it. */}
         <Siren aria-hidden="true" size={24} weight="fill" />
-        <span className={showWord ? `text-label font-bold max-[24rem]:sr-only max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only ${first === null ? "text-transparent" : ""}` : "sr-only"}>Emergency</span>
+        <span className={showWord ? `text-label font-bold max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only ${first === null ? "text-transparent" : ""}` : "sr-only"}>Emergency</span>
       </Selectable>
       <Sheet
         open={open}

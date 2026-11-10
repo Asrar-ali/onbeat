@@ -16,7 +16,7 @@ export function TopBar({ start, end, below, stop }: { start?: ReactNode; end?: R
         <p className="flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight sm:mr-2 sm:text-2xl" translate="no">
           <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)]" />
           {/* While Stop shows on a phone only the dot is left of the mark, so the first row never wraps. */}
-          <span className="max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only">OnBeat</span>
+          <span className="max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only max-[24rem]:group-has-[[data-emergency-word]]/row:sr-only">OnBeat</span>
         </p>
         {stop}
         {start}

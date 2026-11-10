@@ -15,6 +15,7 @@ import type { Adaptation, CapacityMode } from "@/harness/ability/types";
 import { forgetSettings, getSettings, setDwellMs, setScanMode, setScanMs } from "@/lib/settings";
 import type { Reply } from "@/lib/types";
 import { InputSettings } from "./input-settings";
+import { forgetLayoutShifts, noteLayoutShift } from "./layout-shift";
 import { press } from "./regions";
 import { Selectable } from "./selectable";
 import { ScanProvider } from "./use-scanning";
@@ -556,6 +557,7 @@ describe("dwell", () => {
 });
 
 describe("Did you mean", () => {
+  beforeEach(() => forgetLayoutShifts());
   const box = (top: number, bottom: number) => ({ left: 0, right: 100, top, bottom, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} }) as DOMRect;
   const setUp = (confirmAmbiguous: boolean) => {
     const onSpeak = vi.fn();
@@ -595,6 +597,42 @@ describe("Did you mean", () => {
     tap("Small, please.", 220);
     expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Small, please.");
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("does not ask for 700 ms after the replies moved: the tap counts as it landed", () => {
+    vi.useFakeTimers();
+    try {
+      const onSpeak = setUp(true);
+      noteLayoutShift();
+      // Close to the second reply, as when the list slid under the finger.
+      tap("Large, please.", 49);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(onSpeak).toHaveBeenCalledExactlyOnceWith("Large, please.");
+      // Once it has been still for 700 ms the question comes back.
+      act(() => void vi.advanceTimersByTime(701));
+      tap("Large, please.", 49);
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps what was typed when the question is answered Neither", () => {
+    const onSpeak = vi.fn();
+    withAbility(
+      "minimal",
+      { confirmAmbiguous: true },
+      <>
+        {list(onSpeak)}
+        <input aria-label="typed" defaultValue="Tea, please" />
+      </>,
+    );
+    screen.getByRole("button", { name: "Large, please." }).getBoundingClientRect = () => box(0, 50);
+    screen.getByRole("button", { name: "Medium, please." }).getBoundingClientRect = () => box(54, 100);
+    tap("Large, please.", 49);
+    fireEvent.click(screen.getByRole("button", { name: "Neither" }));
+    expect(screen.getByLabelText("typed")).toHaveValue("Tea, please");
+    expect(onSpeak).not.toHaveBeenCalled();
   });
 
   it("acts straight away when it is switched off", () => {

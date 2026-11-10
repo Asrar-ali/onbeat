@@ -97,6 +97,8 @@ interface Props {
   joinLines: boolean;
   floorTone: FloorTone;
   autoHold: boolean;
+  /** Buzz when they speak. The switch shows only with onBuzz. */
+  buzz?: boolean;
   captionSize: CaptionSize;
   /** The open profile's abilities. The Abilities section shows only when this and onAbility are given (not in a demo). */
   ability?: AbilityProfile;
@@ -127,6 +129,7 @@ interface Props {
   onJoinLines: (on: boolean) => void;
   onFloorTone: (tone: FloorTone) => void;
   onAutoHold: (on: boolean) => void;
+  onBuzz?: (on: boolean) => void;
   onCaptionSize: (size: CaptionSize) => void;
   onAbility?: (next: AbilityProfile) => void;
   onMetricsLog: (on: boolean) => void;
@@ -141,6 +144,7 @@ export function SettingsPanel({
   joinLines,
   floorTone,
   autoHold,
+  buzz = false,
   captionSize,
   ability,
   research,
@@ -163,6 +167,7 @@ export function SettingsPanel({
   onJoinLines,
   onFloorTone,
   onAutoHold,
+  onBuzz,
   onCaptionSize,
   onAbility,
   onMetricsLog,
@@ -244,6 +249,17 @@ export function SettingsPanel({
           If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
         </p>
       </div>
+      {onBuzz && (
+        <div className="flex flex-col gap-1">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+            <input type="checkbox" checked={buzz} onChange={(e) => onBuzz(e.target.checked)} aria-describedby="buzz-hint" className="size-6 shrink-0 accent-ink" />
+            Buzz when they speak
+          </label>
+          <p id="buzz-hint" className="text-label text-muted">
+            Your phone buzzes for each new line from the other person. Some phones can&apos;t buzz from a web page.
+          </p>
+        </div>
+      )}
       {ability && onAbility && (
         <section aria-labelledby="abilities-heading" className="flex flex-col gap-4">
           <h2 id="abilities-heading" className="text-label font-bold">

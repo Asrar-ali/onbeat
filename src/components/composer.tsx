@@ -12,9 +12,11 @@ interface Props {
   onFocusReplies: () => void;
   /** Shown before the box, such as "+ They said". */
   before?: ReactNode;
+  /** Shown on the label's row above the box (right-aligned), so on a phone the box keeps the whole row beside Speak. */
+  above?: ReactNode;
 }
 
-export function Composer({ value, onChange, onSpeak, onFocusReplies, before }: Props) {
+export function Composer({ value, onChange, onSpeak, onFocusReplies, before, above }: Props) {
   const hand = useCapacity().adaptation.oneHand;
   const { register, size } = useSelectable<HTMLInputElement>({ group: "composer", order: 1 });
   const input = (
@@ -26,7 +28,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before }: P
       type="text"
       autoComplete="off"
       enterKeyHint="send"
-      placeholder="Type or pick a reply…"
+      placeholder="Type to say it"
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
@@ -61,9 +63,19 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before }: P
         onSpeak(value);
       }}
     >
-      <label htmlFor="composer" className="typing-quiet text-label text-muted">
-        Type a reply
-      </label>
+      {above ? (
+        // The buttons stay while typing (only the words are hidden), so They said and Words are always in the same place.
+        <div className="flex items-center gap-2">
+          <label htmlFor="composer" className="typing-quiet mr-auto text-label text-muted max-[24rem]:sr-only">
+            Type a reply
+          </label>
+          <div className="ml-auto flex gap-2">{above}</div>
+        </div>
+      ) : (
+        <label htmlFor="composer" className="typing-quiet text-label text-muted">
+          Type a reply
+        </label>
+      )}
       {/* One row on phones, so it keeps the height of the "What they said" box that replaces it. */}
       {hand ? (
         // One hand: the box has the full width; the buttons are in the half that hand reaches.

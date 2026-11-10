@@ -30,6 +30,17 @@ interface Props {
   captionSize?: CaptionSize;
 }
 
+/**
+ * On a phone (under 640 px) the reply tray gives way before the thread does: the thread always keeps room for their newest line
+ * (and a line typed on their phone, which has its own banner), so nothing above or below can cover it.
+ */
+function thinThreadClass(hasLines: boolean, banner: boolean): string {
+  // Room for the newest line as measured (--thread-need), never less than the floor and never more than 30% of the screen, so the tray keeps its type row; a taller line scrolls to its first word.
+  if (banner) return "max-sm:min-h-[min(30dvh,max(15rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(12rem,var(--thread-need,0px)))]";
+  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(7.5rem,var(--thread-need,0px)))]";
+  return "max-sm:min-h-[11rem] max-sm:[@media(height<700px)]:min-h-[4.5rem]";
+}
+
 export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, onStop, onNewConversation, captionSize = "m" }: Props) {
   const list = useRef<HTMLOListElement>(null);
   // Stop speaking, New conversation and Newest can be scanned and dwelt on like the rest.
@@ -77,11 +88,21 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
    * Scrolls only the list, never the page, and instantly, so reduced motion is respected.
    */
   const follow = (el: HTMLOListElement) => {
+    // On a phone the thread asks for room for their newest line (see thinThreadClass): measured here, read by the CSS.
+    const section = el.closest("section");
+    const newestTheirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
+    const newestLine = newestTheirs[newestTheirs.length - 1];
+    const banner = section?.querySelector<HTMLElement>("[data-typed-banner]");
+    section?.style.setProperty("--thread-need", `${(newestLine?.offsetHeight ?? 0) + (banner ? banner.offsetHeight + 8 : 0) + 24}px`);
     const theirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
     const latest = theirs[theirs.length - 1];
     const yoursRightAfter = latest !== undefined && latest.nextElementSibling === el.lastElementChild && latest !== el.lastElementChild;
     const theirTop = latest ? latest.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - FOLLOW_MARGIN_PX : 0;
-    el.scrollTop = yoursRightAfter ? Math.min(el.scrollHeight, Math.max(0, theirTop)) : el.scrollHeight;
+    // Their line, when it is the newest and taller than the room there is, starts at the top: what they asked is read from its first word.
+    // At most one thing (your own reply, or a waiting line) after it: more than that and you are well into your answer.
+    const trailing = latest ? el.children.length - 1 - Array.prototype.indexOf.call(el.children, latest) : 0;
+    const tooTall = latest !== undefined && trailing <= 1 && latest.offsetHeight > el.clientHeight - FOLLOW_MARGIN_PX;
+    el.scrollTop = yoursRightAfter || tooTall ? Math.min(el.scrollHeight, Math.max(0, theirTop)) : el.scrollHeight;
     followedTo.current = el.scrollTop;
   };
   // A cleared conversation starts again at the newest line, wherever you had scrolled to.
@@ -102,10 +123,19 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
   const lastText = last?.text;
   const lastSpeaking = last !== undefined && last.id === speakingId;
   const lastNote = last && lineNotes[last.id];
+  // A new line from them is always brought into view, even if you had scrolled back to read: it is what you answer.
+  const newestTheirs = turns.findLast((t) => t.speaker === "partner")?.id;
+  const seenTheirs = useRef(newestTheirs);
   useEffect(() => {
     const el = list.current;
+    if (seenTheirs.current !== newestTheirs) {
+      seenTheirs.current = newestTheirs;
+      if (newestTheirs !== undefined) {
+        following.current = true;
+      }
+    }
     if (el && following.current) follow(el);
-  }, [turns.length, lastText, partial, lastSpeaking, waiting, lastNote]);
+  }, [turns.length, lastText, partial, lastSpeaking, waiting, lastNote, newestTheirs]);
   // The list shrinks when a phone keyboard opens: keep the newest line in view.
   useEffect(() => {
     const el = list.current;
@@ -131,7 +161,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       aria-labelledby="conversation-heading"
       // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
-      className="-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0"
+      className={`-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0 ${thinThreadClass(hasLines, typedBanner !== null)}`}
     >
       {/* On phones only the heading is kept, for screen readers: New conversation is in the menu there. */}
       <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only">
@@ -174,8 +204,8 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       )}
       {!hasLines ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 text-center">
-          <p className="text-reply font-bold">Ready when you are</p>
-          <p className="max-w-[32rem] text-body text-muted">
+          <p className="text-reply font-bold max-sm:text-card">Ready when you are</p>
+          <p className="max-w-[32rem] text-body text-muted max-sm:text-label max-sm:[@media(height<700px)]:hidden">
             Press <strong className="text-ink">Listen</strong> and their words will show up here in large text. You can also type them with{" "}
             <strong className="text-ink">+ They said</strong>.
           </p>

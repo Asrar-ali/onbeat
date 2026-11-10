@@ -30,16 +30,20 @@ export function wordsFromLine(line: string | undefined, max = 4): string[] {
   return out;
 }
 
-/** Names from the most recently changed notes, and notes short enough to be a word or two on their own. */
+/** Not offered as a word to say: the picker's own name. */
+const NOT_CHIPS = new Set(["words"]);
+
+/**
+ * Names from the most recently changed notes (the person's or place's name, never the note's own text, such as
+ * "Maria: my physio"). A name appears once, whatever its case, and the picker's own name is never one.
+ */
 export function wordsFromNotes(notes: readonly Note[], max = 6): string[] {
   const out: string[] = [];
-  const add = (s: string) => {
-    const w = s.trim().replace(/[.!]+$/, "");
-    if (w && w.length <= KEYWORD_MAX_CHARS && !out.some((o) => o.toLowerCase() === w.toLowerCase())) out.push(w);
-  };
   for (const note of [...notes].sort((a, b) => b.updatedAt - a.updatedAt)) {
-    for (const entity of note.entities) add(entity);
-    if (note.text.length <= KEYWORD_MAX_CHARS) add(note.text);
+    for (const entity of note.entities) {
+      const w = entity.trim().replace(/[.!:]+$/, "");
+      if (w && w.length <= KEYWORD_MAX_CHARS && !w.includes(":") && !NOT_CHIPS.has(w.toLowerCase()) && !out.some((o) => o.toLowerCase() === w.toLowerCase())) out.push(w);
+    }
     if (out.length >= max) break;
   }
   return out.slice(0, max);
@@ -52,7 +56,7 @@ export function wordsFromNotes(notes: readonly Note[], max = 6): string[] {
 export function chipWords(args: { notes: readonly Note[]; lastPartnerLine?: string; pack?: string }): string[] {
   const out: string[] = [];
   for (const w of [...wordsFromLine(args.lastPartnerLine), ...wordsFromNotes(args.notes), ...coreWords(args.pack)]) {
-    if (!out.some((o) => o.toLowerCase() === w.toLowerCase())) out.push(w);
+    if (!NOT_CHIPS.has(w.toLowerCase()) && !out.some((o) => o.toLowerCase() === w.toLowerCase())) out.push(w);
   }
   return out;
 }

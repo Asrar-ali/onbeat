@@ -91,7 +91,7 @@ test("on a phone their latest line shows in full above the tray", async ({ page 
   await expectThreadAboveTray(page);
 });
 
-test("on a phone + They said is a button in the type row, and opens the box on the first click while you are typing", async ({ page }) => {
+test("on a phone + They said is a button just above the type box, and opens the box on the first click while you are typing", async ({ page }) => {
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
@@ -99,7 +99,9 @@ test("on a phone + They said is a button in the type row, and opens the box on t
   await expectTappable(button);
   const box = (await button.boundingBox())!;
   const typeBox = (await page.getByLabel("Type a reply").boundingBox())!;
-  expect(Math.abs(box.y + box.height / 2 - (typeBox.y + typeBox.height / 2)), "on the type box's row").toBeLessThan(4);
+  // On the label row directly above the box, so the box keeps the whole row beside Speak.
+  expect(box.y + box.height, "above the type box").toBeLessThanOrEqual(typeBox.y);
+  expect(typeBox.y - (box.y + box.height), "right above it").toBeLessThan(16);
   // Typing hides the reactions; leaving the box brings them back. Neither may make the click miss.
   await page.getByLabel("Type a reply").focus();
   await button.click();
