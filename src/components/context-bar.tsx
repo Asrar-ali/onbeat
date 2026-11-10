@@ -1,8 +1,10 @@
 "use client";
 
-import { EyeSlash, MapPin, User } from "@phosphor-icons/react";
-import { useState } from "react";
+import { CaretDown, EyeSlash, MapPin, Stethoscope, User } from "@phosphor-icons/react";
+import { useState, type ReactNode } from "react";
+import { packById } from "@/harness/packs/packs";
 import type { Note } from "@/lib/types";
+import { PackSelect } from "./pack-picker";
 import { OFF_THE_RECORD_HINT, OFF_THE_RECORD_ON } from "./privacy-copy";
 import { Sheet } from "./sheet";
 import { primaryButton } from "./ui";
@@ -16,16 +18,51 @@ interface Props {
   /** For this page only: nothing is queued for suggested notes and Clearer captions are off. */
   offTheRecord: boolean;
   onOffTheRecord: (on: boolean) => void;
+  /** The situation pack picked (see src/harness/packs), and what picks it. Without onPack there is no picker. */
+  packId?: string;
+  onPack?: (id: string | undefined) => void;
 }
 
 const nameOf = (n: Note) => n.entities[0] ?? n.text;
-const chip = "min-h-12 max-w-[16rem] rounded-full border-2 border-edge bg-raised pr-3 pl-10 text-body font-semibold text-ink shadow-lift";
+const nameOfPlace = (p: Props) => {
+  const place = p.places.find((x) => x.id === p.placeId);
+  return place ? nameOf(place) : "No place set";
+};
+const nameOfPerson = (p: Props) => {
+  const person = p.people.find((x) => x.id === p.partnerId);
+  return person ? nameOf(person) : "Someone new";
+};
 const field = "min-h-12 w-full rounded-control border-2 border-muted bg-raised px-3 text-body text-ink";
 
-function PlaceSelect({ places, placeId, partnerId, onChange, className }: Props & { className: string }) {
+/**
+ * A place or person chip in the wide top bar. A select cannot wrap its text, so the name is drawn as text (at most two lines,
+ * never cut to "N...") and the real select is laid over it, unseen: a tap, a key or a switch all work as on any select.
+ * The full name is in the chip's title and in the select's own name.
+ */
+function ChipSelect({ label, name, icon, children }: { label: string; name: string; icon: ReactNode; children: ReactNode }) {
   return (
-    <select className={className} value={placeId ?? ""} onChange={(e) => onChange(e.target.value || undefined, partnerId)}>
-      <option value="">Not set</option>
+    <label
+      title={`${label}: ${name}`}
+      className="relative flex min-w-0 max-w-chip items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue"
+    >
+      <span aria-hidden="true" className="pointer-events-none flex min-h-12 w-full min-w-0 items-center gap-2 rounded-full border-2 border-edge bg-raised px-3 text-label font-semibold text-ink shadow-lift">
+        <span className="shrink-0 text-muted">{icon}</span>
+        <span data-chip-name className="line-clamp-2 min-w-0 flex-1 leading-5 [overflow-wrap:anywhere]">
+          {name}
+        </span>
+        <CaretDown size={16} className="shrink-0 text-muted" />
+      </span>
+      {children}
+    </label>
+  );
+}
+
+const overSelect = "absolute inset-0 size-full cursor-pointer opacity-0";
+
+function PlaceSelect({ places, placeId, partnerId, onChange, className, ariaLabel }: Props & { className: string; ariaLabel?: string }) {
+  return (
+    <select aria-label={ariaLabel} className={className} value={placeId ?? ""} onChange={(e) => onChange(e.target.value || undefined, partnerId)}>
+      <option value="">No place set</option>
       {places.map((p) => (
         <option key={p.id} value={p.id}>
           {nameOf(p)}
@@ -35,9 +72,9 @@ function PlaceSelect({ places, placeId, partnerId, onChange, className }: Props 
   );
 }
 
-function PersonSelect({ people, placeId, partnerId, onChange, className }: Props & { className: string }) {
+function PersonSelect({ people, placeId, partnerId, onChange, className, ariaLabel }: Props & { className: string; ariaLabel?: string }) {
   return (
-    <select className={className} value={partnerId ?? ""} onChange={(e) => onChange(placeId, e.target.value || undefined)}>
+    <select aria-label={ariaLabel} className={className} value={partnerId ?? ""} onChange={(e) => onChange(placeId, e.target.value || undefined)}>
       <option value="">Someone new</option>
       {people.map((p) => (
         <option key={p.id} value={p.id}>
@@ -48,20 +85,41 @@ function PersonSelect({ people, placeId, partnerId, onChange, className }: Props
   );
 }
 
+/**
+ * The situation (doctor, pharmacy, ...) as a chip that is an icon until one is picked, then the icon and its name
+ * (the icon alone when `compact`, in a gutter too narrow for the name; it is filled once one is picked, and its title names it).
+ * The select itself is laid over it, unseen, so a tap, a key or a switch all work as on any select.
+ */
+export function SituationChip({ packId, onPack, compact = false }: { packId?: string; onPack: (id: string | undefined) => void; compact?: boolean }) {
+  const label = packById(packId)?.label;
+  return (
+    <div title={label ? `Situation: ${label}` : "Situation"} className="relative flex shrink-0 items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border-2 px-3 text-body font-semibold shadow-lift ${
+          label ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink"
+        }`}
+      >
+        <Stethoscope size={22} />
+        {label && !compact && <span className="max-w-[8rem] truncate">{label}</span>}
+      </div>
+      <PackSelect value={packId} onChange={onPack} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+    </div>
+  );
+}
+
 /** Wide screens: the place and the person as two chips in the top bar, then the Off the record switch (an icon). */
 export function ContextChips(props: Props) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label className="relative flex items-center">
-        <span className="sr-only">Place</span>
-        <MapPin aria-hidden="true" size={20} className="pointer-events-none absolute left-3.5 text-muted" />
-        <PlaceSelect {...props} className={chip} />
-      </label>
-      <label className="relative flex items-center">
-        <span className="sr-only">Talking with</span>
-        <User aria-hidden="true" size={20} className="pointer-events-none absolute left-3.5 text-muted" />
-        <PersonSelect {...props} className={chip} />
-      </label>
+    // One row that gives way before the bar wraps (Stop appears, a long name): the chips shrink and cut a name short.
+    <div className="flex min-w-0 items-center gap-2">
+      <ChipSelect label="Place" name={nameOfPlace(props)} icon={<MapPin aria-hidden="true" size={20} />}>
+        <PlaceSelect {...props} className={overSelect} ariaLabel="Place" />
+      </ChipSelect>
+      <ChipSelect label="Talking with" name={nameOfPerson(props)} icon={<User aria-hidden="true" size={20} />}>
+        <PersonSelect {...props} className={overSelect} ariaLabel="Talking with" />
+      </ChipSelect>
+      {props.onPack && <SituationChip packId={props.packId} onPack={props.onPack} />}
       {/* An icon, so the top bar stays one row; while it is on, OffTheRecordStrip says so in words. */}
       <button
         type="button"
@@ -96,25 +154,32 @@ export function OffTheRecordStrip() {
 /** Phones: one chip naming both, which opens a sheet to change them. */
 export function ContextButton(props: Props) {
   const [open, setOpen] = useState(false);
-  const place = props.places.find((p) => p.id === props.placeId);
-  const person = props.people.find((p) => p.id === props.partnerId);
-  const placeName = place ? nameOf(place) : "No place";
-  const personName = person ? nameOf(person) : "Someone new";
+  const placeName = nameOfPlace(props);
+  const personName = nameOfPerson(props);
+  const packLabel = packById(props.packId)?.label;
   return (
     <>
       <button
         type="button"
-        aria-label={`Where and who: ${placeName}, ${personName}${props.offTheRecord ? ", off the record" : ""}`}
+        aria-label={`Where and who: ${placeName}, ${personName}${packLabel ? `, ${packLabel}` : ""}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full items-center gap-2 rounded-control border-2 border-edge bg-raised px-4 text-left text-body font-semibold shadow-lift"
+        className="flex min-h-12 w-full items-center gap-x-3 max-[24rem]:flex-col max-[24rem]:items-start max-[24rem]:gap-y-1 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body"
       >
-        <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted" />
-        <span className="truncate">{placeName}</span>
-        <span aria-hidden="true" className="text-muted">
-          ·
+        {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
+        <span className="flex min-w-0 items-start gap-1.5">
+          <MapPin aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{placeName}</span>
         </span>
-        <User aria-hidden="true" size={20} className="shrink-0 text-muted" />
-        <span className="truncate">{personName}</span>
+        <span className="flex min-w-0 items-start gap-1.5">
+          <User aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{personName}</span>
+        </span>
+        {packLabel && (
+          <span className="flex min-w-0 items-start gap-1.5">
+            <Stethoscope aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
+            <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{packLabel}</span>
+          </span>
+        )}
       </button>
       {props.offTheRecord && (
         <p className="mt-2 flex items-center gap-2 text-label font-bold">
@@ -131,6 +196,12 @@ export function ContextButton(props: Props) {
           Talking with
           <PersonSelect {...props} className={field} />
         </label>
+        {props.onPack && (
+          <div className="flex flex-col gap-1 text-label text-muted">
+            <span aria-hidden="true">Situation</span>
+            <PackSelect value={props.packId} onChange={props.onPack} className={field} />
+          </div>
+        )}
         <div className="flex flex-col gap-1">
           <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
             <input

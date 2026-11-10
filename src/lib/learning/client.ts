@@ -1,7 +1,8 @@
 import { fetchWithSession } from "@/lib/session-client";
+import { refusalOf, type Refusal } from "@/lib/limit-messages";
 import { ProposalSchema, type LearnRequest, type Proposal } from "./protocol";
 
-export type LearnResult = { ok: true; proposals: Proposal[] } | { ok: false; retry: boolean };
+export type LearnResult = { ok: true; proposals: Proposal[] } | { ok: false; retry: boolean; reason?: Refusal };
 
 /** Refused batches: sending the same lines again would be refused again. */
 const REFUSED = new Set([400, 403, 413]);
@@ -14,6 +15,9 @@ export async function postLearnBatch(body: LearnRequest, fetchImpl?: typeof fetc
   } catch {
     return { ok: false, retry: true };
   }
+  const refusal = await refusalOf(res);
+  // Learning runs quietly in the background: with the day's allowance used or the helper off, sending again today would be refused again.
+  if (refusal === "daily_cap" || refusal === "paused") return { ok: false, retry: false, reason: refusal };
   if (REFUSED.has(res.status)) return { ok: false, retry: false };
   if (!res.ok) return { ok: false, retry: true };
   const data = (await res.json().catch(() => null)) as { proposals?: unknown } | null;

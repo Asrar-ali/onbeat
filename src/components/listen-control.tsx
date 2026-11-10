@@ -34,7 +34,7 @@ export function ListenControl({ hearing, status, progress, cloudCaptions = false
         type="button"
         aria-pressed={on}
         onClick={onToggle}
-        className={`inline-flex min-h-12 items-center gap-2 rounded-full border-2 px-5 text-body font-bold transition-[border-color,background-color] duration-150 ${
+        className={`inline-flex min-h-12 items-center gap-2 rounded-full border-2 px-3 text-label sm:px-5 sm:text-body font-bold transition-[border-color,background-color] duration-150 ${
           status === "listening" ? "border-transparent bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink"
         }`}
       >
@@ -59,7 +59,7 @@ export function ListenControl({ hearing, status, progress, cloudCaptions = false
       <p
         className={
           PROBLEMS.has(status)
-            ? "absolute top-full left-0 z-10 mt-2 w-max max-w-[min(22rem,calc(100vw-2rem))] rounded-control border-2 border-edge bg-surface p-3 text-label shadow-tray"
+            ? "absolute top-full right-0 z-10 gutter:right-auto gutter:left-0 mt-2 w-max max-w-[min(22rem,calc(100vw-2rem))] rounded-card border border-edge bg-surface p-3 text-label shadow-tray"
             : "sr-only"
         }
       >

@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* A short window that is not a phone held upright (where the on-screen keyboard shrinks the page and the thread already makes way): the thread keeps room, the reply tray scrolls inside itself. */
+@custom-variant short (@media (height < 700px) and (width >= 40rem));
+/* From 72rem (1152 px) the top bar has the room for the place and person chips; one constant (see GUTTER in lib/use-media.ts). */
+@custom-variant gutter (@media (width >= 72rem));
+
 :root,
 [data-theme="light"] {
   --ground: #eef1f4;
@@ -111,11 +116,22 @@
   --shadow-lift: var(--elev-lift);
   --shadow-tray: var(--elev-tray);
   --font-sans: var(--font-atkinson), system-ui, sans-serif;
+  /* Shape and spacing tokens. Spacing is Tailwind's 4 px unit, used as 4/8/12/16/24/32 (1, 2, 3, 4, 6, 8). */
   --radius-control: 14px;
+  --radius-card: 1rem;
+  --radius-sheet: 1.5rem;
+  /* The widest a place or person chip grows before its name wraps. */
+  --container-chip: 20rem;
   --text-caption: 2rem;
   --text-caption--line-height: 2.5rem;
   --text-reply: 1.5rem;
   --text-reply--line-height: 2rem;
+  --text-title: 2rem;
+  --text-title--line-height: 2.5rem;
+  --text-section: 1.375rem;
+  --text-section--line-height: 2rem;
+  --text-card: 1.375rem;
+  --text-card--line-height: 2rem;
   --text-body: 1.25rem;
   --text-body--line-height: 1.875rem;
   --text-label: 1rem;
@@ -182,14 +198,32 @@ body {
   }
 }
 
+/* The one card surface: energy check-in, notices, the reply tray and each screen's card. */
+.card {
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--elev-tray);
+}
+
+/* A menu that drops from the top bar: it never runs past the bottom of the window, and scrolls inside itself. */
+.popover-scroll {
+  max-height: calc(100dvh - 5.5rem);
+  overflow-y: auto;
+}
+
 .sheet {
   margin: 0;
   padding: 0;
-  border: 2px solid var(--edge);
+  border: 1px solid var(--edge);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--elev-tray);
   overflow-y: auto;
+}
+/* While a panel is open it reaches the true edge of the window: the page's reserved scrollbar room would otherwise show as a grey strip beside it. */
+html:has(dialog.sheet[open]) {
+  scrollbar-gutter: auto;
 }
 .sheet::backdrop {
   background: var(--scrim);
@@ -199,7 +233,7 @@ body {
   width: 100%;
   max-width: 100%;
   max-height: 85dvh;
-  border-radius: 1.5rem 1.5rem 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   padding-bottom: env(safe-area-inset-bottom);
 }
 .sheet-bottom[open] {
@@ -219,7 +253,7 @@ body {
   max-width: 100%;
   height: 100dvh;
   max-height: 100dvh;
-  border-radius: 1.375rem 0 0 1.375rem;
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
 }
 .sheet-right[open] {
   animation: sheet-in-right 200ms ease-out;
@@ -299,5 +333,81 @@ body {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/*
+ * Printing the filled copy of a form: while it is on screen (read-fill adds the class to <html>),
+ * the page prints only the copy, in black on white.
+ */
+@media print {
+  html.printing-filled body * {
+    visibility: hidden;
+  }
+  html.printing-filled #filled-print,
+  html.printing-filled #filled-print * {
+    visibility: visible;
+    color: #000;
+  }
+  html.printing-filled #filled-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0;
+    background: #fff;
+  }
+}
+
+/*
+ * Switch scanning and dwell (src/harness/input). The group being scanned has a dashed outline; the choice
+ * a switch would press has a thick one in the cue colour with an ink ring, so it shows in every theme.
+ * While a pointer dwells on a control it fills from the left over the dwell time.
+ */
+[data-scan="group"] {
+  outline: 4px dashed var(--ink);
+  outline-offset: 3px;
+}
+[data-scan="item"] {
+  outline: 6px solid var(--cue);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--ink);
+}
+[data-dwell] {
+  background-image: linear-gradient(var(--cue), var(--cue));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  animation: dwell-fill var(--dwell-ms, 800ms) linear forwards;
+}
+@keyframes dwell-fill {
+  to {
+    background-size: 100% 100%;
+  }
+}
+/* A region's own controls grow to the person's target size. */
+.big-targets :is(button, a[href], select, input:not([type="checkbox"], [type="radio"]), [role="button"]) {
+  min-height: var(--target-px);
+  min-width: var(--target-px);
+}
+/* The Select bar sits along the bottom edge, so the screen gives up its room. */
+html[data-scan-bar] {
+  --scan-bar-h: calc(5.5rem + env(safe-area-inset-bottom));
+}
+html[data-scan-bar] body {
+  padding-bottom: var(--scan-bar-h);
+}
+/* In a panel the bar is inside it, so the panel keeps its content clear of the bar. */
+html[data-scan-bar] .sheet {
+  padding-bottom: var(--scan-bar-h);
+}
+html[data-scan-bar] .h-dvh {
+  height: calc(100dvh - var(--scan-bar-h));
+}
+.scan-bar {
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+}
+/* The fill is the only sign that holding still is doing something, so reduced motion keeps it. */
+@media (prefers-reduced-motion: reduce) {
+  [data-dwell] {
+    animation-duration: var(--dwell-ms, 800ms) !important;
   }
 }

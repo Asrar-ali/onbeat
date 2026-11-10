@@ -1,4 +1,4 @@
-import { checkQuota, quotaRoute, type QuotaRoute } from "./quota";
+import { checkQuota, partnerRoomCode, quotaRoute, type QuotaRoute } from "./quota";
 import { readSessionCookie, refreshSession, sessionCookie, verifySession } from "./session";
 
 /**
@@ -41,20 +41,62 @@ function fromThisSite(request: Request): boolean {
   }
 }
 
+/** localhost, 127.0.0.1, ::1 or a *.local name: a voice server on the person's own machine or network. */
+function isLocalUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const host = new URL(value).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".local");
+  } catch {
+    return false;
+  }
+}
+
 function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
-  if (route === "suggest") return env.SUGGEST_DISABLED === "1";
+  // Private mode keeps every word on the person's machine or network. Transcription is a cloud service, and the
+  // voices are too unless the voice server is local. The app falls back to browser captions and the device voice.
+  if (env.ROUTER_PRIVATE_MODE === "1") {
+    if (route === "transcribe") return true;
+    if ((route === "speak" || route === "speak-warm") && !isLocalUrl(env.MODAL_SPEAK_URL)) return true;
+  }
+  // Warming the local model and building sentences from keywords are part of making replies, so the replies' switch stops them too.
+  if (route === "suggest" || route === "warm" || route === "keywords") return env.SUGGEST_DISABLED === "1";
   if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
+  // Reading a letter is the agent's job, so its switch stops it too.
+  if (route === "agent" || route === "document") return env.AGENT_DISABLED === "1";
+  if (route === "assist") return env.ASSIST_DISABLED === "1";
+  // Writing notes from a document is the learning model's job, so its switch stops it too.
+  if (route === "learn" || route === "notes-from-document") return env.LEARN_DISABLED === "1";
+  if (route === "transcribe") return env.TRANSCRIBE_DISABLED === "1";
+  if (route === "partner" || route === "partner-room") return env.PARTNER_DISABLED === "1";
   return false;
 }
 
 /**
- * The checks in front of every /api request, in this order: the request comes from this site
+ * The checks in front of every /api request, except /api/health (the one public route, which has only its per-address limit), in this order: the request comes from this site
  * (403), it carries a valid unexpired session cookie (401), the path is a known route (404),
  * it is not switched off (503), and the session is within its per-minute and daily quota (429). The proxy runs it, so the routes
  * need no change. A session with under 3.5 days left comes back with a renewed cookie to send.
  */
 export async function guard(request: Request): Promise<GuardResult> {
+  // The health page is for uptime monitors: no cookie, no Origin. It is read-only and holds nothing secret
+  // (see the route), so it is let in from anywhere at a limit per address.
+  if (quotaRoute(new URL(request.url)) === "health") {
+    const verdict = await checkQuota("health", clientIp(request));
+    return verdict === "ok" ? { ok: true } : { ok: false, response: json({ error: verdict }, 429) };
+  }
+
   if (!fromThisSite(request)) return { ok: false, response: json({ error: "forbidden" }, 403) };
+
+  // The other person's phone in the partner view has no session. It is let in from this site only, at a
+  // limit per address; the route checks the room's key and spends the room's own limit on the right ones,
+  // so a stranger guessing at a room can't use up the real partner's allowance.
+  const roomCode = partnerRoomCode(new URL(request.url));
+  if (roomCode !== null) {
+    if (paused("partner-room", process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
+    const verdict = await checkQuota("partner-ip", clientIp(request));
+    return verdict === "ok" ? { ok: true } : { ok: false, response: json({ error: verdict }, 429) };
+  }
 
   const token = readSessionCookie(request.headers.get("cookie"));
   const session = verifySession(token);
@@ -66,6 +108,8 @@ export async function guard(request: Request): Promise<GuardResult> {
   if (paused(route, process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
 
   const verdict = await checkQuota(route, session.id);
+  // The quota store is down and this route costs money: it is paused until the store answers.
+  if (verdict === "unavailable") return { ok: false, response: json({ error: "paused" }, 503) };
   if (verdict !== "ok") return { ok: false, response: json({ error: verdict }, 429) };
 
   const renewed = refreshSession(token);

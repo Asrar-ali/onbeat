@@ -167,6 +167,7 @@ test("7. offline reload after one online visit (service worker)", async ({ page,
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("About you", { exact: true }).fill("I type to talk. I can hear fine.");
   await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByLabel("Type a reply")).toBeVisible();

@@ -12,10 +12,33 @@ export interface ProviderConfig {
   extraBody: Record<string, unknown>;
   /** This provider's own first-token budget in ms (LOCAL_LLM_FIRST_TOKEN_MS), which wins over StreamOptions.firstTokenTimeoutMs. */
   firstTokenMs?: number;
+  /**
+   * Local only: the first-token budget while the server says the model is not loaded (it is being read
+   * from disk, which takes far longer than a warm answer). LOCAL_LLM_COLD_FIRST_TOKEN_MS, 30 s by default.
+   */
+  coldFirstTokenMs?: number;
+  /** Local only: Ollama's "what is loaded" endpoint, at the host root while the chat URL ends in /v1. */
+  psUrl?: string;
 }
 
 /** A local model is slower to its first token than Groq (it may also be loading), so it gets longer by default. */
 export const LOCAL_FIRST_TOKEN_MS = 8000;
+
+/** How long a model that is not loaded gets to produce its first token, unless LOCAL_LLM_COLD_FIRST_TOKEN_MS says otherwise. */
+export const LOCAL_COLD_FIRST_TOKEN_MS = 30_000;
+
+/** How long the local model stays in memory after its last request, unless LOCAL_LLM_KEEP_ALIVE says otherwise. */
+export const LOCAL_KEEP_ALIVE = "30m";
+
+/** An Ollama endpoint ("ps", "generate") for a server whose OpenAI-compatible chat URL is `base` (…/v1): they sit at the host root, not under /v1. */
+export function ollamaUrl(base: string | undefined, endpoint: "ps" | "generate"): string | undefined {
+  if (!base) return undefined;
+  try {
+    return new URL(`../api/${endpoint}`, `${base.replace(/\/+$/, "")}/`).toString();
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Request fields that turn reasoning off, or as low as the model allows, so the
@@ -29,6 +52,7 @@ export function providerConfigs(env: NodeJS.ProcessEnv = process.env): Record<Pr
   const groqModel = env.GROQ_MODEL ?? "qwen/qwen3.8-27b";
   const localUrl = env.LOCAL_LLM_URL?.trim().replace(/\/+$/, "");
   const localBudget = Number(env.LOCAL_LLM_FIRST_TOKEN_MS);
+  const coldBudget = Number(env.LOCAL_LLM_COLD_FIRST_TOKEN_MS);
   return {
     // An OpenAI-compatible server on this machine or network (Ollama, llama.cpp, LM Studio, vLLM).
     // Plain OpenAI request shape: no Groq-only fields such as reasoning_effort.
@@ -38,8 +62,11 @@ export function providerConfigs(env: NodeJS.ProcessEnv = process.env): Record<Pr
       model: env.LOCAL_LLM_MODEL ?? "qwen2.5:7b",
       // Local servers take any key; the placeholder only marks the provider as configured.
       apiKey: localUrl ? (env.LOCAL_LLM_API_KEY || "local") : undefined,
-      extraBody: {},
+      // keep_alive asks an Ollama server to keep the model in memory; other servers ignore it.
+      extraBody: { keep_alive: env.LOCAL_LLM_KEEP_ALIVE?.trim() || LOCAL_KEEP_ALIVE },
       firstTokenMs: Number.isFinite(localBudget) && localBudget > 0 ? localBudget : undefined,
+      coldFirstTokenMs: Number.isFinite(coldBudget) && coldBudget > 0 ? coldBudget : LOCAL_COLD_FIRST_TOKEN_MS,
+      psUrl: ollamaUrl(localUrl, "ps"),
     },
     groq: {
       id: "groq",
@@ -87,18 +114,35 @@ export class AllProvidersFailedError extends Error {
 
 export interface ProviderCooldown {
   /** True while a provider that answered 429 (or, for the local one, timed out or refused) should be skipped. */
-  isCooling(id: ProviderId): boolean;
-  block(id: ProviderId, ms: number): void;
+  isCooling(id: string): boolean;
+  block(id: string, ms: number): void;
 }
 
-export function createCooldown(now: () => number = Date.now): ProviderCooldown {
-  const until = new Map<ProviderId, number>();
-  return {
-    isCooling: (id) => (until.get(id) ?? 0) > now(),
+/** Every cooldown made with the real clock, so the health page can ask whether a provider is cooling in any route. Held on globalThis so bundles of one server share it. */
+const TRACKED = Symbol.for("onbeat.cooldowns");
+function tracked(): Set<ProviderCooldown> {
+  const g = globalThis as unknown as Record<symbol, Set<ProviderCooldown> | undefined>;
+  return (g[TRACKED] ??= new Set());
+}
+
+export function createCooldown(now?: () => number): ProviderCooldown {
+  const clock = now ?? Date.now;
+  const until = new Map<string, number>();
+  const cooldown: ProviderCooldown = {
+    isCooling: (id) => (until.get(id) ?? 0) > clock(),
     block: (id, ms) => {
-      until.set(id, Math.max(until.get(id) ?? 0, now() + ms));
+      until.set(id, Math.max(until.get(id) ?? 0, clock() + ms));
     },
   };
+  // A cooldown with its own clock belongs to a test; only the server's are tracked.
+  if (!now) tracked().add(cooldown);
+  return cooldown;
+}
+
+/** True while any route's cooldown says provider `id` should be skipped. It reads state and calls nothing. */
+export function providerIsCooling(id: string): boolean {
+  for (const cooldown of tracked()) if (cooldown.isCooling(id)) return true;
+  return false;
 }
 
 /** How long to leave a provider alone after it says its model doesn't exist or was decommissioned (C9). */
@@ -142,6 +186,62 @@ export interface StreamOptions {
   /** Longest answer allowed; three replies need about 400 tokens. */
   maxTokens?: number;
   temperature?: number;
+}
+
+const PS_TIMEOUT_MS = 800;
+
+/** "qwen2.5" and "qwen2.5:latest" are the same model to Ollama. */
+function sameModel(a: unknown, b: string): boolean {
+  const bare = (name: string) => name.replace(/:latest$/, "");
+  return typeof a === "string" && bare(a) === bare(b);
+}
+
+/**
+ * Whether the local server has the model in memory: true or false when an Ollama server says so,
+ * null when it can't (another kind of server, an error, no answer in time). Never throws.
+ */
+export async function localModelLoaded(cfg: ProviderConfig, fetchImpl: typeof fetch): Promise<boolean | null> {
+  if (!cfg.psUrl) return null;
+  try {
+    const res = await fetchImpl(cfg.psUrl, { signal: AbortSignal.timeout(PS_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { models?: { name?: unknown; model?: unknown }[] } | null;
+    if (!Array.isArray(body?.models)) return null;
+    return body.models.some((m) => sameModel(m?.name, cfg.model) || sameModel(m?.model, cfg.model));
+  } catch {
+    return null;
+  }
+}
+
+/** How long a "loaded" or "not loaded" answer from the local server is trusted before it is asked again. */
+export const LOADED_CACHE_MS = 30_000;
+
+const loadedCache = new Map<string, { loaded: boolean | null; at: number }>();
+
+/** Forgets what the local server said about its model. For tests. */
+export function resetLocalLoadedCache(): void {
+  loadedCache.clear();
+}
+
+/**
+ * `localModelLoaded`, remembered for 30 s per process so the common case (the model is warm) adds no
+ * round trip to a reply. A successful local reply says the model is loaded; a failed or timed-out one
+ * forgets the answer, so the next request asks again.
+ */
+async function localLoaded(cfg: ProviderConfig, fetchImpl: typeof fetch): Promise<boolean | null> {
+  const key = `${cfg.psUrl}|${cfg.model}`;
+  const hit = loadedCache.get(key);
+  if (hit && Date.now() - hit.at < LOADED_CACHE_MS) return hit.loaded;
+  const loaded = await localModelLoaded(cfg, fetchImpl);
+  loadedCache.set(key, { loaded, at: Date.now() });
+  return loaded;
+}
+
+function rememberLocal(cfg: ProviderConfig, loaded: boolean | null): void {
+  const key = `${cfg.psUrl}|${cfg.model}`;
+  if (loaded === null) loadedCache.delete(key);
+  // A reply from a model already known to be loaded changes nothing, so the 30 s still run from the last check.
+  else if (loadedCache.get(key)?.loaded !== loaded) loadedCache.set(key, { loaded, at: Date.now() });
 }
 
 async function firstContent(stream: AsyncGenerator<string>, deadline: number): Promise<string | null> {
@@ -218,7 +318,12 @@ export async function streamCompletion(
     }
     // The local model gets at least LOCAL_FIRST_TOKEN_MS, even when the caller asks for the cloud's 1.5 s.
     const asked = opts.firstTokenTimeoutMs ?? 1500;
-    const timeoutMs = cfg.firstTokenMs ?? (id === "local" ? Math.max(asked, LOCAL_FIRST_TOKEN_MS) : asked);
+    let timeoutMs = cfg.firstTokenMs ?? (id === "local" ? Math.max(asked, LOCAL_FIRST_TOKEN_MS) : asked);
+    // A model the server has unloaded takes much longer to answer once; waiting for it is better than
+    // giving up and showing "paused". The longer of the two budgets applies while it is not loaded.
+    if (id === "local" && cfg.coldFirstTokenMs && (await localLoaded(cfg, fetchImpl)) === false) {
+      timeoutMs = Math.max(timeoutMs, cfg.coldFirstTokenMs);
+    }
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
@@ -242,6 +347,7 @@ export async function streamCompletion(
         if (res.status === 429) opts.cooldown?.block(id, retryAfterMs(res.headers.get("retry-after")));
         else if (await modelIsGone(res)) opts.deadModels?.block(id, DEAD_MODEL_MS);
         opts.signal?.removeEventListener("abort", onAbort);
+        if (id === "local") rememberLocal(cfg, null);
         failures.push(`${id}: HTTP ${res.status}`);
         controller.abort();
         continue;
@@ -251,13 +357,18 @@ export async function streamCompletion(
       if (first === null) {
         opts.signal?.removeEventListener("abort", onAbort);
         failures.push(`${id}: no first token in ${timeoutMs} ms`);
-        if (id === "local") opts.cooldown?.block(id, LOCAL_DOWN_MS);
+        if (id === "local") {
+          opts.cooldown?.block(id, LOCAL_DOWN_MS);
+          rememberLocal(cfg, null);
+        }
         // Abort first so the pending read fails; never await return() on a stalled stream.
         controller.abort();
         stream.return(undefined).catch(() => {});
         continue;
       }
       clearTimeout(timer);
+      // It answered, so it is in memory now.
+      if (id === "local") rememberLocal(cfg, true);
       return { provider: id, deltas: contentOnly(first, stream, opts.idleTimeoutMs ?? 4000, () => controller.abort()) };
     } catch (err) {
       opts.signal?.removeEventListener("abort", onAbort);
@@ -268,7 +379,10 @@ export async function streamCompletion(
       if (opts.signal?.aborted) throw new AllProvidersFailedError("client aborted");
       failures.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);
       // The local server timed out or refused the connection: leave it alone for a while.
-      if (id === "local") opts.cooldown?.block(id, LOCAL_DOWN_MS);
+      if (id === "local") {
+        opts.cooldown?.block(id, LOCAL_DOWN_MS);
+        rememberLocal(cfg, null);
+      }
     } finally {
       clearTimeout(timer);
     }

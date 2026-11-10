@@ -17,6 +17,8 @@ export interface RequestInput {
   context: ConversationContext;
   /** The conversation apart from the line being answered, oldest first. Only the last HISTORY_TURNS are sent. */
   history?: readonly HistoryTurn[];
+  /** The id of the situation pack the person picked (doctor, pharmacy, ...), if any. */
+  situation?: string;
 }
 
 /** How many earlier turns the reply prompt sees (C3), and how much of each. */
@@ -46,6 +48,8 @@ export async function buildSuggestRequest(args: {
   pack: LanguagePack;
   input: RequestInput;
   simple: boolean;
+  /** The longest reply the person can take in today. It can shorten the language pack's limit, never lengthen it. */
+  maxWords?: number;
 }): Promise<{ body: SuggestRequestBody; sources: ValidationSources }> {
   const { memory, pack, simple } = args;
   const { mode, typed, partnerSaid, context } = clampInput(args.input);
@@ -61,8 +65,9 @@ export async function buildSuggestRequest(args: {
     notes: notes.map((n) => ({ id: n.id, text: n.text.slice(0, 300) })),
     examples: memory.styleExamples(query, 5).map((e) => e.slice(0, 200)),
     reactions: pack.reactions,
-    maxWords: simple ? pack.simpleMaxWords : pack.maxWords,
+    maxWords: Math.min(args.maxWords ?? Infinity, simple ? pack.simpleMaxWords : pack.maxWords),
     history,
+    ...(args.input.situation ? { pack: args.input.situation } : {}),
   };
   const sources: ValidationSources = {
     notes: new Map(notes.map((n) => [n.id, n.text])),
@@ -70,6 +75,7 @@ export async function buildSuggestRequest(args: {
     typed,
     context: line,
     history: history.map((t) => t.text).join("\n"),
+    ownLines: history.filter((t) => t.speaker === "user").map((t) => t.text).join("\n"),
   };
   return { body, sources };
 }

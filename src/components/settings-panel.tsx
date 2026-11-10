@@ -1,10 +1,20 @@
 "use client";
 
-import { CAPTION_SIZES, FLOOR_TONES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import type { ReactNode } from "react";
+import type { AbilityProfile } from "@/harness/ability/types";
+import { CAPTION_SIZES, FLOOR_TONES, THEMES, type CaptionSize, type FloorTone, type ThemeChoice } from "@/lib/settings";
+import type { EmergencyCard } from "@/harness/emergency/store";
+import { InputSettings } from "@/harness/input/input-settings";
+import { AbilityFields } from "./ability-setup";
+import { EmergencyEditor } from "./emergency-editor";
 import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
+import type { EngineChoice } from "@/lib/voice/choices";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
+import { SiteLinks } from "./site-footer";
 import { secondaryButton } from "./ui";
+import { ResearchSection } from "./research/research-section";
+import type { KeyValue } from "@/lib/profiles/kv";
 import { WhatLeavesDevice } from "./what-leaves-device";
 import { YourNumbers } from "./your-numbers";
 
@@ -35,6 +45,50 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Stop speaking, or clear the text box"],
 ];
 
+/** A short choice shown as joined segments. They are still radio buttons: arrow keys, names and the screen reader's "1 of n" all work. */
+function Segmented<T extends string>({
+  legend,
+  name,
+  value,
+  order,
+  labels,
+  onChange,
+  describedBy,
+  children,
+}: {
+  legend: string;
+  name: string;
+  value: T;
+  /** The segments, in the order shown. */
+  order: readonly T[];
+  labels: Record<T, string>;
+  onChange: (next: T) => void;
+  describedBy?: string;
+  children?: ReactNode;
+}) {
+  const legendId = `${name}-legend`;
+  // A group, not a fieldset: a fieldset puts its padding under its legend, which breaks the rhythm between sections.
+  return (
+    <div role="group" aria-labelledby={legendId} aria-describedby={describedBy} className="flex flex-col gap-2">
+      <p id={legendId} className="mb-1 text-label font-bold">
+        {legend}
+      </p>
+      <div className="grid gap-1 rounded-card border border-edge bg-ground p-1" style={{ gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))` }}>
+        {order.map((k) => (
+          <label
+            key={k}
+            className="relative grid min-h-14 cursor-pointer place-items-center rounded-control px-1 text-center text-label leading-5 font-bold has-[:checked]:bg-ink has-[:checked]:text-ground has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue"
+          >
+            <input type="radio" name={name} value={k} checked={value === k} onChange={() => onChange(k)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+            {labels[k]}
+          </label>
+        ))}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 interface Props {
   theme: ThemeChoice;
   digitKeys: boolean;
@@ -43,8 +97,21 @@ interface Props {
   joinLines: boolean;
   floorTone: FloorTone;
   autoHold: boolean;
+  /** Buzz when they speak. The switch shows only with onBuzz. */
+  buzz?: boolean;
   captionSize: CaptionSize;
-  simpleLanguage: boolean;
+  /** The open profile's abilities. The Abilities section shows only when this and onAbility are given (not in a demo). */
+  ability?: AbilityProfile;
+  /** Where the open profile's record lives, for the Research study section. It shows only with this and `ability` (not in a demo). */
+  research?: { profileId: string | null; kv?: KeyValue };
+  /** The open profile's emergency card. The editor shows only when this and onEmergency are given (not in a demo). */
+  emergency?: EmergencyCard;
+  onEmergency?: (card: EmergencyCard) => void;
+  /** Whose card it is (the profile id): the editor starts afresh when it changes, so one profile's draft never carries to another. */
+  emergencyFor?: string;
+  /** The stored card could not be read: the editor stays away (saving would replace it) and this offers another try. */
+  emergencyUnreadable?: boolean;
+  onEmergencyRetry?: () => void;
   metricsLog: boolean;
   /** The last 7 days of the timing log; null until it has been read. */
   stats: MetricsSummary | null;
@@ -52,6 +119,8 @@ interface Props {
   gaps: number[];
   voiceLabel?: string;
   voiceBasic?: boolean;
+  /** Where the voice is made; missing means OnBeat's voice service. */
+  voiceEngine?: EngineChoice;
   onVoice?: () => void;
   onTheme: (theme: ThemeChoice) => void;
   onDigitKeys: (on: boolean) => void;
@@ -60,8 +129,9 @@ interface Props {
   onJoinLines: (on: boolean) => void;
   onFloorTone: (tone: FloorTone) => void;
   onAutoHold: (on: boolean) => void;
+  onBuzz?: (on: boolean) => void;
   onCaptionSize: (size: CaptionSize) => void;
-  onSimpleLanguage: (on: boolean) => void;
+  onAbility?: (next: AbilityProfile) => void;
   onMetricsLog: (on: boolean) => void;
   onClearStats: () => void;
 }
@@ -74,13 +144,21 @@ export function SettingsPanel({
   joinLines,
   floorTone,
   autoHold,
+  buzz = false,
   captionSize,
-  simpleLanguage,
+  ability,
+  research,
+  emergency,
+  onEmergency,
+  emergencyFor,
+  emergencyUnreadable,
+  onEmergencyRetry,
   metricsLog,
   stats,
   gaps,
   voiceLabel,
   voiceBasic,
+  voiceEngine = "server",
   onVoice,
   onTheme,
   onDigitKeys,
@@ -89,51 +167,21 @@ export function SettingsPanel({
   onJoinLines,
   onFloorTone,
   onAutoHold,
+  onBuzz,
   onCaptionSize,
-  onSimpleLanguage,
+  onAbility,
   onMetricsLog,
   onClearStats,
 }: Props) {
   return (
-    <div className="flex flex-col gap-6">
-      <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-label font-bold">Theme</legend>
-        {(Object.keys(THEME_LABELS) as ThemeChoice[]).map((t) => (
-          <label
-            key={t}
-            className="flex min-h-12 cursor-pointer items-center gap-3 text-body"
-          >
-            <input
-              type="radio"
-              name="theme"
-              value={t}
-              checked={theme === t}
-              onChange={() => onTheme(t)}
-              className="size-6 shrink-0 accent-ink"
-            />
-            {THEME_LABELS[t]}
-          </label>
-        ))}
-      </fieldset>
-      <fieldset className="flex flex-col gap-1" aria-describedby="caption-size-hint">
-        <legend className="mb-1 text-label font-bold">Caption size</legend>
-        {CAPTION_SIZES.map((size) => (
-          <label key={size} className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-            <input
-              type="radio"
-              name="caption-size"
-              value={size}
-              checked={captionSize === size}
-              onChange={() => onCaptionSize(size)}
-              className="size-6 shrink-0 accent-ink"
-            />
-            {SIZE_LABELS[size]}
-          </label>
-        ))}
+    // Hairlines between the groups, and one rhythm: 24 px above and below each.
+    <div className="flex flex-col divide-y divide-edge [&>*]:py-6 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+      <Segmented legend="Theme" name="theme" value={theme} order={THEMES} labels={THEME_LABELS} onChange={onTheme} />
+      <Segmented legend="Caption size" name="caption-size" value={captionSize} order={CAPTION_SIZES} labels={SIZE_LABELS} onChange={onCaptionSize} describedBy="caption-size-hint">
         <p id="caption-size-hint" className="text-label text-muted">
           Changes the other person&apos;s captions and the lines in the conversation.
         </p>
-      </fieldset>
+      </Segmented>
       {onVoice && (
         <div className="flex flex-col gap-1">
           <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2">
@@ -156,13 +204,16 @@ export function SettingsPanel({
             </p>
           )}
           <p className="text-label text-muted">
-            Lines you say are sent through OnBeat to our voice service to be
-            spoken. They aren&apos;t stored.
+            {voiceEngine === "server"
+              ? "Lines you say are sent through OnBeat to our voice service to be spoken. They aren't stored."
+              : "Lines you say are spoken on this device. They aren't sent to our voice service."}
           </p>
         </div>
       )}
-      <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-label font-bold">Tone of the quick lines</legend>
+      <div role="group" aria-labelledby="floor-tone-legend" className="flex flex-col gap-1">
+        <p id="floor-tone-legend" className="mb-1 text-label font-bold">
+          Tone of the quick lines
+        </p>
         {FLOOR_TONES.map((tone) => (
           <div key={tone} className="flex flex-col">
             <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
@@ -182,7 +233,7 @@ export function SettingsPanel({
             </p>
           </div>
         ))}
-      </fieldset>
+      </div>
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
@@ -198,21 +249,56 @@ export function SettingsPanel({
           If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
         </p>
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-          <input
-            type="checkbox"
-            checked={simpleLanguage}
-            onChange={(e) => onSimpleLanguage(e.target.checked)}
-            aria-describedby="simple-language-hint"
-            className="size-6 shrink-0 accent-ink"
-          />
-          Fewer, simpler replies
-        </label>
-        <p id="simple-language-hint" className="text-label text-muted">
-          Replies are kept to fewer words, so there is less to read.
-        </p>
-      </div>
+      {onBuzz && (
+        <div className="flex flex-col gap-1">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+            <input type="checkbox" checked={buzz} onChange={(e) => onBuzz(e.target.checked)} aria-describedby="buzz-hint" className="size-6 shrink-0 accent-ink" />
+            Buzz when they speak
+          </label>
+          <p id="buzz-hint" className="text-label text-muted">
+            Your phone buzzes for each new line from the other person. Some phones can&apos;t buzz from a web page.
+          </p>
+        </div>
+      )}
+      {ability && onAbility && (
+        <section aria-labelledby="abilities-heading" className="flex flex-col gap-4">
+          <h2 id="abilities-heading" className="text-label font-bold">
+            Abilities
+          </h2>
+          <div className="flex flex-col gap-1">
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+              <input
+                type="checkbox"
+                checked={ability.reading !== "full"}
+                onChange={(e) => onAbility({ ...ability, reading: e.target.checked ? "short" : "full" })}
+                aria-describedby="simple-language-hint"
+                className="size-6 shrink-0 accent-ink"
+              />
+              Fewer, simpler replies
+            </label>
+            <p id="simple-language-hint" className="text-label text-muted">
+              Replies are kept to fewer words, so there is less to read.
+            </p>
+          </div>
+          <p className="text-label text-muted">OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
+          <AbilityFields value={ability} onChange={onAbility} idPrefix="settings-ability" />
+          <InputSettings input={ability.input} />
+        </section>
+      )}
+      {emergency && onEmergency && <EmergencyEditor key={emergencyFor} card={emergency} onSave={onEmergency} />}
+      {!emergency && emergencyUnreadable && onEmergencyRetry && (
+        <section aria-labelledby="emergency-unreadable" className="flex flex-col gap-3">
+          <h2 id="emergency-unreadable" className="text-label font-bold">
+            Emergency card
+          </h2>
+          <p role="alert" className="text-body font-bold">
+            Couldn&apos;t open your emergency card. Try again.
+          </p>
+          <button type="button" onClick={onEmergencyRetry} className={`${secondaryButton} self-start`}>
+            Try again
+          </button>
+        </section>
+      )}
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
@@ -276,7 +362,14 @@ export function SettingsPanel({
         </p>
       </div>
       <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
-      <WhatLeavesDevice />
+      {ability && research && <ResearchSection profileId={research.profileId} kv={research.kv} ability={ability} />}
+      <WhatLeavesDevice voice={voiceEngine} />
+      <section aria-labelledby="about-onbeat-heading" className="flex flex-col gap-2">
+        <h2 id="about-onbeat-heading" className="text-label font-bold">
+          About OnBeat
+        </h2>
+        <SiteLinks newTab feedback />
+      </section>
       <div className="flex flex-col gap-2">
         <h2 className="text-label font-bold">Keyboard shortcuts</h2>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-label">

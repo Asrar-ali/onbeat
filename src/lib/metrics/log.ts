@@ -1,3 +1,4 @@
+import { getStudy } from "@/harness/research/study";
 import { getSettings } from "@/lib/settings";
 import { sanitizeEvent, type MetricEvent } from "./events";
 import { addEvent } from "./store";
@@ -14,6 +15,8 @@ export function metricsActive(): boolean {
  */
 export function logEvent(event: MetricEvent): void {
   if (!metricsActive()) return;
-  const clean = sanitizeEvent(event);
+  // In a research study each event carries the study code (and so can be told apart from the rest).
+  const study = getStudy();
+  const clean = sanitizeEvent(study ? { ...event, study: study.code } : event);
   if (clean) void addEvent(clean);
 }

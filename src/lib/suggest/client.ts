@@ -8,6 +8,9 @@ import { createObjectSplitter, parseObject, type ParsedLine, type SuggestRequest
 import { buildSuggestRequest, clampHistory, clampInput, type RequestInput } from "./request";
 import { fetchWithSession } from "@/lib/session-client";
 import { guardReactions, guardReplies, HOLD_ON_REPLY, isSensitiveQuestion } from "./guard";
+import { notSureReplies } from "./local-answers";
+import { routeFor } from "@/harness/packs/packs";
+import { shapeReplies } from "./shape";
 import { isNearDuplicate, knownNoteIds, validateReply, type ValidationSources } from "./validate";
 
 export interface SuggestInput extends RequestInput {
@@ -46,7 +49,8 @@ interface Deps {
   pack: LanguagePack;
   fetchImpl?: typeof fetch;
   endpoint?: string;
-  simpleLanguage?: () => boolean;
+  /** The longest reply allowed right now, read at each request (see the capacity mode). */
+  maxWords?: () => number | undefined;
   budget?: RequestBudget;
 }
 
@@ -85,7 +89,7 @@ export class SuggestClient {
   async request(input: SuggestInput, onUpdate: (u: SuggestUpdate) => void): Promise<SuggestUpdate | null> {
     const clamped = clampInput(input);
     const { memory, pack } = this.deps;
-    const simple = this.deps.simpleLanguage?.() ?? false;
+    const maxWords = this.deps.maxWords?.();
     const line = contextLine(clamped.context, (id) => memory.getNote(id));
     const key = JSON.stringify([
       clamped.mode,
@@ -93,7 +97,8 @@ export class SuggestClient {
       normalize(clamped.partnerSaid.trim()),
       clamped.context.placeId ?? "",
       clamped.context.partnerId ?? "",
-      simple,
+      maxWords ?? null,
+      input.situation ?? null,
       line,
       clampHistory(input.history).map((t) => [t.speaker, normalize(t.text.trim())]),
     ]);
@@ -115,7 +120,7 @@ export class SuggestClient {
     const generation = this.generation;
     const isCurrent = () => generation === this.generation && !controller.signal.aborted;
 
-    const { body, sources } = await buildSuggestRequest({ memory, pack, input: clamped, simple });
+    const { body, sources } = await buildSuggestRequest({ memory, pack, input: clamped, simple: false, maxWords });
     if (!isCurrent()) return null;
 
     let outcome = await this.stream(body, sources, controller, isCurrent, onUpdate);
@@ -168,6 +173,7 @@ export class SuggestClient {
     let replies: Reply[] = [];
     let reactions: Reaction[] = [];
     let invalid = 0;
+    let dropped = 0;
 
     const handle = (parsed: ParsedLine) => {
       if (parsed.kind === "invalid") {
@@ -178,9 +184,12 @@ export class SuggestClient {
         // On a health, identity or consent question, no chip answers yes, no or agree.
         reactions = guardReactions(parsed.ids.map((id) => reactionsById.get(id)).filter((r): r is Reaction => !!r), sources.partnerSaid, this.deps.pack).slice(0, 2);
       } else {
-        if (replies.length >= 3) return;
+        if (accepted.length >= 3) return;
         const valid = validateReply({ text: parsed.text, noteIds: parsed.noteIds }, sources).ok;
-        if (!valid && !sensitive) return;
+        if (!valid && !sensitive) {
+          dropped++;
+          return;
+        }
         // Ids the model made up are dropped from what the reply cites.
         const noteIds = valid ? knownNoteIds(parsed.noteIds, sources) : [];
         const noteTexts = Object.fromEntries(noteIds.map((id) => [id, sources.notes.get(id) ?? ""]));
@@ -188,7 +197,7 @@ export class SuggestClient {
         if (accepted.some((r) => isNearDuplicate(r.text, reply.text))) return;
         accepted.push(reply);
         // Unbacked answers to such a question become "One moment, let me type that.", shown once.
-        replies = guardReplies(accepted, sources).slice(0, 3);
+        replies = shapeReplies(guardReplies(accepted, sources).slice(0, 3), sources.partnerSaid, sources.typed, routeFor(body.pack).health);
       }
       if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
     };
@@ -230,6 +239,11 @@ export class SuggestClient {
       }
     }
     if (complete) splitter.flush();
+    // Everything the model offered was dropped (an unbacked detail, or only stall lines): say so, don't show nothing.
+    if (complete && replies.length === 0 && sources.partnerSaid.trim() && (dropped > 0 || accepted.length > 0)) {
+      replies = notSureReplies();
+      if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
+    }
     return { replies, reactions, invalid, provider: res.headers.get("x-onbeat-provider") ?? undefined, complete };
   }
 }

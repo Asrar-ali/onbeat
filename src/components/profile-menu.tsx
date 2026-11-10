@@ -1,8 +1,31 @@
 "use client";
 
-import { CaretDown, List, UserCircle } from "@phosphor-icons/react";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  ArrowsClockwise,
+  CaretDown,
+  ChatCircleDots,
+  ClockCounterClockwise,
+  DownloadSimple,
+  Flask,
+  GearSix,
+  Lightbulb,
+  List,
+  Notebook,
+  PencilSimple,
+  Play,
+  Scroll,
+  SpeakerHigh,
+  Trash,
+  UploadSimple,
+  UserCircle,
+  UserPlus,
+  UserSwitch,
+} from "@phosphor-icons/react";
+import { forwardRef, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { getStudy, subscribeStudy } from "@/harness/research/study";
+import { getStudyConfig } from "@/harness/research/study-config";
 import { NAME_MAX, type ProfileInfo } from "@/lib/profiles/registry";
+import type { MenuAction } from "./more-menu";
 import { Sheet } from "./sheet";
 import { fieldLabel, hint, primaryButton, secondaryButton, textField } from "./ui";
 
@@ -25,16 +48,58 @@ interface Props {
   /** Suggested notes waiting for review. */
   suggestionCount?: number;
   onSuggestions?: () => void;
-  onAssistant?: () => void;
+  /** Opens Settings at the Research study section. The row shows only when a study can be joined or the person is in one. */
+  onResearch?: () => void;
+  /** Opens the scripts: things to say, prepared on a good day. */
+  onScripts?: () => void;
+  /** Your record: what you said and what you let OnBeat do. */
+  onRecord?: () => void;
   /** Phones: the toggle shows ☰ only (its name stays the profile's) and the menu rises from the bottom as a sheet. */
   compact?: boolean;
   /** Phones: Settings lives in this menu instead of behind a gear. */
   onSettings?: () => void;
+  /** Phones: the entries that sit under "More" in a wider bar (Ask, Read a letter, Share) live at the top of this menu. */
+  extras?: MenuAction[];
+  /** Something going on that the menu’s button should say in its name and show (sharing on their phone). */
+  note?: string;
   /** Phones: New conversation lives in this menu, asked about first. Left out when there is nothing to clear. */
   onNewConversation?: () => void;
 }
 
-const item = `${secondaryButton} w-full text-left`;
+/** A row of a grouped list: 56 px tall, an icon, its name, and an optional caption at the right. */
+const row =
+  "relative flex min-h-14 w-full items-center gap-3 border-b border-edge bg-raised px-4 text-left text-body font-bold first:rounded-t-card last:rounded-b-card last:border-b-0 hover:bg-ground disabled:opacity-60";
+
+const Row = forwardRef<HTMLButtonElement, { icon: ReactNode; caption?: string; children: ReactNode } & Omit<ComponentProps<"button">, "children">>(function Row(
+  { icon, caption, children, ...rest },
+  ref,
+) {
+  return (
+    <button ref={ref} type="button" {...rest} className={row}>
+      <span aria-hidden="true" className="grid shrink-0 place-items-center">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</span>
+      {caption && <span className="max-w-[45%] shrink-0 text-right text-label font-medium text-muted [overflow-wrap:anywhere]">{caption}</span>}
+    </button>
+  );
+});
+
+/** One titled group of rows. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="flex flex-col gap-2">
+      <h3 aria-hidden="true" className="px-1 text-label font-bold text-muted">
+        {title}
+      </h3>
+      <div className="flex flex-col rounded-card border border-edge">{children}</div>
+    </div>
+  );
+}
+
+const ICON = 22;
+/** The entries that are about getting help; the rest of the shortcuts are about talking. */
+const HELP_IDS = new Set(["ask", "read"]);
 
 export function ProfileMenu(props: Props) {
   const { profiles, activeId, demoName } = props;
@@ -48,8 +113,14 @@ export function ProfileMenu(props: Props) {
   const others = profiles.filter((p) => p.id !== activeId || demoName);
   const label = demoName ? `Demo: ${demoName}` : (active?.name ?? "Profiles");
   const count = props.suggestionCount ?? 0;
+  const helpExtras = (props.extras ?? []).filter((a) => HELP_IDS.has(a.id));
+  const talkExtras = (props.extras ?? []).filter((a) => !HELP_IDS.has(a.id));
+  // The Research row is for a person who can join a study (the lab has set it up) or is already in one.
+  const inStudy = useSyncExternalStore(subscribeStudy, () => getStudy() !== null, () => false);
+  const showResearch = Boolean(props.onResearch) && (inStudy || getStudyConfig() !== null);
   // Named in full here: a visually hidden span next to the name gets a stray space before its comma in Chromium.
-  const toggleName = count > 0 ? `${label}, ${count} suggested ${count === 1 ? "note" : "notes"}` : undefined;
+  const toggleName = [count > 0 ? `${count} suggested ${count === 1 ? "note" : "notes"}` : null, props.note ?? null].filter(Boolean).join(", ");
+  const ariaLabel = toggleName ? `${label}, ${toggleName}` : undefined;
 
   // Going back from a step puts focus on the button that opened it.
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -104,11 +175,14 @@ export function ProfileMenu(props: Props) {
       <button
         ref={toggleRef}
         type="button"
-        aria-label={toggleName}
+        aria-label={ariaLabel}
         aria-expanded={open}
         aria-controls={`${id}-panel`}
+        // A switch hears "Menu", not the person's name.
+        data-scan-label="Menu"
+        data-scan-menu-button=""
         onClick={() => (open ? close(false) : setOpen(true))}
-        className={`flex min-h-12 max-w-full items-center gap-2 rounded-full border-2 border-edge bg-raised px-4 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink sm:max-w-[16rem] sm:text-body ${props.compact ? "min-w-12 justify-center px-3" : ""}`}
+        className={`flex min-h-12 max-w-full items-center gap-2 rounded-full border-2 ${props.note ? "border-ink" : "border-edge"} bg-raised px-4 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink sm:max-w-[16rem] sm:text-body ${props.compact ? "min-w-12 justify-center px-3" : ""}`}
       >
         {props.compact ? <List aria-hidden="true" size={22} className="shrink-0" /> : <UserCircle aria-hidden="true" size={22} className="shrink-0" />}
         <span className={props.compact ? "sr-only" : "truncate"}>{label}</span>
@@ -128,6 +202,7 @@ export function ProfileMenu(props: Props) {
           }}
           title={label}
           closeLabel="Close menu"
+          closeScansLast
         >
           <div
             id={`${id}-panel`}
@@ -147,9 +222,14 @@ export function ProfileMenu(props: Props) {
         open && (
           <div
             id={`${id}-panel`}
-            className="absolute top-full right-0 z-20 mt-2 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 rounded-control border-2 border-edge bg-surface p-4 shadow-tray"
+            data-scan-menu=""
+            className="absolute top-full right-0 z-20 mt-2 flex popover-scroll w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 rounded-card border border-edge bg-surface p-4 shadow-tray"
           >
             {panel()}
+            {/* Last in the scan: a switch can always leave the menu. */}
+            <button type="button" onClick={() => close()} className={secondaryButton}>
+              Close menu
+            </button>
           </div>
         )
       )}
@@ -193,7 +273,7 @@ export function ProfileMenu(props: Props) {
           </form>
         ) : mode === "clear" && props.onNewConversation ? (
           <div className="flex flex-col gap-3">
-            <p className="text-body font-bold">Clear this conversation? It isn&apos;t saved anywhere.</p>
+            <p className="text-body font-bold">Clear this conversation? It&apos;s only kept in this tab for 15 minutes, in case the page reloads.</p>
             <div className="flex flex-wrap gap-3">
               <button type="button" onClick={() => act(props.onNewConversation!)} className={primaryButton}>
                 Clear
@@ -219,102 +299,139 @@ export function ProfileMenu(props: Props) {
           </div>
         ) : (
           <>
-            {props.onNewConversation && (
-              <button ref={clearButton} type="button" onClick={() => setMode("clear")} className={item}>
-                New conversation
-              </button>
-            )}
             {demoName && (
-              <>
+              <div className="flex flex-col gap-2">
                 <button type="button" onClick={() => act(props.onNew)} className={primaryButton}>
                   Set up your own profile
                 </button>
-                <button type="button" onClick={() => act(props.onDemo)} className={item}>
-                  Try another demo
-                </button>
-              </>
-            )}
-            {others.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h2 className={fieldLabel}>{demoName ? "Your profiles" : "Other profiles"}</h2>
-                {others.map((p) => (
-                  <button key={p.id} type="button" onClick={() => act(() => props.onSwitch(p.id))} className={item}>
-                    Switch to {p.name}
-                  </button>
-                ))}
+                <Group title="Demo">
+                  <Row icon={<Play size={ICON} />} onClick={() => act(props.onDemo)}>
+                    Try another demo
+                  </Row>
+                </Group>
               </div>
             )}
-            {!demoName && active && (
-              <>
-                <button type="button" onClick={() => act(props.onNotes)} className={item}>
-                  Your notes
-                </button>
-                {props.onVoice && (
-                  <button type="button" onClick={() => act(props.onVoice!)} className={item}>
-                    Voice: {props.voiceLabel}
-                  </button>
+            {(helpExtras.length > 0 || (!demoName && active && props.onScripts)) && (
+              <Group title="Help me">
+                {helpExtras.map((a) => (
+                  <Row key={a.id} icon={a.icon} onClick={() => {
+                      close(false);
+                      a.onSelect();
+                    }}>
+                    {a.label}
+                  </Row>
+                ))}
+                {!demoName && active && props.onScripts && (
+                  <Row icon={<Scroll size={ICON} />} onClick={() => act(props.onScripts!)}>
+                    Scripts
+                  </Row>
                 )}
-                {props.onAssistant && (
-                  <button type="button" onClick={() => act(props.onAssistant!)} className={item}>
-                    Assistant
-                  </button>
-                )}
-                {props.onSuggestions && (
-                  <button type="button" onClick={() => act(props.onSuggestions!)} className={item}>
-                    Suggested notes{count > 0 ? ` (${count})` : ""}
-                  </button>
-                )}
-                <button type="button" onClick={() => act(props.onNew)} className={item}>
-                  New profile
-                </button>
-                <div className="flex flex-col gap-1">
-                  <button type="button" onClick={() => act(props.onExport)} aria-describedby={`${id}-export-hint`} className={item}>
-                    Export this profile
-                  </button>
-                  <p id={`${id}-export-hint`} className={hint}>
-                    Saves a file you can import later or on another device.
-                  </p>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor={`${id}-import`} className={fieldLabel}>
-                    Import a profile
-                  </label>
-                  <input
-                    id={`${id}-import`}
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      close();
-                      props.onImport(file);
-                    }}
-                    className="min-h-12 max-w-full text-label file:mr-3 file:min-h-12 file:rounded-control file:border-2 file:border-ink/40 file:bg-surface file:px-4 file:font-bold file:text-ink"
-                  />
-                </div>
-                <button
-                  ref={renameButton}
-                  type="button"
-                  onClick={() => {
-                    setDraftName(active.name);
-                    setMode("rename");
-                  }}
-                  className={item}
-                >
-                  Rename
-                </button>
-                <button ref={deleteButton} type="button" onClick={() => setMode("delete")} className={item}>
-                  Delete this profile
-                </button>
-                <button type="button" onClick={() => act(props.onDemo)} className={item}>
-                  Try a demo
-                </button>
-              </>
+              </Group>
             )}
-            {props.onSettings && (
-              <button type="button" onClick={() => act(props.onSettings!)} className={item}>
-                Settings
-              </button>
+            {(talkExtras.length > 0 || props.onNewConversation || (!demoName && active)) && (
+              <Group title="Talk">
+                {props.onNewConversation && (
+                  <Row ref={clearButton} icon={<ChatCircleDots size={ICON} />} onClick={() => setMode("clear")}>
+                    New conversation
+                  </Row>
+                )}
+                {talkExtras.map((a) => (
+                  <Row key={a.id} icon={a.icon} onClick={() => {
+                      close(false);
+                      a.onSelect();
+                    }}>
+                    {a.label}
+                  </Row>
+                ))}
+                {!demoName && active && (
+                  <>
+                    <Row icon={<Notebook size={ICON} />} onClick={() => act(props.onNotes)}>
+                      Your notes
+                    </Row>
+                    {props.onSuggestions && (
+                      <Row icon={<Lightbulb size={ICON} />} onClick={() => act(props.onSuggestions!)}>
+                        Suggested notes{count > 0 ? ` (${count})` : ""}
+                      </Row>
+                    )}
+                    {props.onVoice && (
+                      <Row icon={<SpeakerHigh size={ICON} />} caption={props.voiceLabel} aria-label={`Voice: ${props.voiceLabel}`} onClick={() => act(props.onVoice!)}>
+                        Voice
+                      </Row>
+                    )}
+                    {props.onRecord && (
+                      <Row icon={<ClockCounterClockwise size={ICON} />} onClick={() => act(props.onRecord!)}>
+                        Your record
+                      </Row>
+                    )}
+                  </>
+                )}
+              </Group>
+            )}
+            {(props.onSettings || others.length > 0 || (!demoName && active)) && (
+              <Group title="Settings">
+                {props.onSettings && (
+                  <Row icon={<GearSix size={ICON} />} onClick={() => act(props.onSettings!)}>
+                    Settings
+                  </Row>
+                )}
+                {!demoName && active && showResearch && (
+                  <Row icon={<Flask size={ICON} />} onClick={() => act(props.onResearch!)}>
+                    Research study
+                  </Row>
+                )}
+                {others.map((p) => (
+                  <Row key={p.id} icon={<UserSwitch size={ICON} />} onClick={() => act(() => props.onSwitch(p.id))}>
+                    Switch to {p.name}
+                  </Row>
+                ))}
+                {!demoName && active && (
+                  <>
+                    <Row icon={<UserPlus size={ICON} />} onClick={() => act(props.onNew)}>
+                      New profile
+                    </Row>
+                    <Row
+                      ref={renameButton}
+                      icon={<PencilSimple size={ICON} />}
+                      onClick={() => {
+                        setDraftName(active.name);
+                        setMode("rename");
+                      }}
+                    >
+                      Rename
+                    </Row>
+                    <Row icon={<DownloadSimple size={ICON} />} onClick={() => act(props.onExport)} aria-describedby={`${id}-export-hint`}>
+                      Export this profile
+                    </Row>
+                    <label htmlFor={`${id}-import`} className={`${row} cursor-pointer has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue`}>
+                      <UploadSimple aria-hidden="true" size={ICON} className="shrink-0" />
+                      <span className="min-w-0 flex-1">Import a profile</span>
+                      <input
+                        id={`${id}-import`}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          close();
+                          props.onImport(file);
+                        }}
+                        className="absolute inset-0 size-full cursor-pointer opacity-0"
+                      />
+                    </label>
+                    <Row icon={<ArrowsClockwise size={ICON} />} onClick={() => act(props.onDemo)}>
+                      Try a demo
+                    </Row>
+                    <Row ref={deleteButton} icon={<Trash size={ICON} />} onClick={() => setMode("delete")}>
+                      Delete this profile
+                    </Row>
+                  </>
+                )}
+              </Group>
+            )}
+            {!demoName && active && (
+              <p id={`${id}-export-hint`} className={hint}>
+                Export saves a file you can import later or on another device.
+              </p>
             )}
           </>
         )}

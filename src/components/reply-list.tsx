@@ -1,13 +1,19 @@
 "use client";
 
 import { Stop } from "@phosphor-icons/react";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCapacity } from "@/harness/ability/capacity-context";
+import { useScanHolding } from "@/harness/input/scan-context";
+import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import type { SuggestStatus } from "@/lib/conversation/reducer";
 import type { Reply } from "@/lib/types";
 import { CueLight } from "./cue-light";
 
 /** Room kept for this many replies, so the list doesn't change height as they come and go. */
 const SLOTS = 3;
+/** A reply row is the tap target plus its padding: 44 px gives the usual 4rem (64 px). */
+const ROW_PADDING = 20;
+const ROW_GAP = 12;
 
 interface Props {
   replies: Reply[];
@@ -15,7 +21,13 @@ interface Props {
   reserve?: boolean;
   speaking: string | null;
   status: SuggestStatus;
-  onSpeak: (text: string) => void;
+  /**
+   * The replies were made for an earlier line and new ones are on their way: shown dimmed, in place and
+   * at the same height, but they can't be chosen (UX-05).
+   */
+  stale?: boolean;
+  /** The reply itself comes with its text, so a reply held on screen after the list moved on is still known for what it was. */
+  onSpeak: (text: string, opts?: { reply?: Reply }) => void;
   onStop: () => void;
   /** A pointer or the keyboard reached a reply: its voice clip can be made ahead of the tap. */
   onPrefetch?: (text: string) => void;
@@ -23,59 +35,124 @@ interface Props {
   aside?: ReactNode;
   /** Shown under the cue row (your phrases). */
   below?: ReactNode;
+  /** How many replies there is room for (the capacity mode's option count). */
+  slots?: number;
+  /** The smallest tap target, in px (the capacity mode's target size). */
+  targetPx?: number;
 }
 
-export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies, reserve = false, speaking, status, onSpeak, onStop, onPrefetch, aside, below }, ref) {
+export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies: arrived, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, below, slots = SLOTS, targetPx = 44 }, ref) {
+  // While a switch's highlight is in the replies they stay as they were: new ones wait until it moves on, so a press never lands on a different reply.
+  const holding = useScanHolding("replies");
+  const [held, setHeld] = useState<Reply[] | null>(null);
+  if (holding && held === null && arrived.length > 0) setHeld(arrived);
+  else if (!holding && held !== null) setHeld(null);
+  const replies = holding && held ? held : arrived;
+  const rowPx = targetPx + ROW_PADDING;
+  // The usual size is left to the classes, so the layout is exactly what it was.
+  const sized = slots !== SLOTS || targetPx !== 44;
+  const rowStyle = targetPx !== 44 ? { minHeight: rowPx } : undefined;
+  // One hand: the replies are in the half of the screen that hand reaches.
+  const hand = useCapacity().adaptation.oneHand;
+  // A reply that has focus when it goes stale becomes disabled and the browser drops focus: keep it on the list instead, so a keyboard user is not sent back to the top of the page.
+  const own = useRef<HTMLElement | null>(null);
+  const hadFocus = useRef(false);
+  const setRef = useCallback(
+    (node: HTMLElement | null) => {
+      own.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    const dropped = active === null || active === document.body || (active instanceof HTMLButtonElement && active.disabled);
+    if (stale && hadFocus.current && dropped) own.current?.focus({ preventScroll: true });
+    if (!stale) hadFocus.current = false;
+  }, [stale]);
   return (
-    <section ref={ref} id="replies" tabIndex={-1} aria-labelledby="replies-heading" className="flex flex-col gap-3 outline-none">
+    <section
+      ref={setRef}
+      onFocusCapture={(e) => {
+        hadFocus.current = e.target instanceof HTMLElement && e.target.closest("ol") !== null;
+      }}
+      onBlurCapture={(e) => {
+        // Focus moved on to something else (not dropped by a button being disabled).
+        if (e.relatedTarget !== null) hadFocus.current = false;
+      }}
+      id="replies"
+      tabIndex={-1}
+      aria-labelledby="replies-heading"
+      className="flex flex-col gap-3 outline-none"
+    >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3">
         <h2 id="replies-heading" className="sr-only">
           Replies
         </h2>
         <CueLight status={status} />
-        <div className="ml-auto">{aside}</div>
+        <div className="ml-auto">
+          <ScanRegion group="replies" order={100}>
+            {aside}
+          </ScanRegion>
+        </div>
       </div>
-      {below}
+      <ScanRegion group="replies" order={101}>
+        {below}
+      </ScanRegion>
       {replies.length === 0 ? (
         // min-h: three 4rem slots and the gaps between them.
-        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem]" : ""}`}>Replies show up here when someone talks to you, or as you type.</p>
+        <p className={`text-body text-muted ${reserve ? "min-h-[13.5rem] max-sm:[@media(height<700px)]:min-h-[12rem] sm:min-h-[15rem]" : "max-sm:[@media(height<700px)]:hidden"}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>Replies show up here when someone talks to you, or as you type.</p>
       ) : (
-        <ol className="flex flex-col gap-3">
+        <ol
+          data-one-hand={hand ?? undefined}
+          aria-busy={stale || undefined}
+          data-stale={stale || undefined}
+          className={`flex flex-col gap-3 transition-opacity duration-150 ${stale ? "opacity-50" : ""} ${hand ? `w-3/4 min-w-0 ${hand === "right" ? "ml-auto" : "mr-auto"}` : ""}`}
+        >
           {replies.map((reply, i) => {
             const isSpeaking = speaking === reply.text;
             return (
               <li key={`${i}-${reply.text}`}>
-                <button
-                  type="button"
-                  aria-keyshortcuts={String(i + 1)}
+                <Selectable
+                  group="replies"
+                  order={i}
+                  label={reply.text}
+                  aria-keyshortcuts={stale ? undefined : String(i + 1)}
                   aria-label={isSpeaking ? `Stop saying: ${reply.text}` : undefined}
-                  onClick={() => (isSpeaking ? onStop() : onSpeak(reply.text))}
+                  // Disabled (so a switch or dwell skips it too) until replies for the current line arrive.
+                  disabled={stale}
+                  aria-disabled={stale || undefined}
+                  onSelect={() => (isSpeaking ? onStop() : onSpeak(reply.text, { reply }))}
                   // A touch also comes first as a pointer, a moment before the tap.
                   onPointerEnter={() => onPrefetch?.(reply.text)}
                   onFocus={() => onPrefetch?.(reply.text)}
-                  className={`reply-in flex min-h-16 w-full items-center gap-4 rounded-2xl border-2 px-4 py-3 text-left transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
+                  style={rowStyle}
+                  className={`reply-in flex min-h-16 max-sm:[@media(height<700px)]:min-h-14 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-card border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
                     isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
                   }`}
                 >
                   <span
                     aria-hidden="true"
                     className={`grid size-9 shrink-0 place-items-center rounded-full border-2 text-label font-bold ${
-                      isSpeaking ? "border-on-cue" : "border-transparent bg-ground text-ink"
+                      isSpeaking ? "border-on-cue" : "border-muted bg-ground text-ink"
                     }`}
                   >
                     {isSpeaking ? <Stop weight="fill" size={16} /> : i + 1}
                   </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-reply font-semibold break-words max-sm:text-body">{reply.text}</span>
-                    {reply.source === "phrase" && !isSpeaking && <span className="text-label text-muted">From your phrases</span>}
-                    {isSpeaking && <span className="text-label font-bold">Speaking. Tap to stop.</span>}
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-card font-semibold break-words">{reply.text}</span>
+                    {reply.source === "phrase" && <span className="text-label text-muted">From your phrases</span>}
+                    {reply.source === "notes" && <span className="text-label text-muted">From your notes</span>}
                   </span>
-                </button>
+                  {/* Read out, not shown: the card is exactly the same height while it speaks, so the replies below never move (UX-20). The stop icon and colour show it. */}
+                  {isSpeaking && <span className="sr-only">Speaking. Tap to stop.</span>}
+                </Selectable>
               </li>
             );
           })}
-          {Array.from({ length: Math.max(0, SLOTS - replies.length) }, (_, i) => (
-            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16" />
+          {Array.from({ length: Math.max(0, slots - replies.length) }, (_, i) => (
+            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 max-sm:[@media(height<700px)]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
           ))}
         </ol>
       )}

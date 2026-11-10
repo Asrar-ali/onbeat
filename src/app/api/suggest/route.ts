@@ -1,10 +1,12 @@
 import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder, streamCompletion } from "@/lib/server/providers";
 import { checkReply, claimCheckEndpoint } from "@/lib/server/claim-check";
 import { filterReplies } from "@/lib/server/claim-filter";
+import { compatibleOrder, logRoute, rankedFor, routeHints } from "@/harness/router/light";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { buildMessages } from "@/lib/suggest/prompt";
 import { SuggestRequestSchema } from "@/lib/suggest/protocol";
+import { routeFor } from "@/harness/packs/packs";
 
 const MAX_BODY_CHARS = 16_000;
 const limiter = createRateLimiter({ limit: 30, windowMs: 60_000 });
@@ -32,7 +34,15 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.success) return json({ error: "invalid_request" }, 400);
 
   const configs = providerConfigs();
-  const order = providerOrder(configs, parsed.data.preferProvider);
+  // The router decides which models may answer and in what order; with only local, Groq and Cloudflare set up
+  // that is local first, then Groq, then Cloudflare. Replies stream, so only the OpenAI-compatible ones can be used.
+  // A careful situation (doctor, physio, pharmacy, front desk) is answered by the stronger model: reply.careful.
+  const { task, health } = routeFor(parsed.data.pack);
+  const ranked = rankedFor(task, process.env, cooldown, { health });
+  let order = compatibleOrder(ranked);
+  // A retry after an unusable answer starts with the other cloud provider (still only among the allowed ones).
+  if (parsed.data.preferProvider) order = providerOrder(configs, parsed.data.preferProvider).filter((id) => order.includes(id));
+  const started = Date.now();
 
   try {
     const { provider, deltas } = await streamCompletion(buildMessages(parsed.data), {
@@ -42,9 +52,11 @@ export async function POST(request: Request): Promise<Response> {
       deadModels,
       signal: request.signal,
     });
+    logRoute(task, ranked.find((e) => e.provider === provider) ?? null, Date.now() - started, provider === order[0] ? "ok" : "fallback");
     const body = parsed.data;
+    // The reply check may call a cloud model; private mode keeps the words on this machine, so it checks only against a local one.
     const output =
-      process.env.CLAIM_CHECK === "on"
+      process.env.CLAIM_CHECK === "on" && !(routeHints().privateMode && !claimCheckEndpoint().local)
         ? filterReplies(deltas, (reply) =>
             checkReply(
               { reply, notes: body.notes.map((n) => n.text), partnerSaid: body.partnerSaid, typed: body.typed, contextLine: body.contextLine, phrases: body.examples },
@@ -78,7 +90,10 @@ export async function POST(request: Request): Promise<Response> {
       },
     });
   } catch (err) {
-    if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);
+    if (err instanceof AllProvidersFailedError) {
+      logRoute(task, null, Date.now() - started, "fail");
+      return json({ error: "unavailable" }, 503);
+    }
     throw err;
   }
 }

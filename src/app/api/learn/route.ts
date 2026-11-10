@@ -1,7 +1,8 @@
 import { LearnRequestSchema } from "@/lib/learning/protocol";
 import { learnFromBatch } from "@/lib/learning/server";
+import { compatibleOrder, rankedFor } from "@/harness/router";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
-import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder } from "@/lib/server/providers";
+import { AllProvidersFailedError, createCooldown, providerConfigs } from "@/lib/server/providers";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 
 /** 40 lines of 500 characters and 9 notes of 300 fit well under this. */
@@ -32,9 +33,11 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.success) return json({ error: "invalid_request" }, 400);
 
   const env = process.env;
-  const configs = providerConfigs({ ...env, GROQ_MODEL: env.LEARN_MODEL ?? env.GROQ_MODEL });
+  const effective = { ...env, GROQ_MODEL: env.LEARN_MODEL ?? env.GROQ_MODEL };
+  const configs = providerConfigs(effective);
+  const entries = rankedFor("notes.extract", effective, cooldown);
   try {
-    const proposals = await learnFromBatch(parsed.data, { order: providerOrder(configs), configs, cooldown, signal: request.signal });
+    const proposals = await learnFromBatch(parsed.data, { order: compatibleOrder(entries), entries, configs, cooldown, signal: request.signal, env: effective });
     return json({ proposals }, 200);
   } catch (err) {
     if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetLocalLoadedCache } from "@/lib/server/providers";
 import { POST } from "./route";
 
 const body = {
@@ -50,6 +51,8 @@ function erroringSseResponse(text: string): Response {
 }
 
 beforeEach(() => {
+  // What the local server said about its model is remembered per process; each test starts without it.
+  resetLocalLoadedCache();
   vi.stubEnv("GROQ_API_KEY", "test-groq");
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-cloudflare");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "acc");
@@ -97,7 +100,8 @@ describe("POST /api/suggest", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("x-onbeat-provider")).toBe("local");
     expect(await res.text()).toBe('{"reply":"Tea, please.","notes":[]}\n');
-    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    // The first call asks the local server whether the model is loaded (cold-start budget); the second is the reply.
+    expect(fetchMock.mock.calls.map((c) => String((c as unknown[])[0]))).toEqual(["http://127.0.0.1:11434/api/ps", "http://127.0.0.1:11434/v1/chat/completions"]);
   });
 
   it("checks claims on the local model too when CLAIM_CHECK is on", async () => {
@@ -115,8 +119,9 @@ describe("POST /api/suggest", () => {
     vi.stubGlobal("fetch", fetchMock);
     const res = await POST(req(body));
     expect(await res.text()).toBe('{"reply":"Tea, please.","notes":[]}\n');
-    expect(urls.every((u) => u === "http://127.0.0.1:11434/v1/chat/completions")).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Everything stays on the local server: the loaded-model check, the reply and the two claim checks.
+    expect(urls.every((u) => u.startsWith("http://127.0.0.1:11434/"))).toBe(true);
+    expect(urls.filter((u) => u.endsWith("/chat/completions"))).toHaveLength(3);
   });
 
   it("prefers cloudflare when asked", async () => {
@@ -206,5 +211,47 @@ describe("POST /api/suggest", () => {
     expect((await POST(req(body))).headers.get("x-onbeat-provider")).toBe("cloudflare");
     expect((await POST(req(body))).headers.get("x-onbeat-provider")).toBe("cloudflare");
     expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("groq"))).toHaveLength(1);
+  });
+});
+
+describe("POST /api/suggest in a situation pack", () => {
+  /** The router notes each decision as one JSON line on stdout when ROUTER_LOG=1. */
+  async function routed(data: unknown): Promise<{ status: number; tasks: string[] }> {
+    vi.stubEnv("ROUTER_LOG", "1");
+    const written: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse('{"reply":"Large, please.","notes":[]}' + "\n")));
+    try {
+      const res = await POST(req(data));
+      await res.text();
+      return { status: res.status, tasks: written.flatMap((w) => [...w.matchAll(/"route":"([a-z.]+)"/g)].map((m) => m[1])) };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("routes a pharmacy request as reply.careful", async () => {
+    expect(await routed({ ...body, pack: "pharmacy" })).toEqual({ status: 200, tasks: ["reply.careful"] });
+  });
+
+  it("routes the other careful packs the same way, and the café and no pack as reply.fast", async () => {
+    for (const pack of ["doctor", "physio", "front-desk"]) expect((await routed({ ...body, pack })).tasks, pack).toEqual(["reply.careful"]);
+    expect((await routed({ ...body, pack: "cafe" })).tasks).toEqual(["reply.fast"]);
+    expect((await routed(body)).tasks).toEqual(["reply.fast"]);
+  });
+
+  it("treats a pack it does not know as no pack", async () => {
+    expect(await routed({ ...body, pack: "unknown-pack" })).toEqual({ status: 200, tasks: ["reply.fast"] });
+  });
+
+  it("puts the careful style in the prompt it sends", async () => {
+    const fetchMock = vi.fn(async () => sseResponse('{"reply":"Large, please.","notes":[]}' + "\n"));
+    vi.stubGlobal("fetch", fetchMock);
+    await (await POST(req({ ...body, pack: "pharmacy" }))).text();
+    const sent = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(JSON.stringify(sent.messages)).toContain("Setting: Pharmacy. Be careful here");
   });
 });

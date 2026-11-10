@@ -101,3 +101,25 @@ describe("replyHistory", () => {
     expect(body.history?.map((t) => t.text)).toEqual(["Line 1.", "Line 2.", "Line 3.", "Line 4."]);
   });
 });
+
+describe("buildSuggestRequest maxWords", () => {
+  it("can shorten the language pack's limit and never lengthen it", async () => {
+    const memory = await MemoryStore.create();
+    const base = { memory, pack: en, input: { mode: "replies" as const, typed: "", partnerSaid: "Hi", context: { now: new Date(2026, 8, 29, 8) } }, simple: false };
+    expect((await buildSuggestRequest({ ...base, maxWords: 8 })).body.maxWords).toBe(8);
+    expect((await buildSuggestRequest({ ...base, maxWords: 25 })).body.maxWords).toBe(en.maxWords);
+    expect((await buildSuggestRequest(base)).body.maxWords).toBe(en.maxWords);
+  });
+});
+
+describe("buildSuggestRequest with a situation", () => {
+  it("sends the pack id in the body, and nothing when there is none", async () => {
+    const memory = await MemoryStore.create();
+    const input = { mode: "replies" as const, typed: "", partnerSaid: "Hi", context: { now: new Date(2026, 8, 29, 8) } };
+    const withPack = await buildSuggestRequest({ memory, pack: en, input: { ...input, situation: "pharmacy" }, simple: false });
+    expect(withPack.body.pack).toBe("pharmacy");
+    expect(SuggestRequestSchema.safeParse(withPack.body).success).toBe(true);
+    const without = await buildSuggestRequest({ memory, pack: en, input, simple: false });
+    expect(without.body).not.toHaveProperty("pack");
+  });
+});

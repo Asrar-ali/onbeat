@@ -7,7 +7,18 @@ const MODEL_LINES = [
   '{"reactions": ["mm-hmm", "thanks"]}',
 ].join("\n");
 
+/**
+ * An address of its own for each test. The server allows 30 new sessions per address per hour and counts every
+ * request with no x-forwarded-for as one address ("local"), so a full run from one address would run out.
+ * A spec that sets its own address after this keeps it.
+ */
+export function uniqueAddress(): string {
+  const part = () => 1 + Math.floor(Math.random() * 254);
+  return `10.${part()}.${part()}.${part()}`;
+}
+
 export async function prepare(page: Page, theme?: string) {
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": uniqueAddress() });
   // No model downloads in tests: the embedder falls back to text search and
   // the voice falls back to the (stubbed) browser speech engine.
   await page.route(/huggingface\.co|hf\.co|cdn-lfs/, (route) => route.abort());
@@ -66,11 +77,20 @@ export async function startWithMaya(page: Page) {
   await expect(page.getByRole("heading", { name: "Replies" })).toBeAttached();
 }
 
+/** Opens the top bar’s More menu and presses one of its entries (Read a letter or form, Share on their phone). */
+export async function fromMore(page: Page, name: string) {
+  await page.getByRole("button", { name: /^More(,|$)/ }).click();
+  await page.getByRole("button", { name, exact: true }).click();
+}
+
 /** Types a line for the other person with "+ They said". */
 export async function theySaid(page: Page, text: string) {
   await page.getByRole("button", { name: "They said", exact: true }).click();
   await page.getByLabel("What they said").fill(text);
   await page.getByRole("button", { name: "Add", exact: true }).click();
+  // From 1024 px the tray is beside the thread, so the pointer rests where the replies appear, and new replies
+  // wait for it (they never change under a pointer). A person's hand moves away; so does the test's.
+  await page.mouse.move(0, 0);
 }
 
 /** Fails unless a tap at the middle of `target` would reach it: nothing (such as the thread) is painted over it. */
@@ -88,7 +108,9 @@ export async function expectTappable(target: Locator) {
 export async function expectThreadAboveTray(page: Page) {
   const list = await page.getByRole("list", { name: "Conversation lines" }).boundingBox();
   const tray = await page.locator(".tray").boundingBox();
-  expect(list && tray && list.y + list.height <= tray.y + 1, `thread ${JSON.stringify(list)} overlaps tray ${JSON.stringify(tray)}`).toBe(true);
+  // From 1024 px the tray is the right-hand column, so it is enough that they sit side by side.
+  const beside = list && tray && list.x + list.width <= tray.x + 1;
+  expect(list && tray && (beside || list.y + list.height <= tray.y + 1), `thread ${JSON.stringify(list)} overlaps tray ${JSON.stringify(tray)}`).toBe(true);
 }
 
 /**
@@ -96,9 +118,15 @@ export async function expectThreadAboveTray(page: Page) {
  * so axe checks the colours people see rather than a frame halfway through a fade.
  */
 export async function settle(page: Page) {
-  await page.waitForFunction(() =>
-    document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
-  );
+  const still = () =>
+    page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
+    );
+  // Twice, a moment apart: a change that lands just after the first check (replies turning fresh again fade back
+  // over 150 ms) would otherwise be measured mid-fade.
+  await still();
+  await page.waitForTimeout(250);
+  await still();
 }
 
 /** Replaces the real hearing engine (see src/lib/hearing/browser.ts); tests drive it with `window.__hear`. */
@@ -145,4 +173,35 @@ export async function listen(page: Page, choices: { cloudCaptions?: boolean; not
   await sheet.getByRole("checkbox", { name: "Suggest notes from my conversations" }).setChecked(choices.notes ?? false);
   await sheet.getByRole("button", { name: "Save and listen" }).click();
   await expect(sheet).toBeHidden();
+}
+
+/** A voice that never finishes, so Stop stays on the screen once something is spoken. Call after prepare(). */
+export async function neverEndingVoice(page: Page) {
+  await page.addInitScript(() => {
+    const synth = window.speechSynthesis as unknown as { speak: (u: SpeechSynthesisUtterance) => void };
+    synth.speak = (u) => void (window as unknown as { __spoken: string[] }).__spoken.push(u.text);
+  });
+}
+
+/**
+ * The demo bar keeps its height when Stop appears (a person aiming at a reply must not see it move),
+ * its row of controls is one row, and Stop and Emergency can be tapped. Start with Maya open and a never-ending voice.
+ */
+export async function expectBarSteadyWhenStopAppears(page: Page) {
+  await theySaid(page, "What size would you like?");
+  await page.getByLabel("Type a reply").blur();
+  await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
+  const header = page.locator("header").first();
+  const rowOf = async () => (await header.locator("> div").first().boundingBox())!.height;
+  const before = { bar: (await header.boundingBox())!.height, row: await rowOf() };
+  expect(before.row, "the controls are more than one row").toBeLessThan(90);
+  const reply = page.getByRole("button", { name: "Large, please." });
+  await reply.click();
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await expect(stop).toBeVisible();
+  const after = { bar: (await header.boundingBox())!.height, row: await rowOf() };
+  expect(after, "Stop changed the height of the bar").toEqual(before);
+  await expectTappable(stop);
+  await expectTappable(page.getByRole("button", { name: "Emergency" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }

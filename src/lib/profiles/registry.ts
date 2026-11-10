@@ -1,4 +1,10 @@
+import { abilityKey, firstDayKey } from "@/harness/ability/keys";
+import { agentSessionKey } from "@/harness/client/session-key";
+import { emergencyKey } from "@/harness/emergency/store";
+import { keepWordsKey, ledgerKey } from "@/harness/ledger/ledger";
+import { scriptsKey } from "@/harness/scripts/keys";
 import { learningKeys } from "@/lib/learning/keys";
+import { clearSessionOf } from "@/lib/conversation/restore";
 import { retireProfile } from "@/lib/learning/lifecycle";
 import type { Persist, Snapshot } from "@/lib/memory/persist";
 import { DEFAULT_VOICE, migrateChoice, type VoiceChoice } from "@/lib/voice/choices";
@@ -30,6 +36,19 @@ export const NAME_MAX = 40;
 
 export function cleanName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, NAME_MAX).trim();
+}
+
+/** Browser storage (this tab's and this device's) keyed by the profile's id, and the conversation saved for a reload. */
+function forgetInBrowserStorage(id: string): void {
+  for (const area of ["sessionStorage", "localStorage"] as const) {
+    try {
+      const store = window[area];
+      for (const key of Object.keys(store)) if (key.split(":").includes(id)) store.removeItem(key);
+    } catch {
+      // Blocked: nothing was kept there.
+    }
+  }
+  clearSessionOf(id);
 }
 
 /** The saved profiles, which one is open, and each profile's notes and phrases under its own key. */
@@ -84,6 +103,14 @@ export class ProfileRegistry {
     await this.kv.del(`profile:${id}`);
     retireProfile(id);
     for (const key of learningKeys(id)) await this.kv.del(key);
+    await this.kv.del(abilityKey(id));
+    await this.kv.del(firstDayKey(id));
+    await this.kv.del(scriptsKey(id));
+    // Everything else kept for this person: the emergency card and contacts, the Ask conversation, the record of
+    // spoken lines and whether words were kept, the energy answers, and anything a later feature names with their id.
+    for (const key of [emergencyKey(id), agentSessionKey(id), ledgerKey(id), keepWordsKey(id)]) await this.kv.del(key);
+    for (const key of (await this.kv.keys?.().catch(() => [])) ?? []) if (key.split(":").includes(id)) await this.kv.del(key);
+    forgetInBrowserStorage(id);
     await this.write({ ...this.state, activeId, profiles });
   }
 

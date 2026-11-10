@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SwRegister, setUpOfflineShell } from "./sw-register";
+import { PRECACHE_DELAY_MS, SwRegister, setUpOfflineShell } from "./sw-register";
 
 function fakeWorkers(over: Record<string, unknown> = {}) {
   const active = { postMessage: vi.fn() };
@@ -30,6 +30,18 @@ describe("setUpOfflineShell", () => {
     render(<SwRegister />);
   });
 
+  it("does not set itself up on the partner page: the other person is a visitor, and the page's link holds a key", async () => {
+    const { workers } = fakeWorkers();
+    window.history.pushState({}, "", "/p/ABC234?k=secret");
+    try {
+      await setUpOfflineShell();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+    expect(workers.register).not.toHaveBeenCalled();
+    expect(workers.getRegistrations).not.toHaveBeenCalled();
+  });
+
   it("registers /sw.js for the whole site and tells it what the page loaded", async () => {
     const { workers, active } = fakeWorkers();
     vi.spyOn(performance, "getEntriesByType").mockReturnValue([
@@ -44,6 +56,33 @@ describe("setUpOfflineShell", () => {
       page: "/",
       assets: [`${location.origin}/_next/static/chunks/main.js`],
     });
+  });
+
+  it("asks the worker to keep the pages about OnBeat a few seconds later, not at once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { active } = fakeWorkers();
+      await setUpOfflineShell();
+      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "precache" });
+      vi.advanceTimersByTime(PRECACHE_DELAY_MS + 10);
+      expect(active.postMessage).toHaveBeenCalledWith({ type: "precache" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends nothing later once the component is gone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { active } = fakeWorkers();
+      const { unmount } = render(<SwRegister />);
+      await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "warm" })));
+      unmount();
+      vi.advanceTimersByTime(PRECACHE_DELAY_MS + 9000);
+      expect(active.postMessage).not.toHaveBeenCalledWith({ type: "precache" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is started by the component, once, and renders nothing", async () => {

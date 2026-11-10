@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const streamCompletion = vi.fn();
 vi.mock("@/lib/server/providers", async (orig) => ({ ...(await orig<typeof import("@/lib/server/providers")>()), streamCompletion }));
@@ -20,15 +20,33 @@ function post(file: File | null, headers: Record<string, string> = {}) {
 }
 
 describe("POST /api/notes-from-document", () => {
-  beforeEach(() => streamCompletion.mockReset());
+  beforeEach(() => {
+    streamCompletion.mockReset();
+    // The router only offers models that are set up; the stream itself is mocked.
+    vi.stubEnv("GROQ_API_KEY", "test-groq");
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-cloudflare");
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "acc");
+  });
+  afterEach(() => vi.unstubAllEnvs());
 
   it("returns draft notes from a text file", async () => {
     streamCompletion.mockResolvedValue({ provider: "groq", deltas: chunks('{"kind": "about-me", ', '"text": "I type to talk."}\n') });
     const { POST } = await import("./route");
     const res = await POST(post(new File(["I'm Maya and I type to talk."], "me.txt")));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I type to talk." }], truncated: false });
+    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I type to talk." }], truncated: false, documentDate: null });
     expect(streamCompletion.mock.calls[0][1]).toMatchObject({ maxTokens: 4000 });
+  });
+
+  it("leaves out a medicine note that lost how often, and says how many items were not suggested", async () => {
+    const doc = "Discharged: 23 September 2026\nAspirin 81 mg, once a day, with breakfast.\nWalks with a cane.";
+    streamCompletion.mockResolvedValue({
+      provider: "groq",
+      deltas: chunks('{"kind": "routine", "text": "I take Aspirin 81 mg with breakfast."}\n', '{"kind": "about-me", "text": "I walk with a cane."}\n', '{"skipped": 2}\n'),
+    });
+    const { POST } = await import("./route");
+    const res = await POST(post(new File([doc], "discharge.txt")));
+    expect(await res.json()).toEqual({ notes: [{ kind: "about-me", text: "I walk with a cane." }], truncated: false, documentDate: "2026-09-23", notSuggested: 3 });
   });
 
   it("refuses other sites, big files, other types, empty text and no file", async () => {

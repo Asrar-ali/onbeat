@@ -41,6 +41,7 @@ async function setUpProfile(page: Page, name: string) {
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("About you", { exact: true }).fill("I type to talk. I can hear fine.");
   await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Finish" }).click();
 }
@@ -84,6 +85,23 @@ test("reloads offline after one online visit and speaks a typed line with the de
   await page.keyboard.press("Enter");
   await expect.poll(() => spoken(page)).toContain("See you on Thursday");
   expect((await storedUrls(page)).filter((u) => u.startsWith("/api/"))).toEqual([]);
+});
+
+test("Ask OnBeat needs the network: offline it says so and Back returns to the conversation", async ({ page, context }) => {
+  await stubDevice(page);
+  await page.goto("/");
+  await setUpProfile(page, "Priya");
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
+  await page.getByRole("button", { name: "Ask OnBeat" }).click();
+  await expect(page.getByText("You're offline. Ask OnBeat needs the internet. Your scripts, words and Emergency still work.")).toBeVisible();
+  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByLabel("Type a reply")).toBeVisible();
 });
 
 test("the page gets a session cookie that opens the API to the app and to nobody else", async ({ page, request, baseURL }) => {

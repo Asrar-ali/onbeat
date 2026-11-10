@@ -15,6 +15,11 @@ describe("postLearnBatch", () => {
     expect(JSON.parse(init.body)).toEqual(body);
   });
 
+  it("does not retry today when the day's allowance is used up or learning is switched off", async () => {
+    expect(await postLearnBatch(body, respond(429, { error: "daily_cap" }))).toEqual({ ok: false, retry: false, reason: "daily_cap" });
+    expect(await postLearnBatch(body, respond(503, { error: "paused" }))).toEqual({ ok: false, retry: false, reason: "paused" });
+  });
+
   it("retries later when the service is busy, unreachable or answers nonsense", async () => {
     expect(await postLearnBatch(body, respond(503, { error: "unavailable" }))).toEqual({ ok: false, retry: true });
     expect(await postLearnBatch(body, respond(429, { error: "rate_limited" }))).toEqual({ ok: false, retry: true });

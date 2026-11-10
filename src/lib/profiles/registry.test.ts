@@ -53,6 +53,42 @@ describe("ProfileRegistry", () => {
     expect(reg.active()).toBeNull();
   });
 
+  it("removes a profile's abilities with it", async () => {
+    const kv = memoryKeyValue();
+    const reg = await ProfileRegistry.open(kv);
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    await kv.set(`ability:${a.id}`, { v: 1 });
+    await kv.set(`ability:${b.id}`, { v: 1 });
+    await reg.remove(a.id);
+    expect(await kv.get(`ability:${a.id}`)).toBeUndefined();
+    expect(await kv.get(`ability:${b.id}`)).toEqual({ v: 1 });
+  });
+
+  it("removes a profile's first-day record with it", async () => {
+    const kv = memoryKeyValue();
+    const reg = await ProfileRegistry.open(kv);
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    await kv.set(`first-day:${a.id}`, "2026-11-01");
+    await kv.set(`first-day:${b.id}`, "2026-11-02");
+    await reg.remove(a.id);
+    expect(await kv.get(`first-day:${a.id}`)).toBeUndefined();
+    expect(await kv.get(`first-day:${b.id}`)).toBe("2026-11-02");
+  });
+
+  it("removes a profile's scripts with it", async () => {
+    const kv = memoryKeyValue();
+    const reg = await ProfileRegistry.open(kv);
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    await kv.set(`scripts:${a.id}`, [{ id: "s1" }]);
+    await kv.set(`scripts:${b.id}`, [{ id: "s2" }]);
+    await reg.remove(a.id);
+    expect(await kv.get(`scripts:${a.id}`)).toBeUndefined();
+    expect(await kv.get(`scripts:${b.id}`)).toEqual([{ id: "s2" }]);
+  });
+
   it("gives a clashing name a number", async () => {
     const reg = await ProfileRegistry.open(memoryKeyValue());
     await reg.create("Maya");
@@ -120,6 +156,19 @@ describe("voice", () => {
     expect(profileVoice(reopened.list().find((p) => p.id === maya.id))?.style).toBe("bright");
   });
 
+  it("saves and reloads the engine in a profile's voice, and no engine means the voice server", async () => {
+    const kv = memoryKeyValue();
+    const r = await ProfileRegistry.open(kv);
+    const tom = await r.create("Tom", { ...DEFAULT_VOICE, engine: "on-device-ai" });
+    const maya = await r.create("Maya", DEFAULT_VOICE);
+    await r.setVoice(maya.id, { ...DEFAULT_VOICE, engine: "device" });
+    const reopened = await ProfileRegistry.open(kv);
+    expect(profileVoice(reopened.list().find((p) => p.id === tom.id))).toEqual({ ...DEFAULT_VOICE, engine: "on-device-ai" });
+    expect(profileVoice(reopened.list().find((p) => p.id === maya.id)).engine).toBe("device");
+    await reopened.setVoice(maya.id, DEFAULT_VOICE);
+    expect(profileVoice((await ProfileRegistry.open(kv)).list().find((p) => p.id === maya.id))).not.toHaveProperty("engine");
+  });
+
   it("moves a stored Kokoro choice to the nearest Chatterbox voice", () => {
     const old = { gender: "male", accent: "american", style: "calm", speed: "slower" } as unknown as import("@/lib/voice/choices").VoiceChoice;
     expect(profileVoice({ id: "x", name: "X", createdAt: 0, voice: old })).toEqual({ gender: "male", accent: "american", style: "deep", speed: "slower", v: 2 });
@@ -128,5 +177,57 @@ describe("voice", () => {
   it("treats a stored value that isn't a valid choice as the default", () => {
     const odd = { gender: "male", accent: "british", style: "deep", speed: "normal" } as unknown as import("@/lib/voice/choices").VoiceChoice;
     expect(profileVoice({ id: "x", name: "X", createdAt: 0, voice: odd })).toEqual(DEFAULT_VOICE);
+  });
+});
+
+describe("deleting a profile forgets everything kept under its id", () => {
+  it("leaves no key in the profile store, sessionStorage or localStorage for that id, and keeps the other profile's", async () => {
+    const { saveEmergency } = await import("@/harness/emergency/store");
+    const { appendLedger, hashText, setKeepMyWords } = await import("@/harness/ledger/ledger");
+    const { saveEnergy, saveAbility, firstDay } = await import("@/harness/ability/store");
+    const { agentSessionKey } = await import("@/harness/client/session-key");
+    const { saveSession, loadSession } = await import("@/lib/conversation/restore");
+    sessionStorage.clear();
+    localStorage.clear();
+    const kv = memoryKeyValue();
+    const reg = await ProfileRegistry.open(kv);
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    for (const p of [a, b]) {
+      await saveEmergency(p.id, { message: "Help me.", contacts: [{ name: "Sam", phone: "+1 555 0100" }] }, kv);
+      await setKeepMyWords(p.id, true, kv);
+      await appendLedger(p.id, { at: 1, kind: "spoken", how: "typed", aiDrafted: false, textHash: await hashText("hi"), text: "hi" }, kv);
+      await saveEnergy(p.id, "2026-11-01", "low", kv);
+      await saveEnergy(p.id, "2026-11-02", "good", kv);
+      await saveAbility(p.id, { v: 1, typing: "fluent", hands: "two", speech: "none", hearing: "full", vision: "full", reading: "full", input: "switch" }, kv);
+      await firstDay(p.id, "2026-11-01", kv);
+      await kv.set(agentSessionKey(p.id), { messages: ["private"] });
+      await kv.set(`profile:${p.id}`, { notes: [] });
+      sessionStorage.setItem(`onbeat:energy-skipped:${p.id}`, "2026-11-02");
+      localStorage.setItem(`something:${p.id}`, "x");
+    }
+    saveSession({ v: 1, savedAt: Date.now(), profileId: a.id, lines: [{ who: "user", text: "private words", at: 1 }] }, Date.now());
+
+    await reg.remove(a.id);
+
+    const left = (await kv.keys?.()) ?? [];
+    expect(left.filter((k) => k.includes(a.id))).toEqual([]);
+    expect(left.filter((k) => k.includes(b.id)).length).toBeGreaterThanOrEqual(8);
+    expect(Object.keys(sessionStorage).filter((k) => k.includes(a.id))).toEqual([]);
+    expect(Object.keys(localStorage).filter((k) => k.includes(a.id))).toEqual([]);
+    expect(sessionStorage.getItem(`onbeat:energy-skipped:${b.id}`)).toBe("2026-11-02");
+    expect(localStorage.getItem(`something:${b.id}`)).toBe("x");
+    expect(loadSession(Date.now())).toBeNull();
+  });
+
+  it("keeps another profile's saved conversation", async () => {
+    const { saveSession, loadSession } = await import("@/lib/conversation/restore");
+    sessionStorage.clear();
+    const reg = await ProfileRegistry.open(memoryKeyValue());
+    const a = await reg.create("A");
+    const b = await reg.create("B");
+    saveSession({ v: 1, savedAt: Date.now(), profileId: b.id, lines: [{ who: "user", text: "keep", at: 1 }] }, Date.now());
+    await reg.remove(a.id);
+    expect(loadSession(Date.now())?.profileId).toBe(b.id);
   });
 });

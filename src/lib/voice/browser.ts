@@ -1,7 +1,9 @@
 import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
-import { DEFAULT_VOICE, speedValue, voiceId, type VoiceChoice } from "./choices";
+import { DEFAULT_VOICE, engineOf, speedValue, voiceId, type VoiceChoice, type EngineChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
+import { clearSoundFailure, noteSpeechStarted, reportSoundFailure, SPEECH_START_MS } from "@/harness/input/sound-state";
+import { AFTER_CANCEL_MS, canSpeak, localVoice, STOPPED } from "@/harness/emergency/speak";
 import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
 import { startKeepWarm, type KeepWarm } from "./keep-warm";
@@ -90,34 +92,79 @@ export function webAudioOut(): AudioOut {
   };
 }
 
+/**
+ * The device's own voice. It prefers a voice that runs on the device (a cloud one fails offline), waits a moment after
+ * a cancel() (Chrome drops a speak() made in the same moment) and, when the device cannot speak the line (an error, or
+ * nothing started within 2 s), says so on screen and rejects, so the line is not counted as said.
+ */
 export function browserBasicSpeech(lang = en.bcp47): BasicSpeech {
+  let cancelledAt = 0;
+  /** What ends the line being spoken, if one is: used by stop(). */
+  let endActive: (() => void) | null = null;
   return {
     speak(text, rate) {
-      return new Promise<void>((resolve) => {
-        if (typeof speechSynthesis === "undefined") {
-          resolve();
+      return new Promise<void>((resolve, reject) => {
+        if (!canSpeak()) {
+          reportSoundFailure();
+          reject(new Error("no speech"));
           return;
         }
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = lang;
-        utterance.rate = rate;
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
-        speechSynthesis.speak(utterance);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (error?: boolean) => {
+          clearTimeout(timer);
+          if (endActive === finish) endActive = null;
+          if (error) {
+            reportSoundFailure();
+            reject(new Error("speech failed"));
+          } else resolve();
+        };
+        endActive = finish;
+        const begin = () => {
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = lang;
+          utterance.rate = rate;
+          const voice = localVoice(lang);
+          if (voice) {
+            utterance.voice = voice;
+            utterance.lang = voice.lang;
+          }
+          utterance.onstart = () => {
+            clearTimeout(timer);
+            clearSoundFailure();
+            noteSpeechStarted();
+          };
+          utterance.onend = () => finish();
+          utterance.onerror = (e) => finish(!STOPPED.has((e as SpeechSynthesisErrorEvent | undefined)?.error ?? ""));
+          timer = setTimeout(() => {
+            if (typeof speechSynthesis === "undefined" || speechSynthesis.speaking) return;
+            speechSynthesis.cancel();
+            finish(true);
+          }, SPEECH_START_MS);
+          speechSynthesis.speak(utterance);
+        };
+        const wait = AFTER_CANCEL_MS - (Date.now() - cancelledAt);
+        if (wait > 0) timer = setTimeout(begin, wait);
+        else begin();
       });
     },
     stop() {
-      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+      const end = endActive;
+      endActive = null;
+      if (typeof speechSynthesis !== "undefined") {
+        speechSynthesis.cancel();
+        cancelledAt = Date.now();
+      }
+      end?.();
     },
   };
 }
 
-
 /** The open profile's or demo's voice; the conversation screen sets it. */
-let current = { voice: voiceId(DEFAULT_VOICE), speed: speedValue(DEFAULT_VOICE) };
+let current: { voice: string; speed: number; engine: EngineChoice } = { voice: voiceId(DEFAULT_VOICE), speed: speedValue(DEFAULT_VOICE), engine: "server" };
 
 export function setCurrentVoice(choice: VoiceChoice): void {
-  current = { voice: voiceId(choice), speed: speedValue(choice) };
+  current = { voice: voiceId(choice), speed: speedValue(choice), engine: engineOf(choice) };
+  engine?.setEngine(current.engine);
 }
 
 type AudioFormat = "opus" | "mp3" | "wav";
@@ -168,12 +215,21 @@ export async function speakViaServer(req: { text: string; voice: string; speed: 
   }
 }
 
+/** Set once the warm call is refused with 503 paused or unconfigured; no more warm calls this session. */
+let warmRefusal: string | null = null;
+/** For tests. */
+export function resetWarmRefusal(): void {
+  warmRefusal = null;
+}
+
 /**
  * Starts the voice server; true once it answers that it's ready, false when it is down or doesn't
  * answer within a minute. Rejects with a SpeakError when the call was refused (4xx: no session, rate
  * limited; 503 that says the voice is paused or not set up): that is a refusal, not an outage.
  */
 export async function warmServer(): Promise<boolean> {
+  // The server already said the voice is paused or not set up: that holds for the session, so don't ask again.
+  if (warmRefusal) throw new SpeakError(503, warmRefusal);
   let res: Response;
   try {
     // The route gives a cold start 55 s; a stalled connection must not leave the voice waking.
@@ -184,7 +240,10 @@ export async function warmServer(): Promise<boolean> {
   if (res.status >= 400 && res.status < 500) throw new SpeakError(res.status, await reasonOf(res));
   if (res.status === 503) {
     const reason = await reasonOf(res);
-    if (reason === "paused" || reason === "unconfigured") throw new SpeakError(503, reason);
+    if (reason === "paused" || reason === "unconfigured") {
+      warmRefusal = reason;
+      throw new SpeakError(503, reason);
+    }
   }
   return res.ok;
 }
@@ -223,7 +282,8 @@ let hearingOn = false;
 
 /** Something that makes a spoken line likely soon (typing, a line said): keeps the voice server awake, or wakes it if it had been left to sleep. */
 export function noteVoiceActivity(): void {
-  keepWarm?.touch();
+  // Only the voice server sleeps; the other voices have nothing to keep awake.
+  if (current.engine === "server") keepWarm?.touch();
 }
 
 /** Hearing is on or off. While it is on the voice server is kept awake, as the other person's words are what lines answer. */
@@ -251,9 +311,11 @@ export function getBrowserVoice(): VoiceEngine {
         if (ok) worker.warmed();
         return ok;
       },
-      active: () => hearingOn,
+      active: () => hearingOn && current.engine === "server",
     });
   engine = new VoiceEngine({ worker, audio: webAudioOut(), basic: browserBasicSpeech(), voice: () => current.voice, speed: () => current.speed, parallel: 3 });
   engine.on("start", noteVoiceActivity);
+  // A profile opened before the engine existed: its choice applies from the first line.
+  engine.setEngine(current.engine);
   return engine;
 }

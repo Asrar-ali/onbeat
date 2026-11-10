@@ -66,6 +66,20 @@ describe("proxy: page navigations", () => {
     expect(verifySession(header.split(";")[0].slice("onbeat_s=".length))).not.toBeNull();
   });
 
+  it("lets the pages about OnBeat load with no cookie, and gives the visitor a session for the feedback form", async () => {
+    for (const path of ["/about", "/privacy", "/terms", "/safety"]) {
+      expect(matches({ config, url: path }), path).toBe(true);
+      const res = await proxy(page({ path }));
+      expect(passed(res), path).toBe(true);
+      expect(setCookie(res), path).toMatch(/^onbeat_s=/);
+    }
+  });
+
+  it("refuses the feedback route without a session", async () => {
+    const res = await proxy(new NextRequest("https://onbeat.test/api/feedback", { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test" } }));
+    expect(res.status).toBe(401);
+  });
+
   it("marks the cookie Secure in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     expect(setCookie(await proxy(page()))).toContain("Secure");
@@ -158,5 +172,35 @@ describe("proxy matcher", () => {
     expect(hit("/_next/static/chunks/main.js")).toBe(false);
     expect(hit("/favicon.ico")).toBe(false);
     expect(hit("/sw.js")).toBe(false);
+  });
+});
+
+describe("proxy: the partner view", () => {
+  it("serves the other person's page without handing out a session cookie", async () => {
+    const res = await proxy(page({ path: "/p/ABC234?k=secret", site: "none", dest: "document" }));
+    expect(passed(res)).toBe(true);
+    expect(setCookie(res)).toBeNull();
+    // The app's own page still gets one.
+    expect(setCookie(await proxy(page({ site: "none", dest: "document" })))).toMatch(/^onbeat_s=/);
+  });
+
+  it("passes the other person's phone to its route with no cookie, from this site", async () => {
+    const headers = { host: "onbeat.test", "sec-fetch-site": "same-origin" };
+    const res = await proxy(new NextRequest("https://onbeat.test/api/partner/ABC234?k=secret", { headers }));
+    expect(passed(res)).toBe(true);
+    const foreign = await proxy(new NextRequest("https://onbeat.test/api/partner/ABC234?k=secret", { headers: { host: "onbeat.test", "sec-fetch-site": "cross-site" } }));
+    expect(foreign.status).toBe(403);
+  });
+
+  it("passes the public health page with no cookie and no Origin, and asks /api/report for a cookie", async () => {
+    const health = await proxy(new NextRequest("https://onbeat.test/api/health", { headers: { host: "onbeat.test", "x-forwarded-for": "198.51.100.77" } }));
+    expect(passed(health)).toBe(true);
+    const report = await proxy(new NextRequest("https://onbeat.test/api/report", { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test" } }));
+    expect(report.status).toBe(401);
+  });
+
+  it("still asks the person's own endpoint for a cookie", async () => {
+    const res = await proxy(new NextRequest("https://onbeat.test/api/partner", { method: "POST", headers: { host: "onbeat.test", origin: "https://onbeat.test" } }));
+    expect(res.status).toBe(401);
   });
 });

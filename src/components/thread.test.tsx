@@ -29,6 +29,13 @@ describe("Thread", () => {
     expect(items.map((li) => li.textContent)).toEqual(["SamWhat size?", "YouLarge, please."]);
   });
 
+  it("labels a line typed on their phone with where it came from instead of their name", () => {
+    const typed: Turn[] = [{ id: "3", speaker: "partner", text: "Does it hurt?", at: 3, via: "Typed by Dr. Patel's phone", untrusted: true }];
+    render(<Thread turns={[...turns, ...typed]} partnerName="Dr. Patel" />);
+    const items = within(screen.getByRole("region", { name: "Conversation" })).getAllByRole("listitem");
+    expect(items.at(-1)?.textContent).toBe("Typed by Dr. Patel's phoneDoes it hurt?");
+  });
+
   it.each([
     ["s", "0.875"],
     ["m", "1"],
@@ -165,7 +172,7 @@ describe("Thread", () => {
     const onNew = vi.fn();
     render(<Thread turns={turns} partnerName="Sam" onNewConversation={onNew} />);
     await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
-    expect(screen.getByText("Clear this conversation? It isn't saved anywhere.")).toBeInTheDocument();
+    expect(screen.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(onNew).toHaveBeenCalled();
@@ -227,5 +234,24 @@ describe("Thread", () => {
       unmount();
       expect(observer.disconnect).toHaveBeenCalled();
     });
+  });
+});
+
+describe("Thread typed-line banner (UX-12)", () => {
+  const typed: Turn[] = [{ id: "3", speaker: "partner", text: "Does it hurt?", at: 3, via: "Typed on their phone", untrusted: true }];
+
+  it("pins a line typed on their phone above the thread until Got it", async () => {
+    render(<Thread turns={[...turns, ...typed]} partnerName="Maria" />);
+    expect(screen.getByText("Maria typed:")).toBeInTheDocument();
+    expect(document.querySelector("[data-typed-banner]")).toHaveTextContent("Does it hurt?");
+    await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(document.querySelector("[data-typed-banner]")).toBeNull();
+  });
+
+  it("is not shown for heard lines, or once you have spoken since", () => {
+    const { rerender } = render(<Thread turns={turns.slice(0, 1)} partnerName="Maria" />);
+    expect(document.querySelector("[data-typed-banner]")).toBeNull();
+    rerender(<Thread turns={[...typed, { id: "4", speaker: "user", text: "No.", at: 4 }]} partnerName="Maria" />);
+    expect(document.querySelector("[data-typed-banner]")).toBeNull();
   });
 });

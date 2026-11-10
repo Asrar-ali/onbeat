@@ -97,6 +97,12 @@ export function healthTerm(word: string): string | undefined {
   return undefined;
 }
 
+/** The word names a medicine (not a body part or an allergen). */
+export function isMedicineWord(word: string): boolean {
+  const t = healthTerm(word);
+  return t !== undefined && (MEDICATIONS.has(t) || (!BODY_PARTS.has(t) && !ALLERGENS.has(t)));
+}
+
 /** A dose with its unit, such as "10 mg", "2.5mg" or "3 tablets". */
 export const DOSE = /(?<![\d.])(\d+(?:\.\d+)?)\s?(mg|mcg|µg|μg|ml|mL|g|units?|tablets?|pills?|puffs?|drops?)\b/g;
 const ONE_DOSE = new RegExp(`^${DOSE.source}$`);

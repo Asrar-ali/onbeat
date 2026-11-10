@@ -1,9 +1,14 @@
-import { AllProvidersFailedError, streamCompletion, type StreamOptions } from "@/lib/server/providers";
+import { completeText, entriesForOrder, type ModelEntry } from "@/harness/router";
+import type { StreamOptions } from "@/lib/server/providers";
 import { checkAssistProposals } from "./check";
 import { buildAssistMessages, parseAssistOutput, type RawAssistProposal } from "./prompt";
 import type { AssistProposal, AssistRequest, AssistResponse } from "./protocol";
 
-export type AssistStreamOptions = Pick<StreamOptions, "order" | "configs" | "cooldown" | "signal" | "fetchImpl">;
+export type AssistStreamOptions = Pick<StreamOptions, "order" | "configs" | "cooldown" | "signal" | "fetchImpl"> & {
+  /** The models to try, best first. Without it the providers in `order` are tried as they are. */
+  entries?: ModelEntry[];
+  env?: NodeJS.ProcessEnv;
+};
 
 export class AssistUnreadableError extends Error {
   constructor() {
@@ -13,20 +18,16 @@ export class AssistUnreadableError extends Error {
 }
 
 async function ask(req: AssistRequest, opts: AssistStreamOptions): Promise<string> {
-  const { deltas } = await streamCompletion(buildAssistMessages(req), {
-    ...opts,
+  const { order, entries, ...rest } = opts;
+  const { text } = await completeText("reply.careful", buildAssistMessages(req), {
+    ...rest,
+    entries: entries ?? entriesForOrder(order, opts.configs),
     maxTokens: 1500,
     temperature: 0.3,
     firstTokenTimeoutMs: 10_000,
     idleTimeoutMs: 10_000,
   });
-  let output = "";
-  try {
-    for await (const delta of deltas) output += delta;
-  } catch (err) {
-    throw new AllProvidersFailedError(`stream cut: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  return output;
+  return text;
 }
 
 /**

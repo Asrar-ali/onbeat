@@ -1,9 +1,14 @@
-import { AllProvidersFailedError, streamCompletion, type StreamOptions } from "@/lib/server/providers";
+import { completeText, entriesForOrder, type ModelEntry } from "@/harness/router";
+import type { StreamOptions } from "@/lib/server/providers";
 import { checkProposals } from "./check";
 import { buildLearnMessages, parseProposals } from "./prompt";
 import type { LearnRequest, Proposal } from "./protocol";
 
-export type LearnStreamOptions = Pick<StreamOptions, "order" | "configs" | "cooldown" | "signal" | "fetchImpl">;
+export type LearnStreamOptions = Pick<StreamOptions, "order" | "configs" | "cooldown" | "signal" | "fetchImpl"> & {
+  /** The models to try, best first. Without it the providers in `order` are tried as they are. */
+  entries?: ModelEntry[];
+  env?: NodeJS.ProcessEnv;
+};
 
 /**
  * One batch. The model sees short ids (L1, N1) instead of the browser's long ones,
@@ -18,20 +23,16 @@ export async function learnFromBatch(req: LearnRequest, opts: LearnStreamOptions
     lines: req.lines.map((l, i) => ({ ...l, id: `L${i + 1}` })),
     notes: req.notes.map((n, i) => ({ ...n, id: `N${i + 1}` })),
   };
-  const { deltas } = await streamCompletion(buildLearnMessages(short), {
-    ...opts,
+  // A cut-off answer is retried whole by the next model, or later, like a provider that never answered.
+  const { order, entries, ...rest } = opts;
+  const { text: output } = await completeText("notes.extract", buildLearnMessages(short), {
+    ...rest,
+    entries: entries ?? entriesForOrder(order, opts.configs),
     maxTokens: 1200,
     temperature: 0.2,
     firstTokenTimeoutMs: 10_000,
     idleTimeoutMs: 10_000,
   });
-  let output = "";
-  try {
-    for await (const delta of deltas) output += delta;
-  } catch (err) {
-    // A cut-off answer is retried whole later, like a provider that never answered.
-    throw new AllProvidersFailedError(`stream cut: ${err instanceof Error ? err.message : String(err)}`);
-  }
   const proposals: Proposal[] = parseProposals(output).map((p) => ({
     action: p.action,
     kind: p.kind,

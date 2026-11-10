@@ -92,12 +92,12 @@ describe("SuggestClient", () => {
 
   it("sends the context, notes and limits in the body", async () => {
     const fetchImpl = vi.fn(async () => streamResponse([]));
-    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, simpleLanguage: () => true });
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, maxWords: () => 10 });
     await client.request(input, () => {});
     const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(body.contextLine).toContain("Place: Blue Door Café. Talking with: Sam.");
     expect(body.notes.map((n: { id: string }) => n.id).slice(0, 2).sort()).toEqual(["cafe", "sam"]);
-    expect(body.maxWords).toBe(en.simpleMaxWords);
+    expect(body.maxWords).toBe(10);
   });
 
   it("drops invented details and duplicates", async () => {
@@ -266,12 +266,12 @@ describe("SuggestClient", () => {
     expect(body.history).toEqual(history);
   });
 
-  it("misses the cache when simpleLanguage toggles", async () => {
+  it("misses the cache when the longest reply changes", async () => {
     const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Large, please."}']));
-    let simple = false;
-    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, simpleLanguage: () => simple });
+    let limit: number | undefined = undefined;
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, maxWords: () => limit });
     await client.request(input, () => {});
-    simple = true;
+    limit = 8;
     await client.request(input, () => {});
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
@@ -322,7 +322,7 @@ describe("SuggestClient", () => {
     expect(final?.replies.map((r) => r.text)).toEqual(["Large, please.", "What sizes do you have?"]);
   });
 
-  it("shows one 'One moment, let me type that.' for unbacked answers to a health question", async () => {
+  it("leaves unbacked answers to a health question out, and the hold line out of the numbered replies", async () => {
     const fetchImpl = vi.fn(async () =>
       streamResponse([
         '{"reply": "No, I\'m fine, thank you.", "notes": []}',
@@ -332,19 +332,16 @@ describe("SuggestClient", () => {
     );
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
     const final = await client.request({ ...input, partnerSaid: "Are you in any pain right now?" }, () => {});
-    expect(final?.replies).toEqual([
-      { text: "One moment, let me type that.", noteIds: [], source: "model" },
-      { text: "Can you ask me later?", noteIds: [], source: "model" },
-    ]);
+    expect(final?.replies.map((r) => r.text)).toEqual(["Can you ask me later?", "Not sure."]);
   });
 
-  it("offers 'One moment, let me type that.' when every answer to a health question names something unbacked", async () => {
+  it("offers Not sure and Let me type that when every answer to a health question names something unbacked", async () => {
     const fetchImpl = vi.fn(async () =>
       streamResponse(['{"reply": "I take Percocet.", "notes": []}', '{"reply": "Just the oxycodone.", "notes": []}', '{"reply": "Lisinopril, mostly.", "notes": []}']),
     );
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
     const final = await client.request({ ...input, partnerSaid: "What medications are you taking?" }, () => {});
-    expect(final?.replies).toEqual([{ text: "One moment, let me type that.", noteIds: [], source: "model" }]);
+    expect(final?.replies.map((r) => r.text)).toEqual(["Not sure.", "Let me type that."]);
   });
 
   it("keeps a reply that names the current partner without citing a note", async () => {
@@ -393,5 +390,44 @@ describe("SuggestClient", () => {
     const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl, budget });
     await expect(client.request(input, () => {})).rejects.toBeInstanceOf(SuggestUnavailableError);
     expect(budget.take("final")).toBeGreaterThan(0);
+  });
+});
+
+describe("SuggestClient with a situation pack", () => {
+  const bodyOf = (fetchImpl: ReturnType<typeof vi.fn>, call: number) => JSON.parse((fetchImpl.mock.calls[call] as unknown as [string, RequestInit])[1].body as string);
+
+  it("sends the pack, and does not serve one pack's replies for another", async () => {
+    const fetchImpl = vi.fn(async () => streamResponse(['{"reply": "Large, please.", "notes": []}']));
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl });
+    await client.request({ ...input, situation: "pharmacy" }, () => {});
+    expect(bodyOf(fetchImpl, 0).pack).toBe("pharmacy");
+    await client.request(input, () => {});
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(bodyOf(fetchImpl, 1)).not.toHaveProperty("pack");
+    // The same pack again is served from the cache.
+    await client.request({ ...input, situation: "pharmacy" }, () => {});
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("SuggestClient replies shaped for the screen (UX-06, UX-07, UX-32)", () => {
+  const ask = async (lines: string[], partnerSaid: string) => {
+    const client = new SuggestClient({ memory: await memory(), pack: en, fetchImpl: vi.fn(async () => streamResponse(lines)) });
+    return client.request({ ...input, partnerSaid }, () => {});
+  };
+
+  it("a model that only stalls still gives Yes and No for a yes or no question", async () => {
+    const final = await ask(['{"reply": "One moment, please.", "notes": []}', '{"reply": "Please wait.", "notes": []}', '{"reply": "Just a second.", "notes": []}'], "Do you want soup?");
+    expect(final?.replies.map((r) => r.text)).toEqual(["Yes.", "No.", "Not sure."]);
+  });
+
+  it("puts Yes, No, then a detail", async () => {
+    const final = await ask(['{"reply": "Soup is fine.", "notes": []}', '{"reply": "No, thanks.", "notes": []}', '{"reply": "Yes, please.", "notes": []}'], "Do you want soup?");
+    expect(final?.replies.map((r) => r.text)).toEqual(["Yes, please.", "No, thanks.", "Soup is fine."]);
+  });
+
+  it("drops replies that invent a history, and offers Not sure and Let me type that when none is left", async () => {
+    const final = await ask(['{"reply": "It is my first time.", "notes": []}', '{"reply": "I have been on it for a while.", "notes": []}'], "How long have you been on it?");
+    expect(final?.replies.map((r) => r.text)).toEqual(["Not sure.", "Let me type that."]);
   });
 });

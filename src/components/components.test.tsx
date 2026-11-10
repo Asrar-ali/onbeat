@@ -8,9 +8,11 @@ import { ReplyList } from "./reply-list";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { ListenControl } from "./listen-control";
 import { ResponseGap } from "./response-gap";
+import { leavesDeviceItems } from "./privacy-copy";
 import { SettingsPanel } from "./settings-panel";
 import { SettingsButton, SettingsDrawer } from "./settings-drawer";
 import type { Reply } from "@/lib/types";
+import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 
 const replies: Reply[] = [
   { text: "Large, please.", noteIds: [], source: "model" },
@@ -22,7 +24,7 @@ describe("ReplyList", () => {
     const onSpeak = vi.fn();
     render(<ReplyList replies={replies} speaking={null} status="ready" onSpeak={onSpeak} onStop={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Large, please." }));
-    expect(onSpeak).toHaveBeenCalledWith("Large, please.");
+    expect(onSpeak).toHaveBeenCalledWith("Large, please.", { reply: expect.objectContaining({ text: "Large, please." }) });
     expect(screen.getByText("From your phrases")).toBeInTheDocument();
   });
 
@@ -57,7 +59,7 @@ describe("CueLight", () => {
     const { rerender } = render(<CueLight status="ready" />);
     expect(screen.getByText("Replies ready")).toBeInTheDocument();
     rerender(<CueLight status="thinking" />);
-    expect(screen.getByText("Finding replies…")).toBeInTheDocument();
+    expect(screen.getByText("Thinking about replies…")).toBeInTheDocument();
     rerender(<CueLight status="paused" />);
     expect(screen.getByText("Suggestions paused")).toBeInTheDocument();
   });
@@ -232,7 +234,6 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   floorTone: "polite",
   autoHold: false,
   captionSize: "m",
-  simpleLanguage: false,
   metricsLog: false,
   stats: null,
   gaps: [],
@@ -244,7 +245,6 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   onFloorTone: () => {},
   onAutoHold: () => {},
   onCaptionSize: () => {},
-  onSimpleLanguage: () => {},
   onMetricsLog: () => {},
   onClearStats: () => {},
   ...over,
@@ -327,25 +327,80 @@ describe("SettingsPanel", () => {
     expect(onCaptionSize).toHaveBeenCalledWith("xl");
   });
 
-  it("turns on fewer, simpler replies, saying what it does", async () => {
-    const onSimpleLanguage = vi.fn();
-    render(<SettingsPanel {...panelProps({ onSimpleLanguage })} />);
-    const box = screen.getByRole("checkbox", { name: "Fewer, simpler replies" });
+  it("links to the pages about OnBeat and the feedback form, each in a new tab so a conversation stays open", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    const section = screen.getByRole("region", { name: "About OnBeat" });
+    for (const [label, href] of [["About", "/about"], ["Privacy", "/privacy"], ["Terms", "/terms"], ["Safety", "/safety"], ["Send feedback", "/about#feedback"]]) {
+      const link = within(section).getByRole("link", { name: `${label} (opens in a new tab)` });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    }
+  });
+
+  it("has no Abilities section without a profile's abilities (a demo)", () => {
+    render(<SettingsPanel {...panelProps()} />);
+    expect(screen.queryByRole("region", { name: "Abilities" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Fewer, simpler replies" })).not.toBeInTheDocument();
+  });
+
+  it("turns on fewer, simpler replies in the Abilities section: it sets short reading, saying what it does", async () => {
+    const onAbility = vi.fn();
+    render(<SettingsPanel {...panelProps({ ability: DEFAULT_ABILITY, onAbility })} />);
+    const section = within(screen.getByRole("region", { name: "Abilities" }));
+    const box = section.getByRole("checkbox", { name: "Fewer, simpler replies" });
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(/fewer words/);
     await userEvent.click(box);
-    expect(onSimpleLanguage).toHaveBeenCalledWith(true);
+    expect(onAbility).toHaveBeenCalledWith({ ...DEFAULT_ABILITY, reading: "short" });
+  });
+
+  it("turns fewer, simpler replies back off to full reading, and shows it on for short reading", async () => {
+    const onAbility = vi.fn();
+    render(<SettingsPanel {...panelProps({ ability: { ...DEFAULT_ABILITY, reading: "short" }, onAbility })} />);
+    const box = screen.getByRole("checkbox", { name: "Fewer, simpler replies" });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    expect(onAbility).toHaveBeenCalledWith({ ...DEFAULT_ABILITY, reading: "full" });
+  });
+
+  it("changes any ability from Settings", async () => {
+    const onAbility = vi.fn();
+    render(<SettingsPanel {...panelProps({ ability: DEFAULT_ABILITY, onAbility })} />);
+    await userEvent.click(within(screen.getByRole("group", { name: "Which hand do you use?" })).getByRole("radio", { name: "Right hand only" }));
+    expect(onAbility).toHaveBeenCalledWith({ ...DEFAULT_ABILITY, hands: "right" });
+  });
+
+  it("says in What leaves this device where the voice is made", () => {
+    const said = () => within(screen.getByRole("region", { name: "What leaves this device" })).getByText("Your voice", { selector: "dt" }).nextElementSibling?.textContent;
+    const { rerender } = render(<SettingsPanel {...panelProps()} voiceEngine="device" />);
+    expect(said()).toBe("Each line you speak is made by this device's built-in voice. Nothing is sent.");
+    rerender(<SettingsPanel {...panelProps()} voiceEngine="on-device-ai" />);
+    expect(said()).toBe("Each line you speak is made on this device by a voice downloaded once. Nothing is sent.");
+    rerender(<SettingsPanel {...panelProps()} voiceEngine="server" />);
+    expect(said()).toMatch(/sent through OnBeat's server to the voice service/);
+  });
+
+  it("says where lines are spoken for the voice row", () => {
+    const { rerender } = render(<SettingsPanel {...panelProps()} voiceLabel="Female, American, bright" onVoice={vi.fn()} />);
+    expect(screen.getByText(/sent through OnBeat to our voice service to be spoken/)).toBeVisible();
+    rerender(<SettingsPanel {...panelProps()} voiceLabel="Your device's voice" voiceEngine="device" onVoice={vi.fn()} />);
+    expect(screen.queryByText(/sent through OnBeat to our voice service to be spoken/)).toBeNull();
+    expect(screen.getByText("Lines you say are spoken on this device. They aren't sent to our voice service.")).toBeVisible();
   });
 
   it("lists what leaves the device, feature by feature, next to the toggles", () => {
     render(<SettingsPanel {...panelProps()} />);
+    // No study can be joined in tests (no contact or REB number set), so that row is left out.
+    expect(screen.queryByText("Research study", { selector: "dt" })).not.toBeInTheDocument();
     const section = within(screen.getByRole("region", { name: "What leaves this device" }));
     const features = section.getAllByRole("term").map((t) => t.textContent);
-    expect(features).toEqual(["Captions", "Clearer captions", "Replies", "Your voice", "Suggested notes", "Notes from a document", "Timing stats", "Everything else", "Analytics"]);
+    expect(features).toEqual(leavesDeviceItems("server", false).map(([feature]) => feature));
+    for (const feature of ["Words", "Ask OnBeat", "Partner view", "Scripts", "Feedback"]) expect(features).toContain(feature);
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
     expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
     expect(said("Replies")).toMatch(/what the other person just said, the last 4 turns of the conversation \(both of you\), what you have typed, a line about the situation \(the day and time of day, the place, and the name of the person you are talking with, when you have set them\), the few notes that match, and a few of your saved phrases as style examples/);
-    expect(said("Your voice")).toMatch(/sent through OnBeat's server to the voice service/);
+    expect(said("Your voice")).toBe("Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.");
     expect(said("Suggested notes")).toMatch(/Off until you turn it on.*Nothing is saved until you choose Keep\./);
     expect(said("Timing stats")).toMatch(/Off until you turn it on\..*never what anyone said\..*stay on this device\./);
     expect(said("Analytics")).toBe("What you or the other person says is never sent to analytics.");

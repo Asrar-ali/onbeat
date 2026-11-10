@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HISTORY_TURNS } from "@/lib/suggest/request";
-import { REPLIES_HINT } from "./privacy-copy";
+import { leavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, yourVoiceHint } from "./privacy-copy";
 import { PrivacySheet } from "./privacy-sheet";
 import { WhatLeavesDevice } from "./what-leaves-device";
 
@@ -26,8 +27,93 @@ describe("what a reply request sends, in words", () => {
     expect(screen.getByText(REPLIES_HINT)).toBeInTheDocument();
   });
 
+  it("has a row for every feature that sends words, sound or text out of the device, and says what each sends", () => {
+    const rows = new Map(leavesDeviceItems("server"));
+    for (const feature of ["Clearer captions", "Replies", "Your voice", "Words", "Ask OnBeat", "Partner view", "Suggested notes", "Notes from a document", "Letters and forms", "Scripts", "Research study", "Feedback", "Analytics"]) {
+      expect(rows.has(feature), feature).toBe(true);
+    }
+    expect(rows.get("Ask OnBeat")).toMatch(/conversation so far.*what its tools found.*notes that fit.*summary of how you use OnBeat.*situation pack/);
+    expect(rows.get("Ask OnBeat")).toMatch(/waits for your approval/);
+    expect(rows.get("Ask OnBeat")).toMatch(/opens in your own app/);
+    expect(rows.get("Partner view")).toMatch(/captions of what they say, the lines you speak and whether you are typing/i);
+    expect(rows.get("Partner view")).toMatch(/line they type comes back/);
+    expect(rows.get("Partner view")).toMatch(/deleted when you stop sharing, or after 2 hours at most/);
+    expect(rows.get("Partner view")).toMatch(/10 minutes/);
+    expect(rows.get("Partner view")).toMatch(/off the record/);
+    expect(rows.get("Words")).toMatch(/last thing the other person said/);
+    expect(rows.get("Letters and forms")).toMatch(/Nothing is submitted anywhere/);
+    expect(rows.get("Scripts")).toMatch(/stored on this device/);
+    expect(rows.get("Scripts")).toMatch(/line you say from one is sent the way any line you speak is: to the voice service unless you chose a voice made on this device, and to the other person's phone while you are sharing/);
+    expect(rows.get("Scripts")).not.toMatch(/no network/);
+    expect(rows.get("Conversation notes")).toMatch(/^When Suggested notes is on,/);
+    expect(rows.get("Research study")).toMatch(/study code.*ability settings \(typing, hands, speech, hearing, vision, reading and how you press things\).*times and counts.*each thing you said: when, and whether you typed or picked it.*never has any words/);
+    expect(rows.get("Research study")).toMatch(/You choose if you share it/);
+    expect(rows.get("Research study")).toMatch(/stays on this device until you save it/);
+    expect(rows.get("Feedback")).toMatch(/message you write, the kind you pick and the OnBeat version/);
+  });
+
+  it("keeps the voice row aware of where the voice is made, and nothing else changes with it", () => {
+    const server = new Map(leavesDeviceItems("server"));
+    const device = new Map(leavesDeviceItems("device"));
+    expect(device.get("Your voice")).toBe(yourVoiceHint("device"));
+    expect([...device.keys()]).toEqual([...server.keys()]);
+    for (const [feature, sentence] of server) if (feature !== "Your voice") expect(device.get(feature)).toBe(sentence);
+  });
+
   it("the sheet says the two choices send words or sound", () => {
     render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={() => {}} onClose={() => {}} />);
     expect(screen.getByText(/send words or sound to other services/)).toBeInTheDocument();
+  });
+});
+
+describe("What leaves this device and the study", () => {
+  it("leaves the Research study row out when no study can be joined, and keeps it when one can", () => {
+    expect(leavesDeviceItems("server", false).map(([f]) => f)).not.toContain("Research study");
+    expect(leavesDeviceItems("server", true).map(([f]) => f)).toContain("Research study");
+    const { unmount } = render(<WhatLeavesDevice study={false} />);
+    expect(screen.queryByText("Research study", { selector: "dt" })).not.toBeInTheDocument();
+    unmount();
+    render(<WhatLeavesDevice study />);
+    expect(screen.getByText("Research study", { selector: "dt" })).toBeInTheDocument();
+  });
+});
+
+describe("problem reports and the services that handle data", () => {
+  const rows = new Map(leavesDeviceItems("server"));
+
+  it("has a Problem reports row: the page path, the app version and the scrubbed error, to the server log and Sentry if set", () => {
+    const row = rows.get("Problem reports")!;
+    expect(row).toMatch(/page path/);
+    expect(row).toMatch(/version of the app/);
+    expect(row).toMatch(/error/);
+    expect(row).toMatch(/server log/);
+    expect(row).toMatch(/Sentry/);
+    expect(row).toMatch(/never what you wrote or said/);
+  });
+
+  it("names every service that handles data, in one row", () => {
+    const row = rows.get("Services that handle your data")!;
+    for (const name of ["Vercel", "Upstash", "Modal", "Groq", "Cloudflare", "Deepgram"]) expect(row, name).toContain(name);
+    expect(row).toMatch(/2 hours/);
+    // Not "none is told who you are": the AI service gets the notes that fit and the name of the person you talk with.
+    expect(row).toMatch(/only what the rows above list, and that can include names and notes you wrote/);
+    expect(row).not.toMatch(/none is sent your profile|none is told who you are/i);
+    // The voice service is Modal only when it is used.
+    expect(row).toMatch(/If you use OnBeat's voice service, it runs on Modal/);
+    expect(row).not.toMatch(/Your voice is made by Modal/);
+  });
+
+  it("has a named row for every provider environment variable the server code reads", () => {
+    const row = rows.get("Services that handle your data")!;
+    const code = ["src/harness/router/catalog.ts", "src/lib/server/providers.ts", "src/harness/partner/room.ts", "src/lib/monitoring/sentry.ts"]
+      .map((file) => readFileSync(file, "utf8"))
+      .join(" ");
+    const configured = new Set([...code.matchAll(/\benv\.((?!LOCAL_)(?:[A-Z0-9]+_)+(?:API_KEY|TOKEN|ACCOUNT_ID|DSN|REST_URL|REST_TOKEN)(?![A-Z0-9_]))/g)].map((m) => m[1]));
+    expect(code.length, "read").toBeGreaterThan(100); expect(configured.size).toBeGreaterThan(4);
+    for (const name of configured) {
+      const service = SERVICE_FOR_ENV[name];
+      expect(service, `${name} has no named service`).toBeTruthy();
+      expect(row, `${name} -> ${service}`).toContain(service);
+    }
   });
 });

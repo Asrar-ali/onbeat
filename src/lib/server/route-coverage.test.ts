@@ -15,7 +15,7 @@ const routes = readdirSync(apiDir).filter((name) => existsSync(`${apiDir}${name}
  */
 describe("every API route is behind the guard", () => {
   it("finds the routes", () => {
-    expect(routes.sort()).toEqual(["assist", "learn", "notes-from-document", "speak", "suggest", "transcribe"]);
+    expect(routes.sort()).toEqual(["agent", "assist", "document", "feedback", "health", "keywords", "learn", "notes-from-document", "partner", "report", "speak", "suggest", "transcribe", "warm"]);
   });
 
   for (const name of routes) {
@@ -26,6 +26,11 @@ describe("every API route is behind the guard", () => {
       expect(MINUTE_LIMITS[route!], "MINUTE_LIMITS").toBeGreaterThan(0);
     });
   }
+
+  it("covers the other person's phone in the partner view too: matched, limited per room", () => {
+    expect(matches({ config, url: "/api/partner/ABC234" })).toBe(true);
+    expect(MINUTE_LIMITS[quotaRoute(new URL("http://localhost/api/partner/ABC234"))!]).toBe(60);
+  });
 
   it("covers the voice wake-up too", () => {
     expect(MINUTE_LIMITS[quotaRoute(new URL("http://localhost/api/speak?warm=1"))!]).toBeGreaterThan(0);

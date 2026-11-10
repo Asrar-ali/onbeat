@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { expectTappable, expectThreadAboveTray, prepare, startWithMaya, theySaid, settle } from "./helpers";
+import { expectBarSteadyWhenStopAppears, expectTappable, expectThreadAboveTray, neverEndingVoice, prepare, startWithMaya, theySaid, settle } from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -11,8 +11,6 @@ test("on a phone the replies and the type box are on screen without scrolling", 
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
-  // Adding their line puts you back in the reply box, where the reactions step aside; leave it first.
-  await page.getByLabel("Type a reply").blur();
   for (const name of [...REPLIES, "Mm-hmm", "Thank you"]) {
     await expectTappable(page.getByRole("button", { name, exact: name === "Mm-hmm" }));
   }
@@ -28,7 +26,6 @@ test("on a phone the reactions are smaller and share the row with the cue light"
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
-  await page.getByLabel("Type a reply").blur();
   // The cue light: its dot and label (a short "Ready" on phones).
   const cue = await page.locator("#replies > div > span").first().boundingBox();
   for (const name of ["Mm-hmm", "Thank you"]) {
@@ -47,10 +44,8 @@ test("the reactions step aside while you type, and come back after", async ({ pa
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
-  // Adding their line puts focus back in "Type a reply", so the reactions start out of the way.
-  await expect(page.getByLabel("Type a reply")).toBeFocused();
-  await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeHidden();
-  await page.getByLabel("Type a reply").blur();
+  // Adding their line leaves focus out of "Type a reply" (so the next tap is not spent closing the keyboard): the reactions are showing.
+  await expect(page.getByLabel("Type a reply")).not.toBeFocused();
   await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeVisible();
   await page.getByLabel("Type a reply").focus();
   await expect(page.getByRole("button", { name: "Mm-hmm", exact: true })).toBeHidden();
@@ -88,7 +83,6 @@ test("on a phone their latest line shows in full above the tray", async ({ page 
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
-  await page.getByLabel("Type a reply").blur();
   await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
   const list = (await page.getByRole("list", { name: "Conversation lines" }).boundingBox())!;
   const line = (await page.getByRole("listitem").filter({ hasText: "What size would you like?" }).boundingBox())!;
@@ -97,7 +91,7 @@ test("on a phone their latest line shows in full above the tray", async ({ page 
   await expectThreadAboveTray(page);
 });
 
-test("on a phone + They said is a button in the type row, and opens the box on the first click while you are typing", async ({ page }) => {
+test("on a phone + They said is a button just above the type box, and opens the box on the first click while you are typing", async ({ page }) => {
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
@@ -105,7 +99,9 @@ test("on a phone + They said is a button in the type row, and opens the box on t
   await expectTappable(button);
   const box = (await button.boundingBox())!;
   const typeBox = (await page.getByLabel("Type a reply").boundingBox())!;
-  expect(Math.abs(box.y + box.height / 2 - (typeBox.y + typeBox.height / 2)), "on the type box's row").toBeLessThan(4);
+  // On the label row directly above the box, so the box keeps the whole row beside Speak.
+  expect(box.y + box.height, "above the type box").toBeLessThanOrEqual(typeBox.y);
+  expect(typeBox.y - (box.y + box.height), "right above it").toBeLessThan(16);
   // Typing hides the reactions; leaving the box brings them back. Neither may make the click miss.
   await page.getByLabel("Type a reply").focus();
   await button.click();
@@ -120,7 +116,7 @@ test("on a phone New conversation is in the menu, and asks first", async ({ page
   await page.getByRole("button", { name: "Demo: Maya" }).click();
   const sheet = page.getByRole("dialog", { name: "Demo: Maya" });
   await sheet.getByRole("button", { name: "New conversation" }).click();
-  await expect(sheet.getByText("Clear this conversation? It isn't saved anywhere.")).toBeVisible();
+  await expect(sheet.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeVisible();
   await sheet.getByRole("button", { name: "Cancel" }).click();
   await expect(sheet.getByRole("button", { name: "New conversation" })).toBeFocused();
   await sheet.getByRole("button", { name: "New conversation" }).click();
@@ -131,12 +127,12 @@ test("on a phone New conversation is in the menu, and asks first", async ({ page
   await expect(page.getByRole("button", { name: "Demo: Maya" })).toBeFocused();
 });
 
-test("on a phone the replies are 20 px", async ({ page }) => {
+test("on a phone the replies are 22 px", async ({ page }) => {
   await prepare(page);
   await startWithMaya(page);
   await theySaid(page, "What size would you like?");
   const size = await page.getByRole("button", { name: "Large, please." }).getByText("Large, please.").evaluate((el) => getComputedStyle(el).fontSize);
-  expect(size).toBe("20px");
+  expect(size).toBe("22px");
 });
 
 for (const width of [390, 320]) {
@@ -147,7 +143,6 @@ for (const width of [390, 320]) {
     await theySaid(page, "What size would you like?");
     const reply = page.getByRole("button", { name: "Large, please." });
     await expect(reply).toBeVisible();
-    await page.getByLabel("Type a reply").blur();
     // The voice status line changes height while the voice loads; measure once it has settled.
     await expect(page.getByText("Using the basic voice.")).toBeVisible();
     const before = (await reply.boundingBox())?.y;
@@ -181,7 +176,6 @@ for (const theme of [undefined, "dark", "contrast"]) {
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     // Adding their line left you in the reply box, where the place and person row steps aside.
-    await page.getByLabel("Type a reply").blur();
     await page.getByRole("button", { name: /^Where and who/ }).click();
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
@@ -190,5 +184,15 @@ for (const theme of [undefined, "dark", "contrast"]) {
     await expect(page.getByRole("dialog", { name: "Demo: Maya" })).toBeVisible();
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  });
+}
+
+for (const width of [390, 320]) {
+  test(`on a ${width} px phone the bar keeps its height when Stop appears, and Stop and Emergency can be tapped`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await prepare(page);
+    await neverEndingVoice(page);
+    await startWithMaya(page);
+    await expectBarSteadyWhenStopAppears(page);
   });
 }

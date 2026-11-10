@@ -14,6 +14,18 @@ export const CAPTION_SCALE: Record<CaptionSize, number> = { s: 0.875, m: 1, l: 1
 export const FLOOR_TONES = ["polite", "casual"] as const;
 export type FloorTone = (typeof FLOOR_TONES)[number];
 
+export const SCAN_MODES = ["auto", "step"] as const;
+/** Auto moves the highlight by itself; step moves it one choice per press. */
+export type ScanMode = (typeof SCAN_MODES)[number];
+/** How long the highlight stays on a choice in auto scan, in ms. */
+export const SCAN_MS = { min: 600, max: 3000, default: 1500 } as const;
+/** How long to hold still on a choice to pick it, in ms. */
+export const DWELL_MS = { min: 500, max: 2000, default: 800 } as const;
+/** How long the select switch is held to leave a text box, in ms. */
+export const LONG_PRESS_MS = { min: 500, max: 3000, default: 1000 } as const;
+/** After a select, further selects this soon are ignored (a shaky hand or a switch that bounces), in ms. */
+export const SELECT_DEBOUNCE_MS = { min: 0, max: 1000, default: 250 } as const;
+
 export interface Settings {
   theme: ThemeChoice;
   digitKeys: boolean;
@@ -28,12 +40,22 @@ export interface Settings {
   floorTone: FloorTone;
   /** Say the floor bar's hold line when the user starts typing while the other person is still talking. */
   autoHold: boolean;
-  /** Shorter replies in plainer words. */
-  simpleLanguage: boolean;
+  /** Buzz the phone (where it can) when the other person says something new. Off until the user turns it on. */
+  buzz: boolean;
   /** Keep a content-free log of timings on this device, for the stats in Settings. Off until the user turns it on. */
   metricsLog: boolean;
   /** The first-Listen sheet about what leaves the device has been answered. */
   privacyChoicesAsked: boolean;
+  /** Switch scanning: whether the highlight moves by itself or one press at a time. */
+  scanMode: ScanMode;
+  /** Switch scanning: how long auto scan stays on a choice, in ms. */
+  scanMs: number;
+  /** Dwell: how long to hold still on a choice to pick it, in ms. */
+  dwellMs: number;
+  /** Switch scanning: holding select this long leaves a text box, in ms. */
+  longPressMs: number;
+  /** Switch scanning: selects closer together than this are one, in ms. */
+  selectDebounceMs: number;
   /** For this page only, never saved: nothing is queued for suggested notes and Clearer captions are off. */
   offTheRecord: boolean;
 }
@@ -47,9 +69,22 @@ const JOIN_LINES_KEY = "onbeat:join-lines";
 const CAPTION_SIZE_KEY = "onbeat:caption-size";
 const FLOOR_TONE_KEY = "onbeat:floor-tone";
 const AUTO_HOLD_KEY = "onbeat:auto-hold";
+const BUZZ_KEY = "onbeat:buzz";
+/** No longer written; see legacySimpleLanguage. */
 const SIMPLE_LANGUAGE_KEY = "onbeat:simple-language";
 const PRIVACY_ASKED_KEY = "onbeat:privacy-asked";
 const METRICS_KEY = "onbeat:metrics";
+const SCAN_MODE_KEY = "onbeat:scan-mode";
+const SCAN_MS_KEY = "onbeat:scan-ms";
+const DWELL_MS_KEY = "onbeat:dwell-ms";
+const LONG_PRESS_MS_KEY = "onbeat:long-press-ms";
+const SELECT_DEBOUNCE_MS_KEY = "onbeat:select-debounce-ms";
+
+/** A saved number inside its range, or the default. */
+function inRange(raw: string | null, range: { min: number; max: number; default: number }): number {
+  const n = Number(raw);
+  return raw !== null && Number.isFinite(n) ? Math.min(range.max, Math.max(range.min, Math.round(n))) : range.default;
+}
 
 let current: Settings | null = null;
 const listeners = new Set<() => void>();
@@ -86,9 +121,14 @@ export function getSettings(): Settings {
       captionSize: CAPTION_SIZES.includes(size as CaptionSize) ? (size as CaptionSize) : "m",
       floorTone: FLOOR_TONES.includes(tone as FloorTone) ? (tone as FloorTone) : "polite",
       autoHold: read(AUTO_HOLD_KEY) === "on",
-      simpleLanguage: read(SIMPLE_LANGUAGE_KEY) === "on",
+      buzz: read(BUZZ_KEY) === "on",
       metricsLog: read(METRICS_KEY) === "on",
       privacyChoicesAsked: read(PRIVACY_ASKED_KEY) === "yes",
+      scanMode: read(SCAN_MODE_KEY) === "step" ? "step" : "auto",
+      scanMs: inRange(read(SCAN_MS_KEY), SCAN_MS),
+      dwellMs: inRange(read(DWELL_MS_KEY), DWELL_MS),
+      longPressMs: inRange(read(LONG_PRESS_MS_KEY), LONG_PRESS_MS),
+      selectDebounceMs: inRange(read(SELECT_DEBOUNCE_MS_KEY), SELECT_DEBOUNCE_MS),
       offTheRecord: false,
     };
   }
@@ -104,9 +144,14 @@ const SERVER_SETTINGS: Settings = {
   captionSize: "m",
   floorTone: "polite",
   autoHold: false,
-  simpleLanguage: false,
+  buzz: false,
   metricsLog: false,
   privacyChoicesAsked: false,
+  scanMode: "auto",
+  scanMs: SCAN_MS.default,
+  dwellMs: DWELL_MS.default,
+  longPressMs: LONG_PRESS_MS.default,
+  selectDebounceMs: SELECT_DEBOUNCE_MS.default,
   offTheRecord: false,
 };
 export const getServerSettings = (): Settings => SERVER_SETTINGS;
@@ -165,14 +210,51 @@ export function setFloorTone(tone: FloorTone) {
   update({ floorTone: tone });
 }
 
+export function setBuzz(on: boolean) {
+  write(BUZZ_KEY, on ? "on" : null);
+  update({ buzz: on });
+}
+
+/** The pattern buzzed for each new line from the other person. */
+export const BUZZ_PATTERN = [200, 100, 200];
+
+/** Buzzes if the browser can; does nothing, silently, where it cannot (iPhone Safari has no vibrate). */
+export function buzzNow(): boolean {
+  try {
+    return typeof navigator !== "undefined" && typeof navigator.vibrate === "function" && navigator.vibrate(BUZZ_PATTERN);
+  } catch {
+    return false;
+  }
+}
+
+export function setScanMode(mode: ScanMode) {
+  write(SCAN_MODE_KEY, mode === "auto" ? null : mode);
+  update({ scanMode: mode });
+}
+
+export function setScanMs(ms: number) {
+  const next = inRange(String(ms), SCAN_MS);
+  write(SCAN_MS_KEY, next === SCAN_MS.default ? null : String(next));
+  update({ scanMs: next });
+}
+
+export function setDwellMs(ms: number) {
+  const next = inRange(String(ms), DWELL_MS);
+  write(DWELL_MS_KEY, next === DWELL_MS.default ? null : String(next));
+  update({ dwellMs: next });
+}
+
 export function setAutoHold(on: boolean) {
   write(AUTO_HOLD_KEY, on ? "on" : null);
   update({ autoHold: on });
 }
 
-export function setSimpleLanguage(on: boolean) {
-  write(SIMPLE_LANGUAGE_KEY, on ? "on" : null);
-  update({ simpleLanguage: on });
+/**
+ * "Fewer, simpler replies" was a setting of its own before abilities. It is now `reading: "short"` in
+ * the ability profile; this only reads what an earlier version saved, so that choice carries over.
+ */
+export function legacySimpleLanguage(): boolean {
+  return read(SIMPLE_LANGUAGE_KEY) === "on";
 }
 
 export function setMetricsLog(on: boolean) {
@@ -211,4 +293,16 @@ export function markLearningTold() {
 export function forgetSettings() {
   current = null;
   toldThisPage = false;
+}
+
+export function setLongPressMs(ms: number) {
+  const next = inRange(String(ms), LONG_PRESS_MS);
+  write(LONG_PRESS_MS_KEY, next === LONG_PRESS_MS.default ? null : String(next));
+  update({ longPressMs: next });
+}
+
+export function setSelectDebounceMs(ms: number) {
+  const next = inRange(String(ms), SELECT_DEBOUNCE_MS);
+  write(SELECT_DEBOUNCE_MS_KEY, next === SELECT_DEBOUNCE_MS.default ? null : String(next));
+  update({ selectDebounceMs: next });
 }

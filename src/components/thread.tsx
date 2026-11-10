@@ -2,8 +2,10 @@
 
 import { ArrowDown, Info, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Selectable, useScanRegion } from "@/harness/input/selectable";
 import { CAPTION_SCALE, type CaptionSize } from "@/lib/settings";
 import type { Turn } from "@/lib/types";
+import { useAnnounce } from "./announcer";
 import { primaryButton, quietButton, secondaryButton } from "./ui";
 
 /** How close to the end of the list still counts as following the newest line. */
@@ -21,6 +23,9 @@ interface Props {
   waiting?: boolean;
   /** Notes under your lines, by turn id. */
   lineNotes?: Record<string, string>;
+  /** Your lines the device could not play, by turn id, and what Try again does with one. */
+  notPlayed?: Record<string, true>;
+  onTryAgain?: (turn: { id: string; text: string }) => void;
   onStop?: () => void;
   /** Clears the screen for the next conversation; asked about first. */
   onNewConversation?: () => void;
@@ -28,8 +33,21 @@ interface Props {
   captionSize?: CaptionSize;
 }
 
-export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, onStop, onNewConversation, captionSize = "m" }: Props) {
+/**
+ * On a phone (under 640 px) the reply tray gives way before the thread does: the thread always keeps room for their newest line
+ * (and a line typed on their phone, which has its own banner), so nothing above or below can cover it.
+ */
+function thinThreadClass(hasLines: boolean, banner: boolean): string {
+  // Room for the newest line as measured (--thread-need), never less than the floor and never more than 30% of the screen, so the tray keeps its type row; a taller line scrolls to its first word.
+  if (banner) return "max-sm:min-h-[min(30dvh,max(15rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(12rem,var(--thread-need,0px)))]";
+  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[@media(height<700px)]:min-h-[min(30dvh,max(7.5rem,var(--thread-need,0px)))]";
+  return "max-sm:min-h-[11rem] max-sm:[@media(height<700px)]:min-h-[4.5rem]";
+}
+
+export function Thread({ turns, partnerName, partial = "", speaking = null, waiting = false, lineNotes = {}, notPlayed = {}, onTryAgain, onStop, onNewConversation, captionSize = "m" }: Props) {
   const list = useRef<HTMLOListElement>(null);
+  // Stop speaking, New conversation and Newest can be scanned and dwelt on like the rest.
+  const region = useScanRegion<HTMLElement>("top", 50);
   const [confirming, setConfirming] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -49,6 +67,16 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
   // Where following last scrolled to, so that scroll isn't mistaken for you scrolling back.
   const followedTo = useRef<number | null>(null);
   const [behind, setBehind] = useState(false);
+  // A line typed on the other person's phone is pinned above the thread until it is seen: it must not wait out of sight.
+  const announce = useAnnounce();
+  const [gotIt, setGotIt] = useState<string | null>(null);
+  const newest = turns.at(-1);
+  const typedBanner = newest && newest.speaker === "partner" && newest.via !== undefined && newest.id !== gotIt ? newest : null;
+  const bannerId = typedBanner?.id;
+  const bannerText = typedBanner?.text;
+  useEffect(() => {
+    if (bannerId !== undefined && bannerText !== undefined) announce(`${partnerName} typed: ${bannerText}`, "typed-line");
+  }, [bannerId, bannerText, partnerName, announce]);
   const onScroll = () => {
     const el = list.current;
     if (!el) return;
@@ -63,11 +91,21 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
    * Scrolls only the list, never the page, and instantly, so reduced motion is respected.
    */
   const follow = (el: HTMLOListElement) => {
+    // On a phone the thread asks for room for their newest line (see thinThreadClass): measured here, read by the CSS.
+    const section = el.closest("section");
+    const newestTheirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
+    const newestLine = newestTheirs[newestTheirs.length - 1];
+    const banner = section?.querySelector<HTMLElement>("[data-typed-banner]");
+    section?.style.setProperty("--thread-need", `${(newestLine?.offsetHeight ?? 0) + (banner ? banner.offsetHeight + 8 : 0) + 24}px`);
     const theirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
     const latest = theirs[theirs.length - 1];
     const yoursRightAfter = latest !== undefined && latest.nextElementSibling === el.lastElementChild && latest !== el.lastElementChild;
     const theirTop = latest ? latest.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - FOLLOW_MARGIN_PX : 0;
-    el.scrollTop = yoursRightAfter ? Math.min(el.scrollHeight, Math.max(0, theirTop)) : el.scrollHeight;
+    // Their line, when it is the newest and taller than the room there is, starts at the top: what they asked is read from its first word.
+    // At most one thing (your own reply, or a waiting line) after it: more than that and you are well into your answer.
+    const trailing = latest ? el.children.length - 1 - Array.prototype.indexOf.call(el.children, latest) : 0;
+    const tooTall = latest !== undefined && trailing <= 1 && latest.offsetHeight > el.clientHeight - FOLLOW_MARGIN_PX;
+    el.scrollTop = yoursRightAfter || tooTall ? Math.min(el.scrollHeight, Math.max(0, theirTop)) : el.scrollHeight;
     followedTo.current = el.scrollTop;
   };
   // A cleared conversation starts again at the newest line, wherever you had scrolled to.
@@ -88,10 +126,19 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
   const lastText = last?.text;
   const lastSpeaking = last !== undefined && last.id === speakingId;
   const lastNote = last && lineNotes[last.id];
+  // A new line from them is always brought into view, even if you had scrolled back to read: it is what you answer.
+  const newestTheirs = turns.findLast((t) => t.speaker === "partner")?.id;
+  const seenTheirs = useRef(newestTheirs);
   useEffect(() => {
     const el = list.current;
+    if (seenTheirs.current !== newestTheirs) {
+      seenTheirs.current = newestTheirs;
+      if (newestTheirs !== undefined) {
+        following.current = true;
+      }
+    }
     if (el && following.current) follow(el);
-  }, [turns.length, lastText, partial, lastSpeaking, waiting, lastNote]);
+  }, [turns.length, lastText, partial, lastSpeaking, waiting, lastNote, newestTheirs]);
   // The list shrinks when a phone keyboard opens: keep the newest line in view.
   useEffect(() => {
     const el = list.current;
@@ -113,10 +160,11 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
 
   return (
     <section
+      ref={region}
       aria-labelledby="conversation-heading"
       // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
-      className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-1.5"
+      className={`-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0 ${thinThreadClass(hasLines, typedBanner !== null)}`}
     >
       {/* On phones only the heading is kept, for screen readers: New conversation is in the menu there. */}
       <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only">
@@ -131,7 +179,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       </div>
       {confirming && hasLines && (
         <div className="flex flex-col gap-3">
-          <p className="text-body font-bold break-words">Clear this conversation? It isn&apos;t saved anywhere.</p>
+          <p className="text-body font-bold break-words">Clear this conversation? It&apos;s only kept in this tab for 15 minutes, in case the page reloads.</p>
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
@@ -159,8 +207,8 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       )}
       {!hasLines ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 text-center">
-          <p className="text-reply font-bold">Ready when you are</p>
-          <p className="max-w-[32rem] text-body text-muted">
+          <p className="text-reply font-bold max-sm:text-card">Ready when you are</p>
+          <p className="max-w-[32rem] text-body text-muted max-sm:text-label max-sm:[@media(height<700px)]:hidden">
             Press <strong className="text-ink">Listen</strong> and their words will show up here in large text. You can also type them with{" "}
             <strong className="text-ink">+ They said</strong>.
           </p>
@@ -168,6 +216,16 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       ) : (
         <>
           <div className="relative flex min-h-0 flex-1 flex-col">
+            {typedBanner && (
+              <div data-typed-banner className="mb-2 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-control border-2 border-partner bg-raised px-4 py-3">
+                <p className="min-w-0 flex-1 text-body font-bold [overflow-wrap:anywhere]">
+                  <span className="text-partner">{partnerName} typed:</span> {typedBanner.text}
+                </p>
+                <Selectable group="top" order={2} className={`${secondaryButton} shrink-0`} onSelect={() => setGotIt(typedBanner.id)}>
+                  Got it
+                </Selectable>
+              </div>
+            )}
             <ol
               ref={list}
               onScroll={onScroll}
@@ -179,7 +237,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               {turns.map((t) =>
                 t.speaker === "partner" ? (
                   <li key={t.id} data-theirs className="max-w-[min(92%,calc(100%-3.75rem))] self-start border-l-4 border-partner pl-4">
-                    <span className="block text-label font-bold text-partner">{partnerName}</span>
+                    <span className="block text-label font-bold text-partner">{t.via ?? partnerName}</span>
                     <span className="cap-theirs block font-medium [overflow-wrap:anywhere]">{t.text}</span>
                   </li>
                 ) : (
@@ -191,19 +249,30 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                           {t.id === speakingId ? (waiting ? "Getting your voice ready…" : "Speaking") : "You"}
                         </span>
                         {t.id === speakingId && onStop && (
-                          <button
-                            type="button"
+                          // The top bar's Stop is the one a switch reaches first; two would make it a step further.
+                          <Selectable
+                            group="top"
+                            order={1}
                             aria-label="Stop speaking"
-                            onClick={onStop}
+                            onSelect={onStop}
                             className="ml-auto flex min-h-12 items-center gap-1 rounded-full border-2 border-on-bubble bg-cue px-4 text-label font-bold text-on-cue"
                           >
                             <Stop aria-hidden="true" size={14} weight="fill" />
                             Stop
-                          </button>
+                          </Selectable>
                         )}
                       </span>
                       <span className="cap-yours block [overflow-wrap:anywhere]">{t.text}</span>
                     </div>
+                    {notPlayed[t.id] && (
+                      <p role="status" className="flex flex-wrap items-center gap-2 text-label font-bold">
+                        <Info aria-hidden="true" size={16} />
+                        Not played
+                        <Selectable group="top" order={51} onSelect={() => onTryAgain?.({ id: t.id, text: t.text })} className="min-h-12 rounded-control border-2 border-ink bg-raised px-4 text-label font-bold">
+                          Try again
+                        </Selectable>
+                      </p>
+                    )}
                     {lineNotes[t.id] && (
                       <p className="flex items-center gap-1 text-label text-muted">
                         <Info aria-hidden="true" size={16} />

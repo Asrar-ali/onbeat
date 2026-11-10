@@ -1,19 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { AbilityProfile } from "@/harness/ability/types";
 import type { DocumentResult } from "@/lib/profiles/document-client";
 import { NOTE_MAX, setupNotes, type DraftNote } from "@/lib/profiles/notes";
 import { cleanName, NAME_MAX } from "@/lib/profiles/registry";
 import { DEFAULT_VOICE, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { Note } from "@/lib/types";
+import { DEFAULT_ABILITY } from "@/harness/ability/profile";
+import { AbilitySetup } from "./ability-setup";
 import { DocumentImport, draftLabel } from "./document-import";
 import { NoteForm } from "./note-form";
+import { PageLink } from "./site-footer";
 import { VoicePicker } from "./voice-picker";
 import { fieldLabel, hint, linkButton, primaryButton, screenCard, secondaryButton, textArea, textField } from "./ui";
 
 interface Props {
-  onDone: (name: string, notes: Note[], voice: VoiceChoice) => void | Promise<void>;
+  /** `ability` is undefined when the abilities step was skipped: the defaults apply and nothing is saved. */
+  onDone: (name: string, notes: Note[], voice: VoiceChoice, ability?: AbilityProfile) => void | Promise<void>;
   /** Shown on the first step when there is a demo to try. */
   onDemo?: () => void;
   /** Given when there is a profile or demo to go back to. */
@@ -27,7 +32,14 @@ interface Props {
   voiceProgress?: number;
 }
 
-const HEADINGS = ["Set up OnBeat", "Tell OnBeat about you", "How should your voice sound?", "Who do you talk to, and where?"];
+const HEADINGS = [
+  "Set up OnBeat",
+  "Tell OnBeat about you",
+  "How do you use your phone or computer?",
+  "How do you talk, hear and see?",
+  "How should your voice sound?",
+  "Who do you talk to, and where?",
+];
 
 function AddedList({ items, onRemove }: { items: DraftNote[]; onRemove: (i: number) => void }) {
   if (items.length === 0) return null;
@@ -50,6 +62,10 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [docDrafts, setDocDrafts] = useState<DraftNote[]>([]);
+  /** The ability choices so far, over two screens; kept so Back loses nothing. */
+  const [draft, setDraft] = useState<AbilityProfile>(DEFAULT_ABILITY);
+  /** What the abilities steps saved; undefined until both are done, and again if they are skipped. */
+  const [ability, setAbility] = useState<AbilityProfile | undefined>(undefined);
   const [choice, setChoice] = useState<VoiceChoice>(DEFAULT_VOICE);
   const [importing, setImporting] = useState(false);
   const [people, setPeople] = useState<DraftNote[]>([]);
@@ -81,6 +97,19 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
       Cancel
     </button>
   );
+  // Skip on the first screen drops every choice. Skip on the second keeps how the person presses things
+  // (a switch must stay a switch) and leaves only the talk, hear and see questions at their defaults.
+  const skipAbilities = () => {
+    setDraft(DEFAULT_ABILITY);
+    setAbility(undefined);
+    setStep(4);
+  };
+  const skipSenses = () => {
+    const kept = { ...draft, speech: DEFAULT_ABILITY.speech, hearing: DEFAULT_ABILITY.hearing, vision: DEFAULT_ABILITY.vision, reading: DEFAULT_ABILITY.reading };
+    setDraft(kept);
+    setAbility(kept);
+    setStep(4);
+  };
   const leaveVoiceStep = (next: number) => {
     voice?.stop();
     setStep(next);
@@ -89,8 +118,8 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
   return (
     <section aria-labelledby="setup-heading" className={`${screenCard} flex max-w-2xl flex-col gap-6`}>
       <div className="flex flex-col gap-2">
-        <p className={hint}>Step {step + 1} of 4</p>
-        <h2 id="setup-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance">
+        <p className={hint}>Step {step + 1} of {HEADINGS.length}</p>
+        <h2 id="setup-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance break-words">
           {HEADINGS[step]}
         </h2>
       </div>
@@ -106,6 +135,12 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
           <p className="max-w-[60ch] text-body text-muted">
             OnBeat suggests replies from what it knows about you. This takes a minute, and you can change everything later. It all stays in
             this browser.
+          </p>
+          <p className={hint}>
+            Before you start, read about{" "}
+            <PageLink href="/privacy" newTab className="font-bold underline underline-offset-4">Privacy</PageLink>,{" "}
+            <PageLink href="/safety" newTab className="font-bold underline underline-offset-4">Safety</PageLink> and{" "}
+            <PageLink href="/terms" newTab className="font-bold underline underline-offset-4">Terms</PageLink>. OnBeat is not a medical device.
           </p>
           <div className="flex flex-col gap-1">
             <label htmlFor="setup-name" className={fieldLabel}>
@@ -220,26 +255,53 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
       )}
 
       {step === 2 && (
+        <AbilitySetup
+          part="use"
+          value={draft}
+          onChange={setDraft}
+          onBack={() => setStep(1)}
+          onNext={() => setStep(3)}
+          onSkip={skipAbilities}
+          cancel={cancel}
+        />
+      )}
+
+      {step === 3 && (
+        <AbilitySetup
+          part="senses"
+          value={draft}
+          onChange={setDraft}
+          onBack={() => setStep(2)}
+          onNext={() => {
+            setAbility(draft);
+            setStep(4);
+          }}
+          onSkip={skipSenses}
+          cancel={cancel}
+        />
+      )}
+
+      {step === 4 && (
         <div className="flex flex-col gap-6">
           <p className="max-w-[60ch] text-body text-muted">
             Pick how your replies will sound. You can change this any time from your profile menu or Settings.
           </p>
           <VoicePicker value={choice} onChange={setChoice} name={clean} voice={voice} mode={voiceMode} progress={voiceProgress} />
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => leaveVoiceStep(1)} className={secondaryButton}>
+            <button type="button" onClick={() => leaveVoiceStep(3)} className={secondaryButton}>
               Back
             </button>
             <button
               type="button"
               onClick={() => {
                 setChoice(DEFAULT_VOICE);
-                leaveVoiceStep(3);
+                leaveVoiceStep(5);
               }}
               className={secondaryButton}
             >
               Skip
             </button>
-            <button type="button" onClick={() => leaveVoiceStep(3)} className={primaryButton}>
+            <button type="button" onClick={() => leaveVoiceStep(5)} className={primaryButton}>
               Next
             </button>
             {cancel}
@@ -247,7 +309,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
         </div>
       )}
 
-      {step === 3 && (
+      {step === 5 && (
         <div className="flex flex-col gap-6">
           <p className="max-w-[60ch] text-body text-muted">
             Add a few people and places. They&apos;ll appear in the Talking with and Place lists, so replies can fit who you&apos;re with. You
@@ -265,7 +327,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
           </div>
           <p className={hint}>OnBeat can suggest notes from your conversations, but only if you turn that on. You choose what to keep.</p>
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => setStep(2)} className={secondaryButton}>
+            <button type="button" onClick={() => setStep(4)} className={secondaryButton}>
               Back
             </button>
             <button
@@ -274,7 +336,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
               onClick={async () => {
                 setFinishing(true);
                 try {
-                  await onDone(clean, setupNotes({ name: clean, about, drafts: [...docDrafts, ...people, ...places] }, Date.now()), choice);
+                  await onDone(clean, setupNotes({ name: clean, about, drafts: [...docDrafts, ...people, ...places] }, Date.now()), choice, ability);
                 } finally {
                   setFinishing(false);
                 }

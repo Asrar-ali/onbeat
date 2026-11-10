@@ -51,6 +51,19 @@ export function consoleProblems(source: string): string[] {
   return problems;
 }
 
+/**
+ * The ONE place a client's error may reach the server log: the scrubbed error report. It is a single
+ * call with a fixed prefix, and `line` must be `reportLine(report)` where `report` came out of
+ * `sanitizeReport` (name, message with quotes/emails/phones/digit runs removed, file:line frames, page
+ * path, version: see src/lib/monitoring/scrub.ts). Nothing else in that file, or anywhere else, may log.
+ */
+const SCRUBBED_REPORT_LOG = {
+  file: "src/app/api/report/route.ts",
+  call: 'console.error("[onbeat-report]", line)',
+  line: "const line = reportLine(report);",
+  report: "const report = sanitizeReport(data);",
+};
+
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
 function sourceFiles(dir: string): string[] {
@@ -62,19 +75,46 @@ function sourceFiles(dir: string): string[] {
 /** Everything that handles a request: the routes, the server library, the proxy, and the model-facing code beside the feature libraries. */
 function serverFiles(): string[] {
   const libServers = sourceFiles("src/lib").filter((f) => /[\\/]server\.ts$/.test(f));
-  return [...sourceFiles("src/app/api"), ...sourceFiles("src/lib/server"), ...libServers, "src/proxy.ts"];
+  return [...sourceFiles("src/app/api"), ...sourceFiles("src/lib/server"), ...sourceFiles("src/lib/monitoring"), ...libServers, ...sourceFiles("src/harness"), "src/proxy.ts"];
 }
 
 describe("server code never logs what people say", () => {
   it("scans the routes and the server library", () => {
     const files = serverFiles().map((f) => relative(".", f).replaceAll("\\", "/"));
-    for (const route of ["suggest", "transcribe", "speak", "learn", "assist", "notes-from-document"]) expect(files).toContain(`src/app/api/${route}/route.ts`);
-    expect(files).toEqual(expect.arrayContaining(["src/lib/server/guard.ts", "src/lib/server/providers.ts", "src/proxy.ts"]));
+    for (const route of ["suggest", "transcribe", "speak", "learn", "assist", "notes-from-document", "warm", "agent", "keywords", "document", "feedback", "partner", "partner/[code]"]) expect(files).toContain(`src/app/api/${route}/route.ts`);
+    expect(files).toEqual(expect.arrayContaining(["src/harness/partner/room.ts", "src/harness/partner/stream.ts"]));
+    expect(files).toEqual(expect.arrayContaining(["src/lib/server/guard.ts", "src/lib/server/providers.ts", "src/lib/server/document-reading.ts", "src/proxy.ts"]));
+    // The agent: its runtime, the policy layer and the tools.
+    for (const dir of ["agent", "policy", "tools"]) expect(files.some((f) => f.startsWith(`src/harness/${dir}/`)), dir).toBe(true);
+    expect(files).toEqual(expect.arrayContaining(["src/harness/agent/runtime.ts", "src/harness/policy/gate.ts", "src/harness/tools/core.ts", "src/harness/tools/documents.ts", "src/harness/tools/appointments.ts", "src/harness/packs/packs.ts", "src/harness/emergency/store.ts"]));
+    // The no-invention gate and the document-note checks see the person's words and a document's text.
+    expect(files).toEqual(expect.arrayContaining(["src/harness/policy/grounding.ts", "src/harness/agent/claims.ts", "src/app/api/notes-from-document/validate.ts"]));
   });
 
   it("finds no console.log, console.info or console.debug, and no logged value that came from a request", () => {
-    const found = serverFiles().flatMap((f) => consoleProblems(readFileSync(join(root, f), "utf8")).map((p) => `${f.replaceAll("\\", "/")} ${p}`));
+    const found = serverFiles().flatMap((f) => {
+      const name = f.replaceAll("\\", "/");
+      let source = readFileSync(join(root, f), "utf8");
+      // The scrubbed report's own log call is the one allowed exception (see SCRUBBED_REPORT_LOG).
+      if (name === SCRUBBED_REPORT_LOG.file) source = source.replace(SCRUBBED_REPORT_LOG.call, "void 0");
+      return consoleProblems(source).map((p) => `${name} ${p}`);
+    });
     expect(found).toEqual([]);
+  });
+
+  it("allows the scrubbed error report to be logged by exactly one call, and its line comes from the scrubber", () => {
+    const source = readFileSync(join(root, SCRUBBED_REPORT_LOG.file), "utf8");
+    expect(source.split(SCRUBBED_REPORT_LOG.call)).toHaveLength(2);
+    expect(source).toContain(SCRUBBED_REPORT_LOG.line);
+    expect(source).toContain(SCRUBBED_REPORT_LOG.report);
+    // `line` is assigned once, and `report` once.
+    expect(source.match(/\bline\s*=[^=]/g)).toHaveLength(1);
+    expect(source.match(/\breport\s*=[^=]/g)).toHaveLength(1);
+  });
+
+  it("scans the monitoring code too: the scrubber, the Sentry sender, the report and health routes", () => {
+    const files = serverFiles().map((f) => f.replaceAll("\\", "/"));
+    expect(files).toEqual(expect.arrayContaining(["src/lib/monitoring/scrub.ts", "src/lib/monitoring/sentry.ts", "src/app/api/report/route.ts", "src/app/api/health/route.ts"]));
   });
 
   describe("the scan itself", () => {
@@ -92,6 +132,12 @@ describe("server code never logs what people say", () => {
       expect(consoleProblems('console.error("failed for " + request.url)')).toHaveLength(1);
       expect(consoleProblems('console.warn("a", body)')).toHaveLength(1);
       expect(consoleProblems("console.error(\n  req.text(),\n)")).toHaveLength(1);
+    });
+
+    it("still flags the report route's call when it logs anything but the scrubbed line", () => {
+      const source = 'console.error("[onbeat-report]", body.message)';
+      expect(consoleProblems(source)).toHaveLength(1);
+      expect(source.replace(SCRUBBED_REPORT_LOG.call, "void 0")).toBe(source);
     });
 
     it("allows warn and error with plain text, and comments about the console", () => {

@@ -4,9 +4,10 @@ import type { RequestPriority } from "@/lib/suggest/budget";
 import { isOutage, ReplyBackoff, type ReplyService } from "@/lib/suggest/backoff";
 import { SuggestSkippedError, SuggestUnavailableError, type SuggestClient, type SuggestInput } from "@/lib/suggest/client";
 import { guardReplies } from "@/lib/suggest/guard";
+import { answerFromNotes } from "@/lib/suggest/local-answers";
 import type { Reply } from "@/lib/types";
 import { replyHistory, type ConversationAction, type ConversationState } from "./reducer";
-import { SPECULATE_EVERY_MS, Speculation } from "./speculation";
+import { coversStart, SPECULATE_EVERY_MS, Speculation } from "./speculation";
 
 /**
  * While the partner talks, replies stay on screen at least this long before newer ones replace them.
@@ -47,6 +48,15 @@ function askedLineNow(s: ConversationState, asked: Asked): string {
   return s.turns.slice(from).find((t) => t.speaker === "partner")?.text ?? s.partnerPartial;
 }
 
+/** The line a request answered is still the partner's newest one (no later line has come since). */
+function askedIsNewest(s: ConversationState, asked: Asked): boolean {
+  const last = s.turns.findLast((t) => t.speaker === "partner");
+  if (asked.answeringId !== undefined) return last?.id === asked.answeringId;
+  const from = asked.afterId === undefined ? 0 : s.turns.findIndex((t) => t.id === asked.afterId) + 1;
+  const first = s.turns.slice(from).find((t) => t.speaker === "partner");
+  return first === undefined || first.id === last?.id;
+}
+
 /**
  * Replies checked against these lines (C7). Replies asked for before a line grew into a health,
  * identity or consent question ("Are you in" becoming "Are you in pain?") are judged by the question.
@@ -64,12 +74,20 @@ interface Args {
   dispatch: Dispatch<ConversationAction>;
   isHolding: () => boolean;
   debounceMs?: number;
+  /** The situation pack the person picked, by id. Replies are asked for in that setting. */
+  pack?: string;
 }
 
-export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300 }: Args): { replyService: ReplyService } {
+export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300, pack }: Args): { replyService: ReplyService } {
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
+  });
+
+  // Read at each request, so a change of situation applies to the next one without remaking `run`.
+  const packRef = useRef(pack);
+  useEffect(() => {
+    packRef.current = pack;
   });
 
   // R2: keep a latest-value ref for isHolding so its identity never appears in
@@ -122,6 +140,27 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
 
   const run = useCallback<Run>(
     async (mode, typed, partnerSaid, priority, retry = false) => {
+      // Date of birth, allergy and medication questions are answered from the notes on this device, with no
+      // model: nothing can be made up and it works offline and at once (UX-06).
+      const local = memory && mode !== "replies" ? answerFromNotes(partnerSaid, memory.notes()) : null;
+      if (local) {
+        // Whatever the model is still working on was for an earlier question: stop it, and (in the reducer) ignore it if it lands.
+        client?.cancel();
+        const now = stateRef.current;
+        const lastLine = now.turns.findLast((t) => t.speaker === "partner");
+        const asked: Asked = priority === "speculative" && !now.partialJoins ? { afterId: now.turns.at(-1)?.id } : { answeringId: lastLine?.id };
+        dispatch({
+          type: "suggestions",
+          replies: guardAgainst(local, [partnerSaid], typed),
+          reactions: [],
+          done: true,
+          // Like model replies, these wait while a finger is on the list.
+          hold: holdingRef.current(),
+          askedAt: Date.now(),
+          fresh: askedIsNewest(now, asked) && coversStart(partnerSaid, askedLineNow(now, asked)),
+        });
+        return true;
+      }
       if (!client) return false;
       if (backoff.state === "offline" && !retry) {
         // Offline: nothing is asked as they talk, and a try that is waiting will ask with these words.
@@ -175,7 +214,7 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       };
       try {
         const final = await client.request(
-          { mode, typed, partnerSaid, priority, history, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
+          { mode, typed, partnerSaid, priority, history, situation: packRef.current, context: { now: new Date(), placeId: s.placeId, partnerId: s.partnerId } },
           (u) =>
             dispatch({
               type: "suggestions",
@@ -185,6 +224,8 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
               done: u.done,
               hold: holdingRef.current() || steady(),
               askedAt,
+              // Made for the words the line says now (not for a line that has since grown or been replaced).
+              fresh: askedIsNewest(stateRef.current, asked) && coversStart(partnerSaid, askedLineNow(stateRef.current, asked)),
             }),
         );
         if (final === null) return false;
@@ -219,7 +260,7 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
         return false;
       }
     },
-    [client, dispatch, backoff, retryNow],
+    [client, memory, dispatch, backoff, retryNow],
   );
   useEffect(() => {
     runRef.current = run;
@@ -232,10 +273,15 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     const s = stateRef.current;
     const said = s.turns.findLast((t) => t.speaker === "partner")?.text ?? "";
     const needed = speculation.needsFinal(said);
+    const answered = speculation.answeredFor(said);
     speculation.turnDone();
     if (needed) void run("replies+reactions", s.typed, said, "final");
-    // The newest replies for these words were held to keep the screen steady: show them now.
-    else if (s.heldReplies && !holdingRef.current()) dispatch({ type: "releaseHeld" });
+    else {
+      // The newest replies for these words were held to keep the screen steady: show them now.
+      if (s.heldReplies && !holdingRef.current()) dispatch({ type: "releaseHeld", current: true });
+      // Replies to these very words are already on screen: they were never for another line.
+      if (answered) dispatch({ type: "repliesCurrent" });
+    }
   }, [partnerTurnKey, run, speculation, dispatch]);
 
   // The line they are on changed: replies on screen or held were asked for before, so check them against it.
@@ -309,8 +355,8 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     return () => clearTimeout(handle);
   }, [typed, memory, client, run, dispatch, debounceMs]);
 
-  // The place or partner changed: refresh if there is something to reply to.
-  const contextKey = `${state.placeId ?? ""}|${state.partnerId ?? ""}`;
+  // The place, partner or situation changed: refresh if there is something to reply to.
+  const contextKey = `${state.placeId ?? ""}|${state.partnerId ?? ""}|${pack ?? ""}`;
   const firstContext = useRef(true);
   useEffect(() => {
     if (firstContext.current) {

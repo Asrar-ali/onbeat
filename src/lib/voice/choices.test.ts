@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCENTS, DEFAULT_VOICE, VOICE_IDS, backupVoice, describeVoice, isVoiceChoice, migrateChoice, normalizeChoice, sampleText, speedValue, stylesFor, voiceId, type VoiceChoice } from "./choices";
+import { ACCENTS, DEFAULT_VOICE, VOICE_IDS, backupVoice, describeVoice, engineOf, isVoiceChoice, migrateChoice, normalizeChoice, sampleText, speedValue, stylesFor, voiceId, withEngine, type VoiceChoice } from "./choices";
 
 const c = (gender: "female" | "male", accent: "american" | "canadian" | "british", style: string, speed: VoiceChoice["speed"] = "normal"): VoiceChoice => ({ gender, accent, style, speed, v: 2 });
 
@@ -71,6 +71,27 @@ describe("voice choices", () => {
     expect(isVoiceChoice({ gender: "female", accent: "american", style: "bright", speed: "normal" })).toBe(false);
     expect(isVoiceChoice({ ...DEFAULT_VOICE, style: "lively" })).toBe(false);
     expect(isVoiceChoice(null)).toBe(false);
+  });
+
+  it("keeps the engine through storage and import, and defaults to the server", () => {
+    expect(engineOf(DEFAULT_VOICE)).toBe("server");
+    expect(migrateChoice({ ...DEFAULT_VOICE, engine: "device" })).toEqual({ ...DEFAULT_VOICE, engine: "device" });
+    expect(migrateChoice({ ...DEFAULT_VOICE, engine: "on-device-ai" })).toEqual({ ...DEFAULT_VOICE, engine: "on-device-ai" });
+    // An engine that isn't one, or the default spelled out, is dropped.
+    expect(migrateChoice({ ...DEFAULT_VOICE, engine: "cloud" })).toEqual(DEFAULT_VOICE);
+    expect(migrateChoice({ ...DEFAULT_VOICE, engine: "server" })).toEqual(DEFAULT_VOICE);
+    expect(migrateChoice({ gender: "female", accent: "american", style: "warm", speed: "normal", engine: "device" })).toEqual({ ...c("female", "american", "bright"), engine: "device" });
+  });
+
+  it("stores the server engine as no engine", () => {
+    expect(withEngine({ ...DEFAULT_VOICE, engine: "device" }, "server")).toEqual(DEFAULT_VOICE);
+    expect("engine" in withEngine({ ...DEFAULT_VOICE, engine: "device" }, "server")).toBe(false);
+    expect(withEngine(DEFAULT_VOICE, "on-device-ai").engine).toBe("on-device-ai");
+  });
+
+  it("says where the voice comes from in the summary", () => {
+    expect(describeVoice({ ...DEFAULT_VOICE, engine: "device" })).toBe("Your device's voice");
+    expect(describeVoice({ ...c("male", "canadian", "warm"), engine: "on-device-ai" })).toBe("Male, Canadian, warm, on this device");
   });
 
   it("writes the sample line", () => {

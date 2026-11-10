@@ -11,12 +11,16 @@ type Announce = (message: string, key?: string) => void;
 
 const AnnounceContext = createContext<Announce>(() => {});
 
-const GAP_MS = 1000;
+let gapMs = 1000;
+/** Tests shorten the one-second gap so a slow machine does not time out waiting for it. Never called by the app. */
+export function setAnnouncerGapForTests(ms: number): void {
+  gapMs = ms;
+}
 const CLEAR_MS = 50;
 /** Live captions can arrive faster than one a second; keep the newest few rather than falling behind. */
 const MAX_WAITING = 5;
 
-/** A queue that shows at most one message per GAP_MS, clearing the region briefly before each. */
+/** A queue that shows at most one message per gap, clearing the region briefly before each. */
 function createAnnouncer(show: (message: string) => void) {
   const queue: { text: string; key?: string }[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -35,7 +39,7 @@ function createAnnouncer(show: (message: string) => void) {
           pump();
         }, CLEAR_MS);
       },
-      Math.max(0, GAP_MS - (Date.now() - last)),
+      Math.max(0, gapMs - (Date.now() - last)),
     );
   };
 

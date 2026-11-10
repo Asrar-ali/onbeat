@@ -36,6 +36,12 @@ function isApi(request: NextRequest): boolean {
   return path === null || path === "/api" || path.startsWith("/api/");
 }
 
+/** The other person's page in the partner view (/p/<room code>). It is public and needs no OnBeat session: the room's key is its only credential. */
+function isPartnerPage(request: NextRequest): boolean {
+  const path = decodedPath(request.nextUrl.pathname);
+  return path !== null && /^\/p\/[A-Za-z0-9]{6}$/.test(path);
+}
+
 /**
  * Runs in front of every page and API request. Pages hand out the session cookie; API requests
  * must carry one and stay within their quota (see `guard`). This is the ONLY place the session,
@@ -54,7 +60,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
   }
 
   const response = NextResponse.next();
-  if (isPageNavigation(request)) {
+  if (isPageNavigation(request) && !isPartnerPage(request)) {
     const cookie = await pageCookie(request);
     if (cookie) response.headers.append("set-cookie", cookie);
   }

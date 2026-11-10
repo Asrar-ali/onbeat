@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { expectTappable, expectThreadAboveTray, prepare, startWithMaya, theySaid, settle } from "./helpers";
+import { expectBarSteadyWhenStopAppears, expectTappable, expectThreadAboveTray, neverEndingVoice, prepare, startWithMaya, theySaid, settle } from "./helpers";
 
 test("a partner line produces checked replies that can be spoken", async ({ page }) => {
   await prepare(page);
@@ -28,7 +28,7 @@ test("New conversation clears the screen after asking", async ({ page }) => {
   await expect(page.getByRole("list", { name: "Conversation lines" }).getByRole("listitem").last()).toContainText("Large, please.");
 
   await page.getByRole("button", { name: "New conversation" }).click();
-  await expect(page.getByText("Clear this conversation? It isn't saved anywhere.")).toBeVisible();
+  await expect(page.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeVisible();
   await settle(page);
   const asking = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(asking.violations).toEqual([]);
@@ -77,6 +77,12 @@ for (const theme of [undefined, "dark", "contrast"]) {
     await settle(page);
     const conversation = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     expect(conversation.violations).toEqual([]);
+    // The More menu, open.
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Read a letter or form" })).toBeVisible();
+    await settle(page);
+    const more = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(more.violations).toEqual([]);
   });
 }
 
@@ -248,6 +254,23 @@ for (const size of [
       await expectTappable(page.getByRole("button", { name, exact: name === "Mm-hmm" }));
     }
     await expectTappable(page.getByLabel("Type a reply"));
+  });
+}
+
+// From a tablet to a wide desktop: one row of controls, and the same height with or without Stop.
+for (const size of [
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1152, height: 800 },
+  { width: 1280, height: 720 },
+  { width: 1440, height: 800 },
+]) {
+  test(`at ${size.width}×${size.height} the bar stays one row when Stop appears, and Emergency stays on the screen`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await prepare(page);
+    await neverEndingVoice(page);
+    await startWithMaya(page);
+    await expectBarSteadyWhenStopAppears(page);
   });
 }
 

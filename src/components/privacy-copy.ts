@@ -1,4 +1,5 @@
 import { HISTORY_TURNS } from "@/lib/suggest/request";
+import type { EngineChoice } from "@/lib/voice/choices";
 
 /**
  * What the two optional features send and where, in the words used both in Settings and in the sheet
@@ -8,7 +9,7 @@ export const CLOUD_CAPTIONS_HINT =
   "When the other person finishes speaking, the audio of that line is sent through OnBeat's server to Deepgram, on Cloudflare, and the caption from this device is corrected with its more accurate one. It isn't stored or logged. If the service is busy, the caption from this device stays.";
 
 export const LEARNING_HINT =
-  "After a pause, OnBeat sends recent lines from your conversations, and the notes they relate to, to its AI service to spot new facts. Nothing is saved until you choose Keep.";
+  "After a pause, OnBeat sends recent lines from your conversations, and the notes they relate to, to its AI service to spot new facts. When a conversation ends, it can also suggest one note of what you said, made on this device. Nothing is saved until you choose Keep.";
 
 /**
  * What each request for replies sends, for Settings and the first-Listen sheet. The README's "How it
@@ -16,7 +17,129 @@ export const LEARNING_HINT =
  */
 export const REPLIES_HINT = `Each time replies are asked for, OnBeat's server passes to its AI service what the other person just said, the last ${HISTORY_TURNS} turns of the conversation (both of you), what you have typed, a line about the situation (the day and time of day, the place, and the name of the person you are talking with, when you have set them), the few notes that match, and a few of your saved phrases as style examples. It asks while the other person talks and while you type, and the AI service drafts three replies.`;
 
+/** What happens to each spoken line, by where the person's voice is made (Settings, "What leaves this device"). */
+export function yourVoiceHint(engine: EngineChoice = "server"): string {
+  switch (engine) {
+    case "device":
+      return "Each line you speak is made by this device's built-in voice. Nothing is sent.";
+    case "on-device-ai":
+      return "Each line you speak is made on this device by a voice downloaded once. Nothing is sent.";
+    default:
+      return "Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.";
+  }
+}
+
+/** The same in one sentence for the first-Listen sheet. */
+export function yourVoiceSheetHint(engine: EngineChoice = "server"): string {
+  const list = "The full list is in Settings, under What leaves this device.";
+  switch (engine) {
+    case "device":
+      return `Your voice is made by this device, so nothing is sent for it. ${list}`;
+    case "on-device-ai":
+      return `Your voice is made on this device, so nothing is sent for it. ${list}`;
+    default:
+      return `Your voice also goes through OnBeat's server. ${list}`;
+  }
+}
+
 /** Off the record: for this page only. What the switch does, and the line shown and announced while it is on. */
 export const OFF_THE_RECORD_HINT =
   "Nothing from this conversation is queued for suggested notes, and Clearer captions stay off. It ends when you close or reload this page.";
 export const OFF_THE_RECORD_ON = "Off the record. No notes are suggested and captions stay on this device.";
+
+/**
+ * What Ask OnBeat sends, in the words used in Settings and on the privacy page. The agent's request
+ * (src/harness/agent/request.ts) carries these and nothing else.
+ */
+export const ASK_ONBEAT_HINT =
+  "Only when you use Ask OnBeat. With each turn, OnBeat's server passes to its AI service the conversation so far (what you typed, and any letter, form or lines from the other person that it read for you), what its tools found, the few notes that fit, a short summary of how you use OnBeat, and the situation pack you picked. In a health pack, a second AI check may read a draft before it is shown. Anything that saves something or leaves OnBeat waits for your approval, and OnBeat sends nothing on your behalf: a text, email, call or calendar entry opens in your own app and you press send.";
+
+import { STUDY_FILE_STAYS, STUDY_STILL_SENT } from "@/harness/research/study-copy";
+
+export { STUDY_FILE_STAYS, STUDY_STILL_SENT };
+
+/** What the partner view relays and keeps (src/harness/partner). */
+export const PARTNER_VIEW_HINT =
+  "Only when you start sharing, each time. Captions of what they say, the lines you speak and whether you are typing are passed through OnBeat's server to their phone, which opens a link with a private key. The link also holds your profile name, so their page can say who is sharing; the name stays in the link and is not sent to the server. A line they type comes back the same way. It is kept in the server's memory, or in the operator's Upstash Redis store when one is set up. It is deleted when you stop sharing, or after 2 hours at most. A short \"ended\" marker with no words is kept for up to 10 minutes. Sharing pauses while a conversation is off the record.";
+
+/** The service each provider setting turns on, as the privacy page names it. A setting the server reads with no name here fails the test. */
+export const SERVICE_FOR_ENV: Record<string, string> = {
+  GROQ_API_KEY: "Groq",
+  CLOUDFLARE_ACCOUNT_ID: "Cloudflare",
+  CLOUDFLARE_API_TOKEN: "Cloudflare",
+  MODAL_SPEAK_URL: "Modal",
+  MODAL_TOKEN_ID: "Modal",
+  MODAL_TOKEN_SECRET: "Modal",
+  ANTHROPIC_API_KEY: "Anthropic",
+  OPENAI_API_KEY: "OpenAI",
+  GOOGLE_GENERATIVE_AI_API_KEY: "Google",
+  AI_GATEWAY_API_KEY: "Vercel AI Gateway",
+  UPSTASH_REDIS_REST_URL: "Upstash",
+  UPSTASH_REDIS_REST_TOKEN: "Upstash",
+  SENTRY_DSN: "Sentry",
+};
+
+const SERVICES_SENTENCE =
+  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal.";
+
+/**
+ * Every way words or sound leave the device, in plain sentences: the rows of "What leaves this device" in
+ * Settings and on the privacy page, which read it from here. From the README's "How it will work" and the
+ * Suggested notes and Clearer captions paragraphs; if one of those changes, this does too. A feature that
+ * sends something new adds its row here.
+ */
+export const leavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true): [feature: string, sentence: string][] =>
+  allLeavesDeviceItems(voice).filter(([feature]) => studyJoinable || feature !== "Research study");
+
+/** `studyJoinable` false leaves out the Research study row: no study can be joined, so there is nothing to describe. */
+const allLeavesDeviceItems = (voice: EngineChoice): [feature: string, sentence: string][] => [
+  ["Captions", "They are made on this device from the microphone. The sound stays here unless Clearer captions is on."],
+  [
+    "Clearer captions",
+    "Off until you turn it on, and off while a conversation is off the record. When the other person finishes speaking, the audio of that line goes through OnBeat's server to Deepgram, on Cloudflare. It isn't stored or logged.",
+  ],
+  ["Replies", REPLIES_HINT],
+  ["Your voice", yourVoiceHint(voice)],
+  [
+    "Words",
+    "Only when you use Words. The one to four words you pick or type, the last thing the other person said, a few notes, the situation pack and how short to keep the sentences go through OnBeat's server to the AI service, which writes up to three sentences. You choose which one to say.",
+  ],
+  ["Ask OnBeat", ASK_ONBEAT_HINT],
+  ["Partner view", PARTNER_VIEW_HINT],
+  [
+    "Suggested notes",
+    "Off until you turn it on, and off while a conversation is off the record. After a pause, recent lines (what they said and what you typed) and the few notes they relate to are sent to the AI service. Nothing is saved until you choose Keep.",
+  ],
+  [
+    "Conversation notes",
+    "When Suggested notes is on, OnBeat can suggest one note of what you said when a conversation ends. It is made on this device, and nothing is sent for it. None is suggested while a conversation is off the record. Nothing is saved until you choose Keep.",
+  ],
+  ["Notes from a document", "Only when you import one: its text is sent to the AI service, which suggests short notes."],
+  [
+    "Letters and forms",
+    "Only when you choose one to read. A typed file is read by OnBeat's server. A photo, or a scan with no typed words, is read by an AI service that can see images. The words, and the few notes that fit, go to the AI service, which explains it and suggests answers. Nothing is submitted anywhere or sent to whoever wrote it, and the printed copy is yours to hand over.",
+  ],
+  [
+    "Scripts",
+    "Scripts you write are stored on this device, in your profile. A line you say from one is sent the way any line you speak is: to the voice service unless you chose a voice made on this device, and to the other person's phone while you are sharing. If you ask Ask OnBeat to help write one, what you tell it goes the way Ask OnBeat's words go.",
+  ],
+  [
+    "Research study",
+    `Only if you join one. ${STUDY_FILE_STAYS} OnBeat sends the file nowhere. ${STUDY_STILL_SENT} The file has the study code, when you joined, your ability settings (typing, hands, speech, hearing, vision, reading and how you press things), the times and counts of what you did, when the screen changed how much it asks of you, and a record of each thing you said: when, and whether you typed or picked it. It never has any words in it. You choose if you share it, and with whom.`,
+  ],
+  [
+    "Feedback",
+    "Only if you send it. The message you write, the kind you pick and the OnBeat version go to the operator by a webhook, or open in your own email app for you to send. Nothing from your conversations or notes is attached.",
+  ],
+  [
+    "Problem reports",
+    "When something breaks on this device, OnBeat sends a short report: the page path, the version of the app, and the error with anything that looks like words, numbers or names taken out. It goes to the server log and, if the operator set it up, to Sentry. It is never what you wrote or said.",
+  ],
+  [
+    "Timing stats",
+    "Off until you turn it on. Only times and counts are kept, never what anyone said. They stay on this device. You can delete them in Settings.",
+  ],
+  ["Services that handle your data", SERVICES_SENTENCE],
+  ["Everything else", "Your profiles, notes, phrases and settings stay in this browser."],
+  ["Analytics", "What you or the other person says is never sent to analytics."],
+];

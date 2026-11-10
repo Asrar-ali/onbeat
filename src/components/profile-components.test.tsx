@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -45,6 +46,60 @@ describe("NotesEditor", () => {
     expect(within(screen.getByRole("region", { name: "People" })).getByText("Sam: my barista")).toBeInTheDocument();
   });
 
+  it("lists kept conversation notes apart, never as sent with every reply, to delete but not add", async () => {
+    const onRemove = vi.fn();
+    const withEpisode: Note[] = [...notes, { id: "e1", kind: "episode", text: "Told Dr. Patel: Swallowing is harder.", entities: ["Dr. Patel"], updatedAt: 1 }];
+    render(<NotesEditor notes={withEpisode} onSave={vi.fn()} onRemove={onRemove} onDone={vi.fn()} />);
+    const group = screen.getByRole("region", { name: "Conversations" });
+    expect(within(group).getByText("Told Dr. Patel: Swallowing is harder.")).toBeInTheDocument();
+    expect(within(group).queryByText("Sent with every reply")).toBeNull();
+    expect(within(group).queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(within(group).queryByRole("button", { name: /^Add/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Delete: Told Dr. Patel: Swallowing is harder." }));
+    await userEvent.click(within(group).getByRole("button", { name: "Delete" }));
+    expect(onRemove).toHaveBeenCalledWith("e1");
+  });
+
+  it("puts focus on the heading when the last conversation note is deleted, and on the group when others remain", async () => {
+    const two: Note[] = [
+      ...notes,
+      { id: "e1", kind: "episode", text: "Said: My knee hurts.", entities: [], updatedAt: 1 },
+      { id: "e2", kind: "episode", text: "Said: My shoulder aches.", entities: [], updatedAt: 1 },
+    ];
+    function Harness() {
+      const [list, setList] = useState(two);
+      return <NotesEditor notes={list} onSave={vi.fn()} onRemove={(id) => setList((l) => l.filter((n) => n.id !== id))} onDone={vi.fn()} />;
+    }
+    render(<Harness />);
+    for (const [text, focused] of [
+      ["Said: My knee hurts.", "Conversations"],
+      ["Said: My shoulder aches.", "Your notes"],
+    ]) {
+      await userEvent.click(screen.getByRole("button", { name: `Delete: ${text}` }));
+      await userEvent.click(within(screen.getByRole("region", { name: "Conversations" })).getByRole("button", { name: "Delete" }));
+      expect(screen.getByRole("heading", { name: focused })).toHaveFocus();
+    }
+    expect(screen.queryByRole("region", { name: "Conversations" })).toBeNull();
+  });
+
+  it("shows no Conversations group until there is one", () => {
+    render(<NotesEditor notes={notes} onSave={vi.fn()} onRemove={vi.fn()} onDone={vi.fn()} />);
+    expect(screen.queryByRole("region", { name: "Conversations" })).toBeNull();
+  });
+
+  it("lists a place by its name and what it is, like a person", () => {
+    const withPlace: Note[] = [...notes, { id: "clinic", kind: "place", text: "Monthly ALS clinic visits", entities: ["Clinic"], updatedAt: 1 }];
+    render(<NotesEditor notes={withPlace} onSave={vi.fn()} onRemove={vi.fn()} onDone={vi.fn()} />);
+    expect(within(screen.getByRole("region", { name: "Places" })).getByText("Clinic: Monthly ALS clinic visits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit: Clinic: Monthly ALS clinic visits" })).toBeInTheDocument();
+  });
+
+  it("does not repeat a name the text already starts with", () => {
+    const home: Note[] = [{ id: "home", kind: "place", text: "Home is my flat on Oak Road.", entities: ["Home"], updatedAt: 1 }];
+    render(<NotesEditor notes={home} onSave={vi.fn()} onRemove={vi.fn()} onDone={vi.fn()} />);
+    expect(screen.getByText("Home is my flat on Oak Road.")).toBeInTheDocument();
+  });
+
   it("edits a note in place, keeping its id and pin", async () => {
     const onSave = vi.fn();
     render(<NotesEditor notes={notes} onSave={onSave} onRemove={vi.fn()} onDone={vi.fn()} />);
@@ -84,13 +139,14 @@ describe("NotesEditor", () => {
     render(<NotesEditor notes={notes} onSave={onSave} onRemove={vi.fn()} onDone={vi.fn()} readDocument={readDocument} />);
     await userEvent.click(screen.getByRole("button", { name: "Add notes from a document" }));
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "me.txt"));
-    await userEvent.click(await screen.findByRole("button", { name: "Save 1 note" }));
+    await userEvent.click(await screen.findByLabelText("I love chess."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(onSave.mock.calls[0][0]).toMatchObject({ kind: "preference", text: "I love chess." });
   });
 });
 
 describe("DocumentImport", () => {
-  it("shows the privacy line, then saves only the ticked notes", async () => {
+  it("shows the privacy line, starts with nothing ticked, then keeps only the ticked notes", async () => {
     const onSave = vi.fn();
     const readDocument = vi.fn().mockResolvedValue({
       ok: true,
@@ -104,9 +160,70 @@ describe("DocumentImport", () => {
     expect(screen.getByText(/sent to the AI service/)).toBeInTheDocument();
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "me.txt"));
     expect(await screen.findByText("The document was long, so only the first part was used.")).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText("I have ALS."));
-    await userEvent.click(screen.getByRole("button", { name: "Save 1 note" }));
+    // UX-02: nothing is kept until the person ticks it.
+    expect(screen.getAllByRole("checkbox").filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Keep 0 notes" })).toBeDisabled();
+    expect(screen.getByText("Nothing is kept until you tick it.")).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Leila is my daughter."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(onSave).toHaveBeenCalledWith([{ kind: "person", name: "Leila", text: "Leila is my daughter." }]);
+  });
+
+  it("ticking two keeps exactly those two", async () => {
+    const onSave = vi.fn();
+    const notes = [
+      { kind: "about-me", text: "I had a stroke." },
+      { kind: "about-me", text: "My speech is slow." },
+      { kind: "about-me", text: "I understand everything." },
+    ];
+    render(<DocumentImport onSave={onSave} onCancel={vi.fn()} readDocument={vi.fn().mockResolvedValue({ ok: true, truncated: false, notes })} />);
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "discharge.txt"));
+    await userEvent.click(await screen.findByLabelText("I had a stroke."));
+    await userEvent.click(screen.getByLabelText("I understand everything."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 2 notes" }));
+    expect(onSave).toHaveBeenCalledWith([notes[0], notes[2]]);
+  });
+
+  it("says where each note came from and that OnBeat wrote it, and lets the person edit it first", async () => {
+    const onSave = vi.fn();
+    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, notSuggested: 3, documentDate: "2026-09-23", notes: [{ kind: "routine", text: "Physio twice a week." }] });
+    render(<DocumentImport onSave={onSave} onCancel={vi.fn()} readDocument={readDocument} />);
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "discharge.txt"));
+    const box = await screen.findByLabelText("Physio twice a week.");
+    expect(box).toHaveAccessibleDescription("From your letter, 23 Sep 2026. OnBeat wrote this.");
+    expect(screen.getByText("3 more items were not suggested. Medicines and doses are left for you to add.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit: Physio twice a week." }));
+    const field = screen.getByLabelText("Change this note");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Physio on Tuesdays and Fridays.");
+    await userEvent.click(screen.getByRole("button", { name: "Done changing" }));
+    // Editing does not keep it: the person ticks it when it is right.
+    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).not.toBeChecked();
+    await userEvent.click(screen.getByLabelText("Physio on Tuesdays and Fridays."));
+    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toHaveAccessibleDescription("From your letter, 23 Sep 2026. You changed this.");
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
+    expect(onSave).toHaveBeenCalledWith([{ kind: "routine", text: "Physio on Tuesdays and Fridays." }]);
+  });
+
+  it("sizes Edit, Done changing, Cancel and Keep to the person's target (review I7)", async () => {
+    const { CapacityProvider } = await import("@/harness/ability/capacity-context");
+    const { adaptation } = await import("@/harness/ability/capacity");
+    const { DEFAULT_ABILITY } = await import("@/harness/ability/profile");
+    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: adaptation("minimal", DEFAULT_ABILITY) };
+    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, notes: [{ kind: "routine", text: "Physio twice a week." }] });
+    render(
+      <CapacityProvider value={value}>
+        <DocumentImport onSave={vi.fn()} onCancel={vi.fn()} readDocument={readDocument} />
+      </CapacityProvider>,
+    );
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "d.txt"));
+    const px = `${value.adaptation.targetPx}px`;
+    expect(await screen.findByRole("button", { name: "Edit: Physio twice a week." })).toHaveStyle({ minHeight: px });
+    expect(screen.getByRole("button", { name: "Keep 0 notes" })).toHaveStyle({ minHeight: px });
+    expect(screen.getByText("Physio twice a week.")).toHaveStyle({ minHeight: `${Math.max(48, value.adaptation.targetPx)}px` });
+    await userEvent.click(screen.getByRole("button", { name: "Edit: Physio twice a week." }));
+    expect(screen.getByRole("button", { name: "Done changing" })).toHaveStyle({ minHeight: px });
+    expect(screen.getAllByRole("button", { name: "Cancel" })[0]).toHaveStyle({ minHeight: px });
   });
 
   it("shows the error and lets the user try another file", async () => {
@@ -119,9 +236,22 @@ describe("DocumentImport", () => {
 });
 
 describe("ProfileSetup", () => {
+  it("has one line on the first step linking to privacy, safety and terms", () => {
+    render(<ProfileSetup onDone={vi.fn()} />);
+    const line = screen.getByText(/Before you start/).closest("p")!;
+    for (const [label, href] of [["Privacy", "/privacy"], ["Safety", "/safety"], ["Terms", "/terms"]]) {
+      const link = within(line).getByRole("link", { name: `${label} (opens in a new tab)` });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+    }
+    expect(line.textContent).toMatch(/not a medical device/i);
+  });
+
   it("says on the last step that suggested notes are optional", async () => {
     render(<ProfileSetup onDone={vi.fn()} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Priya{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("OnBeat can suggest notes from your conversations, but only if you turn that on. You choose what to keep.")).toBeInTheDocument();
@@ -134,6 +264,8 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "  Maya {Enter}");
     expect(screen.getByRole("heading", { name: "Tell OnBeat about you" })).toHaveFocus();
     await userEvent.type(screen.getByLabelText("About you"), "I type to talk.");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
@@ -154,8 +286,11 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Start from a document" }));
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "me.txt"));
-    await userEvent.click(await screen.findByRole("button", { name: "Save 1 note" }));
+    await userEvent.click(await screen.findByLabelText("Physio on Tuesdays."));
+    await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(screen.getByText("1 note from your document will be added.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
@@ -167,6 +302,8 @@ describe("ProfileSetup", () => {
     const onDone = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
     render(<ProfileSetup onDone={onDone} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     const done = screen.getByRole("button", { name: "Finish" });
@@ -187,18 +324,19 @@ describe("ProfileSetup", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
-  it("asks for a voice as step 3 of 4 and saves it with the profile", async () => {
+  it("asks for a voice as step 5 of 6 and saves it with the profile", async () => {
     const onDone = vi.fn();
     render(<ProfileSetup onDone={onDone} voiceMode="natural" voiceProgress={100} voice={null} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toHaveFocus();
-    expect(screen.getByText("Step 3 of 4")).toBeVisible();
+    expect(screen.getByText("Step 5 of 6")).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "Male" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
-    expect(onDone).toHaveBeenCalledWith("Tom", expect.any(Array), { gender: "male", accent: "american", style: "deep", speed: "normal", v: 2 });
+    expect(onDone).toHaveBeenCalledWith("Tom", expect.any(Array), { gender: "male", accent: "american", style: "deep", speed: "normal", v: 2 }, undefined);
   });
 
   it("keeps the default voice on Skip", async () => {
@@ -207,6 +345,7 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "Maya");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     await userEvent.click(screen.getByRole("radio", { name: "Male" }));
     await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
@@ -220,6 +359,7 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     for (const leave of ["Back", "Skip", "Next"]) {
       await userEvent.click(screen.getByRole("button", { name: "Play a sample" }));
       voice.stop.mockClear();
@@ -276,7 +416,7 @@ describe("ProfileMenu", () => {
     const toggle = screen.getByRole("button", { name: "Maya" });
     await userEvent.click(toggle);
     await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
-    expect(screen.getByText("Clear this conversation? It isn't saved anywhere.")).toBeInTheDocument();
+    expect(screen.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onNewConversation).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "New conversation" })).toHaveFocus();
@@ -406,16 +546,39 @@ describe("ProfileMenu", () => {
     expect(screen.queryByRole("button", { name: /^Voice:/ })).toBeNull();
   });
 
-  it("offers the assistant only when given a handler", async () => {
+  it("offers Your record only when given a handler", async () => {
     const h = handlers();
-    const onAssistant = vi.fn();
+    const onRecord = vi.fn();
     const { unmount } = render(<ProfileMenu profiles={profiles} activeId="a" demoName={null} {...h} />);
     await userEvent.click(screen.getByRole("button", { name: "Maya" }));
-    expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Your record" })).toBeNull();
     unmount();
-    render(<ProfileMenu profiles={profiles} activeId="a" demoName={null} {...h} onAssistant={onAssistant} />);
+    render(<ProfileMenu profiles={profiles} activeId="a" demoName={null} {...h} onRecord={onRecord} />);
     await userEvent.click(screen.getByRole("button", { name: "Maya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Assistant" }));
-    expect(onAssistant).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Your record" }));
+    expect(onRecord).toHaveBeenCalled();
+  });
+
+  it("offers Scripts only when given a handler, and opens it", async () => {
+    const h = handlers();
+    const onScripts = vi.fn();
+    const { unmount } = render(<ProfileMenu profiles={profiles} activeId="a" demoName={null} {...h} />);
+    await userEvent.click(screen.getByRole("button", { name: "Maya" }));
+    expect(screen.queryByRole("button", { name: "Scripts" })).toBeNull();
+    unmount();
+    render(<ProfileMenu profiles={profiles} activeId="a" demoName={null} {...h} onScripts={onScripts} />);
+    await userEvent.click(screen.getByRole("button", { name: "Maya" }));
+    await userEvent.click(screen.getByRole("button", { name: "Scripts" }));
+    expect(onScripts).toHaveBeenCalled();
+  });
+});
+
+describe("DocumentImport source line", () => {
+  it("says the date was not found rather than using today's, and says your form", async () => {
+    const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, documentDate: null, notes: [{ kind: "routine", text: "Physio twice a week." }] });
+    render(<DocumentImport onSave={vi.fn()} onCancel={vi.fn()} readDocument={readDocument} />);
+    await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "intake-form.txt"));
+    expect(await screen.findByLabelText("Physio twice a week.")).toHaveAccessibleDescription("From your form, date not found. OnBeat wrote this.");
+    expect(document.body.textContent).not.toContain("intake-form");
   });
 });

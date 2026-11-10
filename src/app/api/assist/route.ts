@@ -1,7 +1,8 @@
 import { AssistRequestSchema } from "@/lib/assist/protocol";
 import { AssistUnreadableError, assistTurn } from "@/lib/assist/server";
+import { compatibleOrder, rankedFor } from "@/harness/router";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
-import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder } from "@/lib/server/providers";
+import { AllProvidersFailedError, createCooldown, providerConfigs } from "@/lib/server/providers";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 
 /**
@@ -38,9 +39,11 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.success) return json({ error: "invalid_request" }, 400);
 
   const env = process.env;
-  const configs = providerConfigs({ ...env, GROQ_MODEL: env.ASSIST_MODEL ?? env.GROQ_MODEL });
+  const effective = { ...env, GROQ_MODEL: env.ASSIST_MODEL ?? env.GROQ_MODEL };
+  const configs = providerConfigs(effective);
+  const entries = rankedFor("reply.careful", effective, cooldown);
   try {
-    return json(await assistTurn(parsed.data, { order: providerOrder(configs), configs, cooldown, signal: request.signal }), 200);
+    return json(await assistTurn(parsed.data, { order: compatibleOrder(entries), entries, configs, cooldown, signal: request.signal, env: effective }), 200);
   } catch (err) {
     if (err instanceof AssistUnreadableError) return json({ error: "unreadable" }, 502);
     if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);

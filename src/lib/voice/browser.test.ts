@@ -1,10 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerLike } from "@/lib/worker-like";
-import { lazyWorker, unlockAudioOnFirstGesture, warmServer } from "./browser";
+import { lazyWorker, resetWarmRefusal, unlockAudioOnFirstGesture, warmServer } from "./browser";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetWarmRefusal();
+});
 
 describe("warmServer", () => {
+  it("stops calling /api/speak?warm=1 after the first 503 that says the voice is not set up", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: "unconfigured" }), { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(warmServer()).rejects.toMatchObject({ status: 503 });
+    await expect(warmServer()).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("gives up after 60 s, so a stalled wake call counts as failed", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     vi.stubGlobal(
@@ -41,9 +52,11 @@ describe("warmServer", () => {
 
   it("rejects when the voice is paused or not set up (a 503 that says so), but a plain 503 is an outage", async () => {
     for (const error of ["paused", "unconfigured"]) {
+      resetWarmRefusal();
       vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error }), { status: 503 })));
       await expect(warmServer()).rejects.toMatchObject({ status: 503, reason: error });
     }
+    resetWarmRefusal();
     vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"unavailable"}', { status: 503 })));
     expect(await warmServer()).toBe(false);
   });
@@ -379,7 +392,7 @@ describe("the browser voice and Kokoro", () => {
 
   it("loads Kokoro after the first Chatterbox failure", async () => {
     const engine = await voice();
-    await engine.speak("Hello there");
+    await engine.speak("Hello there").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
     expect(FakeWorker.made).toHaveLength(1);
     expect(FakeWorker.made[0].sent).toEqual([{ type: "load" }]);
   });
@@ -387,8 +400,8 @@ describe("the browser voice and Kokoro", () => {
   it("does not load Kokoro when the voice server is paused or not set up", async () => {
     for (const error of ["paused", "unconfigured"]) {
       const engine = await voice(false, JSON.stringify({ error }));
-      await engine.speak("Hello there");
-      await engine.speak("And again");
+      await engine.speak("Hello there").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
+      await engine.speak("And again").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
       await new Promise((r) => setTimeout(r, 20));
       expect(FakeWorker.made).toHaveLength(0);
     }
@@ -459,8 +472,8 @@ describe("the browser voice and Kokoro", () => {
 
   it("never loads Kokoro with saveData", async () => {
     const engine = await voice(true);
-    await engine.speak("Hello there");
-    await engine.speak("And again");
+    await engine.speak("Hello there").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
+    await engine.speak("And again").catch(() => {}); // jsdom has no device voice: the fallback fails, and that is not what is tested here
     await new Promise((r) => setTimeout(r, 20));
     expect(FakeWorker.made).toHaveLength(0);
   });

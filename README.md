@@ -1,10 +1,31 @@
 # OnBeat
 
-OnBeat is a web app for people who can't speak and have to communicate by typing. It listens to the person they're talking with and suggests short replies they can say out loud with one tap.
+OnBeat is an ability-adaptive assistant for people whose disability affects how they communicate and get things done. The first users are stroke and spinal cord injury survivors. It listens to the person they are talking with and suggests short replies to say out loud with one tap, and it also turns a few keywords into a sentence, shows captions on the other person's phone by QR code, keeps appointment packs with an emergency card, helps read and fill in letters and forms, and has an "Ask OnBeat" assistant that proposes actions. Nothing is spoken or sent without the person's deliberate tap, and anything that saves or sends shows an approval card first. Notes and profiles stay in the browser; the server stores no profiles or notes (the partner view holds captions in memory, or in Upstash, for up to 2 hours plus a 10-minute "ended" marker). Input adapts to the person: large targets, one-handed layout, switch scanning, dwell and a low-energy mode.
 
 Try it at https://onbeat-mu.vercel.app (set up a profile, or choose "Try a demo first" to use an example person; the speech models download to your browser the first time).
 
 It's meant for both hearing and Deaf users. The other person's speech is shown as live captions, and every reply the user speaks is shown on screen as well.
+
+## Quick start
+
+You need Node 24 and [Ollama](https://ollama.com). No cloud account or key is needed.
+
+```
+npm install
+ollama pull qwen2.5:7b
+```
+
+Create `.env.local`:
+
+```
+LOCAL_LLM_URL=http://127.0.0.1:11434/v1
+LOCAL_LLM_MODEL=qwen2.5:7b
+SESSION_SECRET=<32 or more random characters>
+```
+
+Then `npm run dev` and open http://localhost:3000. More on local settings under "Run fully local" below.
+
+To host OnBeat for other people, read [docs/DEPLOY.md](docs/DEPLOY.md): every setting, the Vercel steps, estimated costs and the pre-launch checklist.
 
 ## Why
 
@@ -32,7 +53,7 @@ Suggested notes: when the user turns them on (they are off until then, and while
 
 Captions come from Moonshine in the browser. "Clearer captions" in Settings (off until the user turns it on, and off while a conversation is off the record) sends each finished line from the other person to Deepgram Nova-3 through Cloudflare, which roughly halves the word errors on clear speech. The browser's caption shows straight away and is corrected when Nova-3's arrives; it stays when that service is slow or unavailable. Measurements are in [eval/hearing/RESULTS.md](eval/hearing/RESULTS.md).
 
-Assistant: a short chat, opened from the profile menu, for updating notes, preparing for an appointment and making quick phrases. It proposes changes as cards, and nothing is saved until the user chooses Keep. When used, it sends the chat, the user's notes (up to 12,000 characters) and their quick phrases to the language model. It is built but hidden, because its eval missed the target; building with `NEXT_PUBLIC_ASSISTANT=1` shows it. Measurements are in [eval/assist/RESULTS.md](eval/assist/RESULTS.md).
+Ask OnBeat: a chat opened from the top bar, for preparing for an appointment, updating notes, writing a message and more. OnBeat's helper proposes what to do, and anything that saves or sends something shows an approval card with everything that would go out. Nothing happens until the person chooses "Do it", and Stop is always in the top bar. Sending only ever opens the person's own app. "Your record" in the profile menu lists what they said and approved, and exports it.
 
 Results on the held-out test set (60 scenarios written before any tuning) for the default model `qwen/qwen3.8-27b`. Neither target (90% top-3 hit rate, under 5% invented details) is met; the owner accepted these numbers for the deploy. Details, method and known gaps are in [eval/RESULTS.md](eval/RESULTS.md).
 
@@ -87,7 +108,7 @@ After one online visit the app reloads with no network. A service worker (`publi
 
 ## Settings for a deployment
 
-Set these in `.env.local` or the host's environment (see `.env.example`).
+Set these in `.env.local` or the host's environment (see `.env.example`). The full list, with what breaks without each one, is in [docs/DEPLOY.md](docs/DEPLOY.md). There are 10 daily caps in all (`DAILY_SUGGEST_CAP` 1500, `DAILY_SPEAK_CAP` 600, `DAILY_AGENT_CAP` 200, `DAILY_KEYWORDS_CAP` 600, `DAILY_DOCUMENT_CAP` 60, `DAILY_ASSIST_CAP` 100, `DAILY_LEARN_CAP` 100, `DAILY_NOTES_CAP` 30, `DAILY_TRANSCRIBE_CAP` 2000, `DAILY_FEEDBACK_CAP` 5) and 7 kill switches (`SUGGEST_DISABLED`, `SPEAK_DISABLED`, `AGENT_DISABLED`, `ASSIST_DISABLED`, `LEARN_DISABLED`, `TRANSCRIBE_DISABLED`, `PARTNER_DISABLED`); the two below are the ones to know first. Before opening to the public, work through [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md).
 
 - `SESSION_SECRET`: signs the cookie the page receives and every `/api` request must carry (HttpOnly, SameSite=Strict, 7 days, renewed while in use). Required in production; without it the API refuses every request. In development a random secret is used until the server restarts.
 - `DAILY_SUGGEST_CAP` (default 1500) and `DAILY_SPEAK_CAP` (default 600): requests a session may make in a day. The per-minute limits per session are fixed in `src/lib/server/quota.ts`.
