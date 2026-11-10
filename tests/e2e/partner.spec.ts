@@ -119,10 +119,10 @@ test("off the record stops the sharing at once, and what was said meanwhile neve
   expect(publishes.map((body) => JSON.parse(body).events)).toEqual([[{ t: "paused", text: "on" }]]);
   await expect(replies.getByText("Private line.")).toHaveCount(0);
 
-  // What they type meanwhile is refused, and they are told.
-  await partner.getByLabel("Your message").fill("Are you there?");
-  await partner.getByRole("button", { name: "Send" }).click();
-  await expect(partner.getByText("Sharing is paused, so your message wasn't sent.")).toBeVisible();
+  // Their box is read-only while paused, with the reason, so nothing they type is refused after the fact.
+  await expect(partner.getByLabel("Your message")).toBeDisabled();
+  await expect(partner.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(partner.getByText("Sharing is paused. You can type again when it starts again.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Conversation lines" })).not.toContainText("Are you there?");
   await expect(partner.getByText("Heard off the record")).toHaveCount(0);
 
