@@ -11,10 +11,12 @@ import { adaptation } from "@/harness/ability/capacity";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
 import { DEFAULT_ABILITY } from "@/harness/ability/profile";
 import type { Adaptation, CapacityMode } from "@/harness/ability/types";
-import { forgetSettings, setScanMode, setScanMs } from "@/lib/settings";
+import { forgetSettings, setDwellMs, setScanMode, setScanMs } from "@/lib/settings";
 import type { Reply } from "@/lib/types";
 import { MemoryStore } from "@/lib/memory/store";
 import { ReadFillScreen } from "@/components/read-fill/read-fill-screen";
+import { Selectable } from "./selectable";
+import { useState } from "react";
 import { ScanProvider } from "./use-scanning";
 
 const replies: Reply[] = [{ text: "Sure, love football.", noteIds: [], source: "model" }];
@@ -117,8 +119,11 @@ describe("an open menu is scanned (step)", () => {
     expect(where()).toBe("More");
   });
 
-  it("Space on the focused Menu button opens it, as Select does", async () => {
+  it("Space on the Menu button that is lit and focused opens it, as Select does", async () => {
     switchUser(bar());
+    walkTo("Top bar");
+    key("Enter");
+    walkTo("More");
     screen.getByRole("button", { name: "More" }).focus();
     key(" ");
     await settle();
@@ -160,6 +165,55 @@ describe("an open menu is scanned (step)", () => {
     key(" ");
     expect(where()).not.toContain("Close menu");
   });
+});
+
+describe("the phone menu hands back to the scan (step)", () => {
+  beforeEach(() => setScanMode("step"));
+  function Phone() {
+    const [shown, setShown] = useState<string | null>(null);
+    return (
+      <>
+        <TopBar
+          end={
+            <ProfileMenu
+              {...base}
+              compact
+              extras={[{ id: "read", label: "Read a letter or form", icon: <span />, onSelect: () => setShown("Choose a file") }]}
+              onSettings={() => setShown("Settings page")}
+            />
+          }
+        />
+        {shown && (
+          <Selectable group="composer" order={0}>
+            {shown}
+          </Selectable>
+        )}
+      </>
+    );
+  }
+  for (const [pick, target] of [["Read a letter or form", "Choose a file"], ["Settings", "Settings page"]] as const) {
+    it(`after "${pick}" the next Space moves on and does not open the menu again`, async () => {
+      switchUser(<Phone />);
+      walkTo("Top bar");
+      key("Enter");
+      await settle();
+      walkTo(pick);
+      key("Enter");
+      await settle();
+      expect(document.querySelector("dialog[open]")).toBeNull();
+      // The next Space moves the highlight; it never opens the menu again.
+      // (The page's own control is a group of one, called "Type a reply" here.)
+      for (let i = 0; i < 12 && where() !== "Type a reply"; i++) {
+        key(" ");
+        await settle();
+        expect(document.querySelector("dialog[open]")).toBeNull();
+      }
+      expect(where()).toBe("Type a reply");
+      key("Enter");
+      expect(screen.getByRole("button", { name: target })).toBeInTheDocument();
+      expect(document.querySelector("dialog[open]")).toBeNull();
+    });
+  }
 });
 
 describe("Read a letter or form by switch", () => {
@@ -351,5 +405,55 @@ describe("Call 911 needs a separate confirm", () => {
     expect(where()).toBe("Press again to call 911");
     key("x");
     expect(clicks).toEqual([1]);
+  });
+});
+
+describe("dwell does not confirm Call 911 by itself", () => {
+  let calls = 0;
+  beforeEach(() => {
+    calls = 0;
+    vi.useFakeTimers();
+  });
+  const dwelling = () =>
+    withAbility(
+      "minimal",
+      { dwell: true, confirmAmbiguous: false },
+      <Selectable group="cards" order={0} data-scan-confirm="Press again to call 911" onSelect={() => calls++}>
+        Call 911
+      </Selectable>,
+    );
+  const dwellOn = (el: Element, ms: number) => {
+    fireEvent.pointerOver(el);
+    act(() => void vi.advanceTimersByTime(ms));
+  };
+
+  it("staying on it never confirms", () => {
+    setDwellMs(800);
+    dwelling();
+    const b = screen.getByRole("button", { name: "Call 911" });
+    dwellOn(b, 800);
+    expect(screen.getByRole("status")).toHaveTextContent("Dwell again to call 911");
+    act(() => void vi.advanceTimersByTime(10000));
+    expect(calls).toBe(0);
+  });
+
+  it("leaving and dwelling again does", () => {
+    setDwellMs(800);
+    dwelling();
+    const b = screen.getByRole("button", { name: "Call 911" });
+    dwellOn(b, 800);
+    fireEvent.pointerOut(b);
+    dwellOn(b, 800);
+    expect(calls).toBe(1);
+  });
+
+  it("a long dwell time still has room to confirm", () => {
+    setDwellMs(3000);
+    dwelling();
+    const b = screen.getByRole("button", { name: "Call 911" });
+    dwellOn(b, 3000);
+    fireEvent.pointerOut(b);
+    dwellOn(b, 3000);
+    expect(calls).toBe(1);
   });
 });

@@ -79,7 +79,7 @@ export function EmergencyEditor({ card, onSave }: { card: EmergencyCard; onSave:
             <button
               type="button"
               aria-expanded={showing}
-              aria-controls="emergency-check"
+              aria-controls={showing ? "emergency-check" : undefined}
               disabled={!message.trim()}
               // Showing it never speaks: the message is read on the screen first, and said only when "Say it" is pressed.
               onClick={() => {

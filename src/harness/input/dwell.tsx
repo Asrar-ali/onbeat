@@ -8,8 +8,11 @@ interface Args {
   dwellMs: number;
   /** The control this element (or something inside it) belongs to, if it can be pressed. */
   controlAt: (target: Element) => HTMLElement | null;
-  /** Returns "again" to ask for a second dwell on the same control, without leaving it. */
-  press: (el: HTMLElement) => void | "again";
+  /**
+   * Returns "again" to ask for a second dwell on the same control, without leaving it, or "leave" to ask for
+   * a second dwell only after the pointer has left the control and come back (for what cannot be undone).
+   */
+  press: (el: HTMLElement) => void | "again" | "leave";
 }
 
 /**

@@ -73,7 +73,6 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   const scanningRef = useRef(scanning);
   /** The panel that is open, if any: the switch bar goes inside it, as the page behind is inert. */
   const [dialog, setDialog] = useState<HTMLElement | null>(null);
-  /** The controls a tap could have meant, when asking. */
   /** Auto scan: Emergency has been pressed once and waits for the second press. */
   const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const heldClosed = useRef(false);
@@ -148,6 +147,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         if (document.activeElement === menuOpener.current) menuOpener.current.blur();
         menuOpener.current = null;
       }
+      // A sheet closing hands the focus back to its button: that must not make the next Space press it again.
+      if (prev.layout[0]?.group === "dialog" && !isModalLayout(layout) && isMenuToggle(document.activeElement)) (document.activeElement as HTMLElement).blur();
       const pos = back ?? (moved ? startPos(layout) : clampPos(prev.pos, layout));
       // The question belongs to one control: once the highlight is elsewhere (or the layout changed) it is gone, and scanning goes on.
       const a = armedRef.current;
@@ -317,9 +318,11 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey || MODIFIER_KEYS.has(e.key)) return;
-      // A menu button that has the focus is pressed by the switch key, as Select would: Space does not just move on.
+      // A menu button that is lit and has the focus is pressed by the switch key, as Select would: Space does not just move on.
+      // Focus alone is not enough: after a menu closes, focus goes back to its button, and the next Space must move on.
       const focused = document.activeElement;
-      if (mode === "step" && (e.key === " " || e.key === "Enter") && isMenuToggle(focused) && focused.getAttribute("aria-expanded") === "false" && entries.current.has(focused)) {
+      const lit = latest.current.pos?.level === "item" ? latest.current.layout[latest.current.pos.g]?.ids[latest.current.pos.i] : undefined;
+      if (mode === "step" && (e.key === " " || e.key === "Enter") && isMenuToggle(focused) && lit === idOf(focused) && focused.getAttribute("aria-expanded") === "false" && entries.current.has(focused)) {
         swallow(e);
         if (!e.repeat) choose(focused);
         return;
@@ -370,12 +373,13 @@ export function ScanProvider({ children }: { children: ReactNode }) {
 
   // Dwell on Emergency asks too: the first dwell arms it, a second within 3 s calls. A tap or click is one press.
   const dwellPress = useCallback(
-    (el: HTMLElement): "again" | void => {
+    (el: HTMLElement): "again" | "leave" | void => {
       const a = armedRef.current;
       const confirm = confirmOf(el);
       if ((confirm || entries.current.get(el)?.group === "emergency") && !(a?.by === "dwell" && a.id === idOf(el))) {
-        arm({ id: idOf(el), by: "dwell", mode: modeRef.current, text: confirm ? confirm.replace(/^Press again/, "Dwell again") : "Dwell again to call for help", ms: confirm ? CONFIRM_ARM_MS : EMERGENCY_ARM_MS });
-        return "again";
+        arm({ id: idOf(el), by: "dwell", mode: modeRef.current, text: confirm ? confirm.replace(/^Press again/, "Dwell again") : "Dwell again to call for help", ms: confirm ? Math.max(CONFIRM_ARM_MS, 2 * settings.dwellMs + 1000) : EMERGENCY_ARM_MS });
+        // Emergency: staying on it is the second dwell. A call cannot be undone, so the pointer has to leave and come back.
+        return confirm ? "leave" : "again";
       }
       arm(null);
       if (confirm) el.dataset.confirmed = "1";
@@ -385,7 +389,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         if (confirm) delete el.dataset.confirmed;
       }
     },
-    [arm, choose],
+    [arm, choose, settings.dwellMs],
   );
   useDwell({ enabled: dwell, dwellMs: settings.dwellMs, controlAt, press: dwellPress });
 
