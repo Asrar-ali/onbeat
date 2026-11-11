@@ -67,6 +67,8 @@ export interface RouterDeps {
    * SpeakError when it refused the call (4xx: no session, rate limited; 503 paused or unconfigured): that is not an outage.
    */
   warm: () => Promise<boolean>;
+  /** The OnBeat voice id of the open profile: what the backup voice should match when an ElevenLabs line has to fall back. */
+  fallbackVoice?: () => string;
   /** False when Kokoro's ~90 MB download is unwelcome (the data saver is on). Asked each time it would start. Default: allowed. */
   canDownload?: () => boolean;
   lineWaitMs?: number;
@@ -434,7 +436,7 @@ export class VoiceRouter implements WorkerLike {
     const job = this.kokoroQueue.shift();
     if (!job) return;
     this.kokoroBusy = job;
-    this.deps.kokoro.postMessage({ type: "generate", id: job.id, text: job.text, voice: backupVoice(job.voice), speed: job.speed, urgent: job.urgent });
+    this.deps.kokoro.postMessage({ type: "generate", id: job.id, text: job.text, voice: backupVoice(isElevenLabs(job.voice) ? (this.deps.fallbackVoice?.() ?? job.voice) : job.voice), speed: job.speed, urgent: job.urgent });
   }
 
   private fromKokoro(msg: VoiceWorkerMessage): void {

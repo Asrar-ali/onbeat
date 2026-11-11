@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { elevenLabsOn, elevenVoiceId, listVoices, resetVoiceCache, streamSpeech } from "./elevenlabs";
+import { elevenLabsOn, elevenVoiceId, isServedVoice, listVoices, resetVoiceCache, streamSpeech } from "./elevenlabs";
 
 const KEY = "test-key-not-real";
 const on = { ELEVENLABS_API_KEY: KEY };
@@ -63,20 +63,34 @@ describe("listVoices", () => {
     voices: [
       { voice_id: "v1abcdefgh", name: "Sam", category: "cloned", extra: "x" },
       { voice_id: "v2abcdefgh", name: "Rachel", category: "premade" },
+      { voice_id: "v3abcdefgh", name: "Pro", category: "professional" },
+      { voice_id: "v4abcdefgh", name: "Made up", category: "generated" },
       { name: "bad" },
     ],
     has_more: false,
   };
+  const ok = () => asFetch(vi.fn(async () => Response.json(body)));
 
-  it("lists name, id and category, and caches the answer", async () => {
+  it("lists only stock voices (premade, professional): cloned and generated are never offered by default", async () => {
+    resetVoiceCache();
+    expect(await listVoices({ env: on, fetchImpl: ok(), now: () => 1000 })).toEqual([
+      { id: "v2abcdefgh", name: "Rachel", category: "premade" },
+      { id: "v3abcdefgh", name: "Pro", category: "professional" },
+    ]);
+  });
+
+  it("adds a cloned or generated voice only when its id is in ELEVENLABS_VOICE_IDS", async () => {
+    resetVoiceCache();
+    const env = { ...on, ELEVENLABS_VOICE_IDS: " v1abcdefgh , nothere12345 " };
+    const voices = await listVoices({ env, fetchImpl: ok(), now: () => 1000 });
+    expect(voices?.map((v) => [v.id, v.category])).toEqual([["v1abcdefgh", "cloned"], ["v2abcdefgh", "premade"], ["v3abcdefgh", "professional"]]);
+  });
+
+  it("caches the answer for 10 minutes and shares one request between callers at once", async () => {
     resetVoiceCache();
     const fetchImpl = vi.fn(async () => Response.json(body));
     const f = asFetch(fetchImpl);
-    const first = await listVoices({ env: on, fetchImpl: f, now: () => 1000 });
-    expect(first).toEqual([
-      { id: "v1abcdefgh", name: "Sam", category: "cloned" },
-      { id: "v2abcdefgh", name: "Rachel", category: "premade" },
-    ]);
+    await Promise.all([listVoices({ env: on, fetchImpl: f, now: () => 1000 }), listVoices({ env: on, fetchImpl: f, now: () => 1000 })]);
     await listVoices({ env: on, fetchImpl: f, now: () => 2000 });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
@@ -86,9 +100,26 @@ describe("listVoices", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it("returns null when off or failing", async () => {
+  it("returns null when off or failing, and remembers a failure for a minute", async () => {
     resetVoiceCache();
     expect(await listVoices({ env: {}, fetchImpl: asFetch(vi.fn()) })).toBeNull();
-    expect(await listVoices({ env: on, fetchImpl: asFetch(async () => new Response("", { status: 500 })) })).toBeNull();
+    const fail = vi.fn(async () => new Response("", { status: 500 }));
+    expect(await listVoices({ env: on, fetchImpl: asFetch(fail), now: () => 1000 })).toBeNull();
+    expect(await listVoices({ env: on, fetchImpl: asFetch(fail), now: () => 30_000 })).toBeNull();
+    expect(fail).toHaveBeenCalledTimes(1);
+    expect(await listVoices({ env: on, fetchImpl: asFetch(fail), now: () => 62_000 })).toBeNull();
+    expect(fail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("isServedVoice", () => {
+  const body = { voices: [{ voice_id: "v1abcdefgh", name: "Sam", category: "cloned" }, { voice_id: "v2abcdefgh", name: "Rachel", category: "premade" }] };
+  it("is true only for a voice the list serves", async () => {
+    resetVoiceCache();
+    const f = asFetch(vi.fn(async () => Response.json(body)));
+    expect(await isServedVoice("v2abcdefgh", { env: on, fetchImpl: f })).toBe(true);
+    expect(await isServedVoice("v1abcdefgh", { env: on, fetchImpl: f })).toBe(false);
+    expect(await isServedVoice("v1abcdefgh", { env: { ...on, ELEVENLABS_VOICE_IDS: "v1abcdefgh" }, fetchImpl: f })).toBe(true);
+    expect(await isServedVoice("unknownid123", { env: on, fetchImpl: f })).toBe(false);
   });
 });

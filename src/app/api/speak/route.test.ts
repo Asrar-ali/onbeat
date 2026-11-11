@@ -151,16 +151,21 @@ describe("/api/speak with an ElevenLabs voice", () => {
   const KEY = "test-key-not-real";
   const eleven = (body: Record<string, unknown> = {}, ip = "9.9.9.1") => req({ text: "Hello", voice: ELEVEN, speed: 1, fallback: "f_us_calm", ...body }, { ip });
   /** ElevenLabs answers with the clip; anything else is the Modal voice server. */
+  const LIST = { voices: [{ voice_id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", category: "premade" }, { voice_id: "clonedvoice0001", name: "Sam", category: "cloned" }] };
   function mocks(opts: { elevenStatus?: number } = {}) {
-    const fn = vi.fn(async (url: string) =>
-      url.startsWith("https://api.elevenlabs.io")
-        ? new Response(new Uint8Array([73, 68, 51]), { status: opts.elevenStatus ?? 200 })
-        : new Response(new Uint8Array([82, 73, 70, 70]), { status: 200, headers: { "content-type": "audio/wav" } }),
-    );
+    const fn = vi.fn(async (url: string) => {
+      if (url.includes("/v2/voices")) return Response.json(LIST);
+      if (url.startsWith("https://api.elevenlabs.io")) return new Response(new Uint8Array([73, 68, 51]), { status: opts.elevenStatus ?? 200 });
+      return new Response(new Uint8Array([82, 73, 70, 70]), { status: 200, headers: { "content-type": "audio/wav" } });
+    });
     vi.stubGlobal("fetch", fn);
     return fn;
   }
   const hosts = (fn: ReturnType<typeof mocks>) => fn.mock.calls.map((c) => new URL((c as unknown as [string])[0]).host);
+  const spoken = (fn: ReturnType<typeof mocks>) => fn.mock.calls.map((c) => (c as unknown as [string])[0]).filter((u) => u.includes("/text-to-speech/") || u.includes("/speak"));
+  beforeEach(async () => {
+    (await import("@/lib/server/elevenlabs")).resetVoiceCache();
+  });
 
   it("streams the line from ElevenLabs when the key is set, and never touches the Modal voice", async () => {
     vi.stubEnv("ELEVENLABS_API_KEY", KEY);
@@ -169,7 +174,26 @@ describe("/api/speak with an ElevenLabs voice", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("audio/mpeg");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([73, 68, 51]));
-    expect(hosts(fn)).toEqual(["api.elevenlabs.io"]);
+    expect(spoken(fn)).toEqual(["https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM/stream?output_format=mp3_44100_64"]);
+  });
+
+  it("an id the list does not serve is spoken in the fallback OnBeat voice, never sent to ElevenLabs", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", KEY);
+    const fn = mocks();
+    const res = await POST(eleven({ voice: "eleven:notinthelist123" }, "9.9.4.1"));
+    expect(res.headers.get("content-type")).toBe("audio/wav");
+    expect(spoken(fn)).toEqual([`${URL_BASE}/speak`]);
+  });
+
+  it("a cloned voice is refused unless the operator allow-listed it", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", KEY);
+    let fn = mocks();
+    expect((await POST(eleven({ voice: "eleven:clonedvoice0001" }, "9.9.4.2"))).headers.get("content-type")).toBe("audio/wav");
+    expect(spoken(fn)).toEqual([`${URL_BASE}/speak`]);
+    vi.stubEnv("ELEVENLABS_VOICE_IDS", "clonedvoice0001");
+    fn = mocks();
+    expect((await POST(eleven({ voice: "eleven:clonedvoice0001" }, "9.9.4.3"))).headers.get("content-type")).toBe("audio/mpeg");
+    expect(spoken(fn)[0]).toContain("/text-to-speech/clonedvoice0001/");
   });
 
   it("speaks in the fallback OnBeat voice with no key, with the switch thrown, and in private mode", async () => {
@@ -193,8 +217,8 @@ describe("/api/speak with an ElevenLabs voice", () => {
     const fn = mocks({ elevenStatus: 500 });
     const res = await POST(eleven({ fallback: undefined }, "9.9.7.1"));
     expect(res.status).toBe(200);
-    expect(hosts(fn)).toEqual(["api.elevenlabs.io", "example--onbeat-voice-voice-web.modal.run"]);
-    expect(JSON.parse((fn.mock.calls[1] as unknown as [string, RequestInit])[1].body as string).voice).toBe("f_us_bright");
+    expect(spoken(fn)).toEqual([expect.stringContaining("/text-to-speech/"), `${URL_BASE}/speak`]);
+    expect(JSON.parse((fn.mock.calls[2] as unknown as [string, RequestInit])[1].body as string).voice).toBe("f_us_bright");
 
     vi.stubEnv("MODAL_SPEAK_URL", "");
     mocks({ elevenStatus: 500 });

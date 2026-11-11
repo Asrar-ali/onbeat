@@ -299,7 +299,7 @@ export function getBrowserVoice(): VoiceEngine {
   const kokoro =
     typeof Worker === "undefined" ? null : lazyWorker(() => new Worker(new URL("../../workers/voice.worker.ts", import.meta.url), { type: "module" }));
   // The engine's load() sends the wake call, so the voice server starts when the app opens.
-  const worker = new VoiceRouter({ kokoro, speak: speakViaServer, warm: warmServer, canDownload: () => !dataSaverOn() });
+  const worker = new VoiceRouter({ kokoro, speak: speakViaServer, warm: warmServer, fallbackVoice: () => current.fallback, canDownload: () => !dataSaverOn() });
   // The server is stopped 300 s after its last line. A ping that works counts as activity for the router too,
   // or its own 5-minute idle check would wake an awake server (and say so on screen) before the next line.
   // Pings go on only while someone is doing something (a line spoken, typing, hearing on): 10 idle minutes stop them.

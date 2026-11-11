@@ -23,8 +23,7 @@ export async function loadElevenVoices(): Promise<ElevenVoiceInfo[] | null> {
 }
 
 function describe(v: ElevenVoiceInfo): string | null {
-  if (v.category === "cloned" || v.category === "professional") return "A cloned voice";
-  return null;
+  return v.category === "cloned" ? "A cloned voice" : null;
 }
 
 /**
@@ -55,6 +54,7 @@ export function ElevenLabsVoiceSettings({ choice, onChange, load = loadElevenVoi
 
   if (!on || !voices) return null;
   const chosen = picked ?? choice.custom?.voiceId ?? "";
+  const anyCloned = voices.some((v) => v.category === "cloned");
   const pick = (v: ElevenVoiceInfo | null) => (setPicked(v?.id ?? ""), onChange(withCustomVoice(choice, v ? { provider: "elevenlabs", voiceId: v.id, name: v.name } : null)));
 
   return (
@@ -77,6 +77,7 @@ export function ElevenLabsVoiceSettings({ choice, onChange, load = loadElevenVoi
       ))}
       <p id={`${uid}-hint`} className="text-note text-muted">
         Lines you say are sent through OnBeat to ElevenLabs to be spoken. If it can&apos;t speak, your OnBeat voice does.
+        {anyCloned && " Use a cloned voice only with the permission of the person whose voice it is."}
       </p>
     </div>
   );

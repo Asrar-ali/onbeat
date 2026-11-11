@@ -1,4 +1,4 @@
-import { elevenLabsOn, elevenVoiceId, streamSpeech } from "@/lib/server/elevenlabs";
+import { elevenLabsOn, elevenVoiceId, isServedVoice, streamSpeech } from "@/lib/server/elevenlabs";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { VOICE_IDS } from "@/lib/voice/choices";
@@ -69,7 +69,8 @@ export async function POST(request: Request): Promise<Response> {
   if (fallback !== undefined && (typeof fallback !== "string" || !VOICE_IDS.includes(fallback))) return json({ error: "invalid_request" }, 400);
 
   // The person's ElevenLabs voice. This request is already counted against the speak quota and daily cap.
-  if (eleven) {
+  // Only a voice the list serves (stock voices, or one the operator named in ELEVENLABS_VOICE_IDS) is ever spoken; any other id takes the OnBeat voice.
+  if (eleven && (await isServedVoice(eleven))) {
     const clip = await streamSpeech({ voiceId: eleven, text: line, speed, format: typeof format === "string" ? format : undefined, signal: request.signal });
     if (clip) return clip;
   }

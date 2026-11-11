@@ -22,14 +22,24 @@ describe("/api/voices", () => {
     expect(((await (await GET(get("1.1.1.2"))).json()) as { error: string }).error).toBe("unconfigured");
   });
 
-  it("lists the account's voices with their category, never the key", async () => {
+  const account = { voices: [{ voice_id: "abcdefgh1234", name: "My voice", category: "cloned" }, { voice_id: "zyxwvuts9876", name: "Rachel", category: "premade" }] };
+
+  it("lists the stock voices with their category, never a cloned one, and never the key", async () => {
     vi.stubEnv("ELEVENLABS_API_KEY", "test-key-not-real");
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ voices: [{ voice_id: "abcdefgh1234", name: "My voice", category: "cloned" }] })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(account)));
     const res = await GET(get("1.1.1.3"));
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(JSON.parse(text)).toEqual({ voices: [{ id: "abcdefgh1234", name: "My voice", category: "cloned" }] });
+    expect(JSON.parse(text)).toEqual({ voices: [{ id: "zyxwvuts9876", name: "Rachel", category: "premade" }] });
     expect(text).not.toContain("test-key");
+  });
+
+  it("lists a cloned voice only when ELEVENLABS_VOICE_IDS names it", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "test-key-not-real");
+    vi.stubEnv("ELEVENLABS_VOICE_IDS", "abcdefgh1234");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(account)));
+    const body = (await (await GET(get("1.1.1.6"))).json()) as { voices: { id: string; category: string }[] };
+    expect(body.voices.map((v) => [v.id, v.category])).toEqual([["abcdefgh1234", "cloned"], ["zyxwvuts9876", "premade"]]);
   });
 
   it("refuses another site and says unavailable when ElevenLabs is down", async () => {

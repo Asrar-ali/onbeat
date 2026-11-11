@@ -923,6 +923,14 @@ describe("an ElevenLabs voice", () => {
     expect(t.kokoro.gens()).toHaveLength(0);
   });
 
+  it("falls back to the Kokoro voice that matches the profile's OnBeat voice, not the default", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503, "unavailable"); }), fallbackVoice: () => "m_gb_calm" });
+    t.kokoro.up(true);
+    say(t, 1, true);
+    await vi.waitFor(() => expect(t.kokoro.gens()).toHaveLength(1));
+    expect(t.kokoro.gens()[0].voice).toBe("bm_george");
+  });
+
   it("falls back to the backup voice only when /api/speak fails, and does not count that as the OnBeat voice being down", async () => {
     const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503, "unavailable"); }) });
     t.kokoro.up(true);

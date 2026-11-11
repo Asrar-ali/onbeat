@@ -12,6 +12,7 @@ const OUTPUT_FORMATS = { opus: { param: "opus_48000_32", type: "audio/ogg" }, mp
 const TIMEOUT_MS = 25_000;
 const LIST_TIMEOUT_MS = 8000;
 const CACHE_MS = 10 * 60_000;
+const FAILURE_CACHE_MS = 60_000;
 
 export const ELEVEN_PREFIX = "eleven:";
 
@@ -55,19 +56,23 @@ export interface ElevenVoice {
   category: string;
 }
 
-let cache: { at: number; voices: ElevenVoice[] } | null = null;
+/** Stock categories a deployment offers by default. A cloned or generated voice is someone's own and is offered only when named in ELEVENLABS_VOICE_IDS. */
+const STOCK = new Set(["premade", "professional"]);
+
+/** The ids in ELEVENLABS_VOICE_IDS (comma-separated): the operator's explicit allow-list. */
+function allowedIds(env: Env): Set<string> {
+  return new Set((env.ELEVENLABS_VOICE_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean));
+}
+
+let cache: { at: number; voices: ElevenVoice[] | null } | null = null;
+let inFlight: Promise<ElevenVoice[] | null> | null = null;
 /** For tests. */
 export function resetVoiceCache(): void {
   cache = null;
+  inFlight = null;
 }
 
-/** The operator account's voices, cached for 10 minutes; null when off or ElevenLabs does not answer. */
-export async function listVoices(opts: { env?: Env; fetchImpl?: typeof fetch; now?: () => number } = {}): Promise<ElevenVoice[] | null> {
-  const env = opts.env ?? process.env;
-  if (!elevenLabsOn(env)) return null;
-  const now = (opts.now ?? Date.now)();
-  if (cache && now - cache.at < CACHE_MS) return cache.voices;
-  const fetchImpl = opts.fetchImpl ?? fetch;
+async function fetchAccountVoices(env: Env, fetchImpl: typeof fetch): Promise<ElevenVoice[] | null> {
   try {
     const res = await fetchImpl(`${BASE}/v2/voices?page_size=100`, { headers: { "xi-api-key": env.ELEVENLABS_API_KEY! }, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
     if (!res.ok) return null;
@@ -77,9 +82,37 @@ export async function listVoices(opts: { env?: Env; fetchImpl?: typeof fetch; no
       if (typeof v.voice_id !== "string" || !elevenVoiceId(ELEVEN_PREFIX + v.voice_id) || typeof v.name !== "string") continue;
       voices.push({ id: v.voice_id, name: v.name.slice(0, 80), category: typeof v.category === "string" ? v.category : "other" });
     }
-    cache = { at: now, voices };
     return voices;
   } catch {
     return null;
   }
+}
+
+/**
+ * The voices this deployment serves: the account's stock voices (premade, professional) plus any voice named in
+ * ELEVENLABS_VOICE_IDS, cloned or not. The account's list is cached for 10 minutes, a failure for 1 minute, and callers
+ * at the same moment share one request. Null when off or ElevenLabs does not answer.
+ */
+export async function listVoices(opts: { env?: Env; fetchImpl?: typeof fetch; now?: () => number } = {}): Promise<ElevenVoice[] | null> {
+  const env = opts.env ?? process.env;
+  if (!elevenLabsOn(env)) return null;
+  const now = (opts.now ?? Date.now)();
+  let all: ElevenVoice[] | null;
+  if (cache && now - cache.at < (cache.voices ? CACHE_MS : FAILURE_CACHE_MS)) all = cache.voices;
+  else {
+    inFlight ??= fetchAccountVoices(env, opts.fetchImpl ?? fetch).finally(() => {
+      inFlight = null;
+    });
+    all = await inFlight;
+    cache = { at: now, voices: all };
+  }
+  if (!all) return null;
+  const allowed = allowedIds(env);
+  return all.filter((v) => STOCK.has(v.category) || allowed.has(v.id));
+}
+
+/** True when `id` is one of the voices listVoices serves. A voice that is not, a cloned one nobody allow-listed, is never spoken. */
+export async function isServedVoice(id: string, opts: { env?: Env; fetchImpl?: typeof fetch; now?: () => number } = {}): Promise<boolean> {
+  const voices = await listVoices(opts);
+  return Boolean(voices?.some((v) => v.id === id));
 }

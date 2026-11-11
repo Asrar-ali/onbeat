@@ -43,6 +43,14 @@ describe("ElevenLabsVoiceSettings", () => {
     expect(onSave).toHaveBeenLastCalledWith(DEFAULT_VOICE);
   });
 
+  it("shows the consent line when a cloned voice is listed, and not otherwise", async () => {
+    const { unmount } = render(<Harness load={async () => VOICES} />);
+    expect(await screen.findByRole("radiogroup")).toHaveAccessibleDescription(/only with the permission of the person whose voice it is/);
+    unmount();
+    render(<Harness load={async () => [VOICES[1]]} />);
+    expect(await screen.findByRole("radiogroup")).not.toHaveAccessibleDescription(/permission/);
+  });
+
   it("names ElevenLabs in the privacy note and keeps every control reachable by keyboard", async () => {
     render(<Harness load={async () => VOICES} />);
     await screen.findByRole("radiogroup");
