@@ -113,7 +113,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
     const fromLine = fresh(wordsFromLine(lastPartnerLine));
     seen.push(...fromLine);
     for (const g of core) out.push(g);
-    if (fromLine.length) out.unshift({ label: "From what they said", words: fromLine });
+    if (fromLine.length) out.unshift({ label: "Their words", words: fromLine });
     add("Names", wordsFromNotes(notes.filter((n) => n.pinned)));
     add("Words you typed", typed);
     return out;
@@ -138,17 +138,21 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   // The strip of actions sticks to the bottom of the tray. On a phone the type row is pinned there too, so it sits just above it.
   const strip = useRef<HTMLDivElement>(null);
   const [pinOffset, setPinOffset] = useState(0);
+  // How much of the tray's bottom edge is covered by pinned bars: a chip scrolled into view (or focused) stops above them.
+  const [covered, setCovered] = useState(0);
   useEffect(() => {
-    if (!open) return;
+    if (!open || typeof ResizeObserver === "undefined") return;
     const bar = panel.current?.closest(".tray")?.querySelector<HTMLElement>("[data-tray-composer]");
-    if (!bar || typeof ResizeObserver === "undefined") return;
     const measure = () => {
-      const below = !!panel.current && !!(panel.current.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING);
-      setPinOffset(below && getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0);
+      let offset = 0;
+      if (bar && panel.current && panel.current.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING && getComputedStyle(bar).position === "sticky") offset = bar.offsetHeight;
+      setPinOffset(offset);
+      setCovered(strip.current && getComputedStyle(strip.current).position === "sticky" ? offset + strip.current.offsetHeight + 8 : 0);
     };
     measure();
     const watch = new ResizeObserver(measure);
-    watch.observe(bar);
+    if (bar) watch.observe(bar);
+    if (strip.current) watch.observe(strip.current);
     return () => watch.disconnect();
   }, [open]);
 
@@ -241,7 +245,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   };
 
   const chipClass = (on: boolean) =>
-    `flex items-center gap-2 rounded-control border-2 px-4 text-body font-bold transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+    `flex scroll-mb-[var(--covered)] items-center gap-2 rounded-control border-2 px-4 text-body font-bold transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
       on ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink hover:border-ink"
     }`;
   const lineClass = "flex w-full items-center gap-3 rounded-card border-2 border-edge bg-raised px-4 py-3 text-left text-reply font-semibold text-ink shadow-lift hover:border-ink/50 max-sm:text-body";
@@ -256,7 +260,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
           </div>
         )}
         {open && (
-          <div ref={panel} role="group" aria-label="Your words" className="flex flex-col gap-3 border-l-4 border-ink pl-3 max-lg:scroll-mb-40">
+          <div ref={panel} role="group" aria-label="Your words" style={{ "--covered": `${covered}px` } as React.CSSProperties} className="flex flex-col gap-3 border-l-4 border-ink pl-3">
             {groups.map((g) => (
               <div key={g.label} role="group" aria-labelledby={`${hintId}-${g.label.replace(/\W+/g, "-")}`} className="flex flex-col gap-1.5">
                 <p id={`${hintId}-${g.label.replace(/\W+/g, "-")}`} className="text-label font-bold text-muted">
@@ -308,7 +312,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
             {status === "done" && sentences.length === 0 && <p className="text-body text-ink">{NO_SENTENCES}</p>}
             {status === "failed" && <p className="text-body text-ink">{failure}</p>}
             {(sentences.length > 0 || status === "done" || status === "failed") && (
-              <ol ref={sentenceList} aria-label="Sentences" className="flex flex-col gap-3 max-lg:scroll-mb-40">
+              <ol ref={sentenceList} aria-label="Sentences" className="flex scroll-mb-[var(--covered)] flex-col gap-3">
                 {sentences.length > 0 ? (
                   sentences.map((s) => (
                     <li key={s}>
@@ -328,12 +332,12 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
               </ol>
             )}
             {/* Always in reach: the picker's actions stay at the bottom edge of the tray while the words scroll. */}
-            <div ref={strip} style={{ bottom: pinOffset }} className="sticky z-[5] flex flex-col gap-2 border-t-2 border-edge bg-surface pb-2 pt-2 max-lg:shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.18)]">
-              <p aria-live="polite" className="text-label text-muted">
+            <div ref={strip} style={{ bottom: pinOffset }} className="sticky z-[5] max-sm:[@media(height<560px)]:static flex flex-col gap-2 border-t-2 border-edge bg-surface pb-2 pt-2 max-lg:shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.18)]">
+              <p aria-live="polite" className="text-label text-muted max-sm:[@media(height<700px)]:hidden">
                 {picked.length ? <>Your words: <span className="font-bold text-ink">{asIs}</span></> : "Pick up to four words."}
               </p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap`}>
+                <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap max-sm:[@media(height<700px)]:px-2 max-sm:[@media(height<700px)]:text-label`}>
                   <Sparkle aria-hidden="true" size={20} weight="bold" />
                   {status === "loading" ? "Making…" : "Make sentences"}
                 </button>
@@ -342,7 +346,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                   disabled={picked.length === 0}
                   onClick={() => say(asIs, false)}
                   style={sized}
-                  className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap max-sm:[@media(height<700px)]:px-2 max-sm:[@media(height<700px)]:text-label rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
                   Speak my words

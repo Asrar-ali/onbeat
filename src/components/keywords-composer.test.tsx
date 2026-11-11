@@ -370,7 +370,7 @@ describe("grouped words and the always-there actions (F8)", () => {
     const { user } = setup();
     await openWords(user);
     const group = screen.getByRole("group", { name: "Your words" });
-    expect(labels(group)).toEqual(["From what they said", "Answer", "Need", "Feel", "Places", "Names"]);
+    expect(labels(group)).toEqual(["Their words", "Answer", "Need", "Feel", "Places", "Names"]);
     expect(within(screen.getByRole("group", { name: "Feel" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["pain", "tired", "cold", "hot"]);
   });
 

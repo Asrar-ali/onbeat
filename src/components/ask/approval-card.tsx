@@ -117,7 +117,7 @@ function LinesCard({ action, token, position = 0, onApprove, onDeny, id, items }
   const noteTells = !!action.note && /\btick\b/i.test(action.note);
   const count = ticked.length;
   const noun = count === 1 ? "line" : "lines";
-  const saveLabel = local ? (count ? `Save ${count} ${noun}` : "Save lines") : count ? `Use ${count} ${noun}` : "Use lines";
+  const saveLabel = local ? (count ? `Save ${count} ${noun}` : "Save lines") : "Do it";
   return (
     <>
       {warned && (

@@ -95,7 +95,7 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   const own = card.getByRole("checkbox", { name: "what to tell my physio about my arm", exact: true });
   await expect(own).not.toBeChecked();
   for (const line of lines) await expect(card.getByRole("checkbox", { name: line })).not.toBeChecked();
-  await expect(card.getByRole("button", { name: "Save on this phone" })).toBeDisabled();
+  await expect(card.getByRole("button", { name: /^Save (lines|[0-9]+ lines?)$/ })).toBeDisabled();
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
 
@@ -108,7 +108,7 @@ test("help me write what to tell my physio: asks first, shows every line, saves 
   await page.getByRole("button", { name: "Ask OnBeat" }).click();
   const again = page.getByRole("region", { name: "Needs your OK" });
   for (const line of lines) await again.getByRole("checkbox", { name: line }).check();
-  await again.getByRole("button", { name: "Save on this phone" }).click();
+  await again.getByRole("button", { name: /^Save (lines|[0-9]+ lines?)$/ }).click();
   await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
 
   await page.getByRole("button", { name: "Back" }).click();
@@ -175,7 +175,7 @@ test("arm worse night: every line arrives unticked, the pain line left out, noth
   await expect(turn).toHaveCount(1);
   await turn.uncheck();
   await expect(card.getByRole("checkbox", { checked: true })).toHaveCount(0);
-  const save = card.getByRole("button", { name: "Save on this phone" });
+  const save = card.getByRole("button", { name: /^Save (lines|[0-9]+ lines?)$/ });
   await expect(save).toBeDisabled();
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);
