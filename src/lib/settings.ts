@@ -56,6 +56,8 @@ export interface Settings {
   longPressMs: number;
   /** Switch scanning: selects closer together than this are one, in ms. */
   selectDebounceMs: number;
+  /** Show a small picture (emoji) beside words on chips, phrases and replies. Never replaces the words. Off until turned on. */
+  pictures: boolean;
   /** For this page only, never saved: nothing is queued for suggested notes and Clearer captions are off. */
   offTheRecord: boolean;
 }
@@ -79,6 +81,7 @@ const SCAN_MS_KEY = "onbeat:scan-ms";
 const DWELL_MS_KEY = "onbeat:dwell-ms";
 const LONG_PRESS_MS_KEY = "onbeat:long-press-ms";
 const SELECT_DEBOUNCE_MS_KEY = "onbeat:select-debounce-ms";
+const PICTURES_KEY = "onbeat:pictures";
 
 /** A saved number inside its range, or the default. */
 function inRange(raw: string | null, range: { min: number; max: number; default: number }): number {
@@ -129,6 +132,7 @@ export function getSettings(): Settings {
       dwellMs: inRange(read(DWELL_MS_KEY), DWELL_MS),
       longPressMs: inRange(read(LONG_PRESS_MS_KEY), LONG_PRESS_MS),
       selectDebounceMs: inRange(read(SELECT_DEBOUNCE_MS_KEY), SELECT_DEBOUNCE_MS),
+      pictures: read(PICTURES_KEY) === "on",
       offTheRecord: false,
     };
   }
@@ -152,6 +156,7 @@ const SERVER_SETTINGS: Settings = {
   dwellMs: DWELL_MS.default,
   longPressMs: LONG_PRESS_MS.default,
   selectDebounceMs: SELECT_DEBOUNCE_MS.default,
+  pictures: false,
   offTheRecord: false,
 };
 export const getServerSettings = (): Settings => SERVER_SETTINGS;
@@ -305,4 +310,15 @@ export function setSelectDebounceMs(ms: number) {
   const next = inRange(String(ms), SELECT_DEBOUNCE_MS);
   write(SELECT_DEBOUNCE_MS_KEY, next === SELECT_DEBOUNCE_MS.default ? null : String(next));
   update({ selectDebounceMs: next });
+}
+
+/** Saved either way, so a choice the person made can be told apart from no choice at all. */
+export function setPictures(on: boolean) {
+  write(PICTURES_KEY, on ? "on" : "off");
+  update({ pictures: on });
+}
+
+/** Setup: someone who finds reading hard starts with pictures on. Never overrides a choice already made. */
+export function applyPicturesDefault(reading: "full" | "short" | "keywords") {
+  if (reading !== "full" && read(PICTURES_KEY) === null) setPictures(true);
 }

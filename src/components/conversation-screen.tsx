@@ -59,6 +59,7 @@ import {
   setDigitKeys,
   setFloorTone,
   setJoinLines,
+  applyPicturesDefault,
   setLearning,
   setMetricsLog,
   setOffTheRecord,
@@ -824,7 +825,10 @@ function Screen() {
     let profileId: string;
     try {
       const profile = await registry.create(name, voiceChoice);
-      if (ability) await saveAbility(profile.id, ability, registry.keyValue);
+      if (ability) {
+        await saveAbility(profile.id, ability, registry.keyValue);
+        applyPicturesDefault(ability.reading);
+      }
       profileId = profile.id;
       store = await openProfileMemory(registry, profile.id);
       await store.replaceAll(made, []);
