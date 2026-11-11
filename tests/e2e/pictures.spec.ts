@@ -37,3 +37,20 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("pictures on, 320 px at 200% text: no sideways scroll, words still there", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await prepare(page);
+  await page.addInitScript(() => localStorage.setItem("onbeat:pictures", "on"));
+  await startWithMaya(page);
+  await theySaid(page, "Do you need some water?");
+  await page.addStyleTag({ content: "html{font-size:200% !important}" });
+  await page.getByRole("button", { name: "Words", exact: true }).click();
+  const water = page.getByRole("group", { name: "Your words" }).getByRole("button", { name: "water", exact: true });
+  await expect(water.locator("[data-picture]")).toHaveText("💧");
+  await expect(water).toContainText("water");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(overflow).toBe(false);
+  await water.scrollIntoViewIfNeeded();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/light-320x640-200pct.png` });
+});

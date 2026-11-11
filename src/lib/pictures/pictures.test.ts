@@ -44,3 +44,38 @@ describe("pictureForReply", () => {
     expect(pictureForReply(FLOOR_LINES.polite[0])).toBeTruthy();
   });
 });
+
+describe("pictureForReply: trust rules", () => {
+  const help = pictureForWord("help");
+  it("keeps the help picture for the bare chip only", () => {
+    expect(help).toBeTruthy();
+    expect(pictureForReply("help")).toBe(help);
+    expect(pictureForReply("Can you help me with my phone?")).not.toBe(help);
+  });
+  it("prefers the symptom over a body part, and never a strong-arm cue", () => {
+    expect(pictureForReply("My arm hurts")).toBe(pictureForWord("hurt"));
+    expect(pictureForReply("My leg is sore")).toBe(pictureForWord("sore"));
+    expect(pictureForWord("arm")).not.toBe("💪");
+    expect(pictureForWord("arm")).toBe(pictureForWord("arms"));
+  });
+  it("does not use a back-bone for go back", () => {
+    expect(pictureForReply("I want to go back home")).toBe(pictureForWord("home"));
+    expect(pictureForWord("back")).toBeNull();
+    expect(pictureForWord("spine")).toBeTruthy();
+  });
+  it("gives nothing for turned-round lines", () => {
+    for (const t of ["I cannot eat", "pain is gone", "I can eat without help", "I am unable to drink water", "The pain stopped", "I have less pain", "pain free", "no longer tired", "Not hungry", "Neither water nor tea"]) {
+      expect(pictureForReply(t), t).toBeNull();
+    }
+  });
+  it("uses a clear picture for hand, dizzy, food, good, right", () => {
+    expect(pictureForWord("hand")).toBe("🖐️");
+    expect(pictureForWord("dizzy")).toBe("😵‍💫");
+    expect(pictureForWord("food")).toBe("🍴");
+    expect(pictureForWord("good")).toBe("👍");
+    expect(pictureForWord("right")).toBeNull();
+    expect(pictureForReply("Turn right here")).toBe("➡️");
+    expect(pictureForReply("It is on the right")).toBe("➡️");
+    expect(pictureForReply("That is right")).toBeNull();
+  });
+});
