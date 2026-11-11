@@ -82,10 +82,10 @@ describe("long names are never cut (UX-21)", () => {
     expect(screen.getByRole("combobox", { name: "Place" })).toHaveValue("pl1");
   });
 
-  it("says No place set when none is picked", () => {
+  it("says Add a place when none is picked", () => {
     render(<ContextChips {...props()} />);
-    expect(screen.getByText("No place set", { selector: "[data-chip-name]" })).toBeInTheDocument();
-    expect(screen.getByText("Someone new", { selector: "[data-chip-name]" })).toBeInTheDocument();
+    expect(screen.getByText("Add a place", { selector: "[data-chip-name]" })).toBeInTheDocument();
+    expect(screen.getByText("Who are you with?", { selector: "[data-chip-name]" })).toBeInTheDocument();
   });
 
   it("phone chip: each name wraps to at most two lines and is not truncated; the name has all of it", () => {

@@ -97,7 +97,7 @@ async function setUpPriya() {
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText("What's your name?"), "Priya{Enter}");
   await user.click(screen.getByRole("button", { name: "Next" }));
-  await user.click(screen.getByRole("button", { name: "Skip" }));
+  await user.click(screen.getByRole("button", { name: /^Skip/ }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Finish" }));
   await screen.findByRole("heading", { name: "Replies" });
@@ -159,8 +159,8 @@ describe("scripts in the conversation", () => {
     };
     await open();
     await user.click(await screen.findByRole("button", { name: "Run Physio" }));
-    await user.click(await screen.findByRole("button", { name: "Skip" }));
-    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await user.click(await screen.findByRole("button", { name: /^Skip/ }));
+    await user.click(screen.getByRole("button", { name: /^Skip/ }));
     expect(screen.getByText("3 of 3")).toBeInTheDocument();
 
     // Back to the editor (the script is still open), cut it down to one step, run it again.

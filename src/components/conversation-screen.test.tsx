@@ -200,7 +200,7 @@ async function fillSetup(name: string, male = false) {
   await user.type(await screen.findByLabelText("What's your name?"), `${name}{Enter}`);
   await user.click(screen.getByRole("button", { name: "Next" }));
   // The abilities step is skipped: the defaults apply.
-  await user.click(screen.getByRole("button", { name: "Skip" }));
+  await user.click(screen.getByRole("button", { name: /^Skip/ }));
   if (male) await user.click(screen.getByRole("radio", { name: "Male" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Finish" }));
@@ -1456,7 +1456,7 @@ describe("ConversationScreen capacity", () => {
   it("asks the reply client for the longest reply the open profile can take, read each time it asks", async () => {
     await setUpPriya();
     expect(maxWords()).toBe(25);
-    await user.click(await screen.findByRole("button", { name: "Skip" }));
+    await user.click(await screen.findByRole("button", { name: /^Skip/ }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByRole("checkbox", { name: "Fewer, simpler replies" }));
     expect(maxWords()).toBe(12);
@@ -1468,7 +1468,7 @@ describe("ConversationScreen capacity", () => {
     saved({ "onbeat:simple-language": "on" });
     await setUpPriya();
     await waitFor(() => expect(maxWords()).toBe(12));
-    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await user.click(screen.getByRole("button", { name: /^Skip/ }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByRole("checkbox", { name: "Fewer, simpler replies" })).toBeChecked();
   });
@@ -1511,7 +1511,7 @@ describe("ConversationScreen capacity", () => {
 
   it("Skip stores nothing and the question does not come back", async () => {
     await setUpPriya();
-    await user.click(await screen.findByRole("button", { name: "Skip" }));
+    await user.click(await screen.findByRole("button", { name: /^Skip/ }));
     expect(checkIn()).toBeNull();
     expect(maxWords()).toBe(25);
     await partnerSays("What size?");
@@ -1556,7 +1556,7 @@ describe("ConversationScreen capacity", () => {
     // The energy question is the first thing a switch reaches, since it waits for an answer.
     const status = () => within(screen.getByRole("group", { name: "Switch controls" })).getByRole("status");
     await waitFor(() => expect(status()).toHaveTextContent("Questions"));
-    await user.click(await screen.findByRole("button", { name: "Skip" }));
+    await user.click(await screen.findByRole("button", { name: /^Skip/ }));
     await partnerSays("What size?");
     answer("Large.", "Medium.", "Small.");
     await waitFor(() => expect(status()).toHaveTextContent("Replies"));
@@ -1587,7 +1587,7 @@ describe("ConversationScreen capacity", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
     await screen.findByRole("heading", { name: "Replies" });
-    await user.click(await screen.findByRole("button", { name: "Skip" }));
+    await user.click(await screen.findByRole("button", { name: /^Skip/ }));
     await partnerSays("What size?");
     answer("Large.", "Medium.", "Small.");
     await user.click(screen.getByRole("button", { name: "Large." }));
@@ -2228,11 +2228,11 @@ describe("the emergency button", () => {
     expect(await screen.findByRole("textbox", { name: "Emergency message" })).toBeVisible();
   });
 
-  it("is not on setup or the demo picker, and is on the other main screens once a profile exists", async () => {
+  it("is on setup too, and on the other main screens once a profile exists", async () => {
     render(<ConversationScreen />);
-    // Setup: no profile yet.
+    // Setup: no profile yet, and Emergency is still in reach.
     await screen.findByLabelText("What's your name?");
-    expect(screen.queryByRole("button", { name: "Emergency" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
     await fillSetup("Priya");
     expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
 
@@ -2250,7 +2250,7 @@ describe("the emergency button", () => {
     await user.click(screen.getByRole("button", { name: "Priya" }));
     await user.click(screen.getByRole("button", { name: "New profile" }));
     await screen.findByLabelText("What's your name?");
-    expect(screen.queryByRole("button", { name: "Emergency" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Emergency" })).toBeVisible();
   });
 
   it("is not on the demo picker", async () => {

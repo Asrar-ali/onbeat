@@ -108,7 +108,7 @@ export function AbilitySetup({ part, value, onChange, onNext, onSkip, onBack, ca
           </button>
         )}
         <button type="button" onClick={onSkip} className={secondaryButton}>
-          Skip
+          Skip these questions
         </button>
         <button type="button" onClick={onNext} className={primaryButton}>
           Next

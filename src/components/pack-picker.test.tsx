@@ -50,7 +50,7 @@ describe("the picker in the context bar", () => {
     await userEvent.selectOptions(sheet.getByRole("combobox", { name: "Situation" }), "cafe");
     expect(onPack).toHaveBeenCalledWith("cafe");
     rerender(<ContextButton {...props({ onPack, packId: "cafe" })} />);
-    expect(screen.getAllByRole("button", { name: /^Where and who: No place set, Someone new, Café/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /^Where and who: Add a place, Who are you with\?, Café/ }).length).toBeGreaterThan(0);
   });
 
   it("leaves the bar as it was when no picker is wired", () => {

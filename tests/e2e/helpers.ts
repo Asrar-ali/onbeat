@@ -205,3 +205,10 @@ export async function expectBarSteadyWhenStopAppears(page: Page) {
   await expectTappable(page.getByRole("button", { name: "Emergency" }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
+
+/** In the open Settings panel, unfolds "More settings" (most controls are there). */
+export async function openMore(page: Page) {
+  const summary = page.getByText("More settings", { exact: true });
+  const open = await page.locator("details[open] > summary").count();
+  if (!open) await summary.click();
+}

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, settle, startWithMaya, theySaid } from "./helpers";
+import { prepare, settle, startWithMaya, theySaid, openMore } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
@@ -23,6 +23,7 @@ const stored = (page: Page) =>
 
 const openSettings = async (page: Page) => {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await expect(page.getByRole("region", { name: "Your numbers" })).toBeVisible();
 };
 

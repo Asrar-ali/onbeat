@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, settle, theySaid } from "./helpers";
+import { prepare, settle, theySaid, openMore } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
@@ -271,6 +271,7 @@ test("settings show scan speed and mode for a switch, and dwell time for dwell",
   await prepare(page);
   await setUpWith(page, ["A switch"], { "onbeat:scan-mode": "step" });
   await page.getByRole("button", { name: "Settings" }).click();
+  await openMore(page);
   const panel = page.getByRole("dialog", { name: "Settings" });
   await expect(panel.getByRole("radio", { name: "One press at a time" })).toBeChecked();
   await panel.getByRole("radio", { name: "Moves by itself" }).check();

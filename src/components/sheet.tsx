@@ -13,6 +13,8 @@ interface Props {
   closeLabel: string;
   /** For a switch: the header's close button comes after the sheet's own controls, which then lead the scan. */
   closeScansLast?: boolean;
+  /** False when the sheet's own body has a Close button: one way to close, not two (Escape and the backdrop still work). */
+  headerClose?: boolean;
   children: ReactNode;
 }
 
@@ -27,7 +29,7 @@ if (typeof document !== "undefined") {
  * A modal panel on a native <dialog>: focus stays inside, the page behind is inert, and
  * Escape, the close button or the backdrop close it. Focus goes back to what opened it.
  */
-export function Sheet({ open, onClose, title, side = "bottom", closeLabel, closeScansLast, children }: Props) {
+export function Sheet({ open, onClose, title, side = "bottom", closeLabel, closeScansLast, headerClose = true, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -81,15 +83,17 @@ export function Sheet({ open, onClose, title, side = "bottom", closeLabel, close
             <h2 id={titleId} className="text-reply font-bold">
               {title}
             </h2>
+            {headerClose && (
             <button
               type="button"
               aria-label={closeLabel}
               data-scan-order={closeScansLast ? 100 : undefined}
               onClick={() => ref.current?.close()}
-              className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-edge bg-raised transition-[border-color] duration-150 hover:border-ink"
+              className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-edge-strong bg-raised transition-[border-color] duration-150 hover:border-ink"
             >
               <X aria-hidden="true" size={22} weight="bold" />
             </button>
+            )}
           </div>
           {children}
         </div>

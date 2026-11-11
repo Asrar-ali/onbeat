@@ -19,6 +19,10 @@ const PAIRS: [Key, Key, number][] = [
   ["onBubble", "bubble", 7],
   ["bubble", "ground", 3],
   ["bubble", "surface", 3],
+  // The border of a control (WCAG 1.4.11).
+  ["edgeStrong", "ground", 3],
+  ["edgeStrong", "surface", 3],
+  ["edgeStrong", "raised", 3],
 ];
 const VISIONS: (ColourBlindness | null)[] = [null, "protanopia", "deuteranopia", "tritanopia"];
 

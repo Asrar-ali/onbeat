@@ -849,8 +849,6 @@ describe("Emergency in the scan", () => {
     expect(where()).toBe("Say it again");
     key(" ");
     expect(where()).toBe("Call 911");
-    key(" ");
-    expect(where()).toBe("Close emergency card");
   });
 
   it("Close from the scan closes the card", async () => {

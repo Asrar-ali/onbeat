@@ -330,7 +330,7 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toHaveFocus();
     expect(screen.getByText("Step 5 of 6")).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "Male" }));
@@ -345,9 +345,9 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "Maya");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
     await userEvent.click(screen.getByRole("radio", { name: "Male" }));
-    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(onDone.mock.calls[0][2]).toEqual(DEFAULT_VOICE);
   });
@@ -359,7 +359,7 @@ describe("ProfileSetup", () => {
     await userEvent.type(screen.getByLabelText("What's your name?"), "Tom");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
     for (const leave of ["Back", "Skip", "Next"]) {
       await userEvent.click(screen.getByRole("button", { name: "Play a sample" }));
       voice.stop.mockClear();
