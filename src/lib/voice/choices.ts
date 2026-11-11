@@ -8,6 +8,14 @@ export type Speed = "slower" | "normal" | "faster";
  */
 export type EngineChoice = "server" | "device" | "on-device-ai";
 
+/** A voice from the operator's ElevenLabs account (a person's cloned voice, say). The key stays on the server. */
+export interface CustomVoice {
+  provider: "elevenlabs";
+  voiceId: string;
+  /** For the summary only. */
+  name?: string;
+}
+
 /** v: 2 marks a Chatterbox choice; a stored value without it is an older Kokoro choice (see migrateChoice). */
 export interface VoiceChoice {
   gender: Gender;
@@ -16,7 +24,28 @@ export interface VoiceChoice {
   speed: Speed;
   /** Missing means "server". */
   engine?: EngineChoice;
+  /** Used with the "server" engine. The OnBeat voice above is what speaks when ElevenLabs can't. */
+  custom?: CustomVoice;
   v: 2;
+}
+
+function validCustom(v: unknown): CustomVoice | null {
+  if (!v || typeof v !== "object") return null;
+  const { provider, voiceId, name } = v as Record<string, unknown>;
+  if (provider !== "elevenlabs" || typeof voiceId !== "string" || !/^[A-Za-z0-9]{8,64}$/.test(voiceId)) return null;
+  return { provider, voiceId, ...(typeof name === "string" && name ? { name: name.slice(0, 80) } : {}) };
+}
+
+/** The choice with this ElevenLabs voice, or with none (null). */
+export function withCustomVoice(c: VoiceChoice, custom: CustomVoice | null): VoiceChoice {
+  const next: VoiceChoice = { ...c };
+  delete next.custom;
+  return custom ? { ...next, custom } : next;
+}
+
+/** The `voice` sent to /api/speak: the person's ElevenLabs voice as "eleven:<id>" on the server engine, else the OnBeat voice's id. */
+export function speakVoice(c: VoiceChoice): string {
+  return c.custom && engineOf(c) === "server" ? `eleven:${c.custom.voiceId}` : voiceId(c);
 }
 
 export const DEFAULT_VOICE: VoiceChoice = { gender: "female", accent: "american", style: "bright", speed: "normal", v: 2 };
@@ -136,6 +165,7 @@ export function speedValue(c: VoiceChoice): number {
 
 export function describeVoice(c: VoiceChoice): string {
   if (c.engine === "device") return "Your device's voice";
+  if (c.custom && engineOf(c) === "server") return `${c.custom.name ?? "ElevenLabs voice"} (ElevenLabs)`;
   const n = normalizeChoice(c);
   const gender = GENDERS.find((g) => g.value === n.gender)!.label;
   const accent = ACCENTS.find((a) => a.value === n.accent)!.label;
@@ -157,7 +187,8 @@ export function isVoiceChoice(v: unknown): v is VoiceChoice {
 export function migrateChoice(v: unknown): VoiceChoice | null {
   if (!v || typeof v !== "object") return null;
   const engine = (v as { engine?: unknown }).engine;
-  const chosen: Pick<VoiceChoice, "engine"> = isVoiceEngine(engine) && engine !== "server" ? { engine } : {};
+  const custom = validCustom((v as { custom?: unknown }).custom);
+  const chosen: Pick<VoiceChoice, "engine" | "custom"> = { ...(isVoiceEngine(engine) && engine !== "server" ? { engine } : {}), ...(custom ? { custom } : {}) };
   if (isVoiceChoice(v)) return { gender: v.gender, accent: v.accent, style: v.style, speed: v.speed, ...chosen, v: 2 };
   const { gender, accent, style, speed } = v as Record<string, unknown>;
   const moved = OLD_STYLES[`${String(gender)}|${String(accent)}|${String(style)}`];

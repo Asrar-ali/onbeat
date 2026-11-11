@@ -1,6 +1,6 @@
 import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
-import { DEFAULT_VOICE, engineOf, speedValue, voiceId, type VoiceChoice, type EngineChoice } from "./choices";
+import { DEFAULT_VOICE, engineOf, speakVoice, speedValue, voiceId, type VoiceChoice, type EngineChoice } from "./choices";
 import { decodeClip, isCompressed } from "./decode";
 import { clearSoundFailure, noteSpeechStarted, reportSoundFailure, SPEECH_START_MS } from "@/harness/input/sound-state";
 import { AFTER_CANCEL_MS, canSpeak, localVoice, STOPPED } from "@/harness/emergency/speak";
@@ -160,10 +160,10 @@ export function browserBasicSpeech(lang = en.bcp47): BasicSpeech {
 }
 
 /** The open profile's or demo's voice; the conversation screen sets it. */
-let current: { voice: string; speed: number; engine: EngineChoice } = { voice: voiceId(DEFAULT_VOICE), speed: speedValue(DEFAULT_VOICE), engine: "server" };
+let current: { voice: string; fallback: string; speed: number; engine: EngineChoice } = { voice: voiceId(DEFAULT_VOICE), fallback: voiceId(DEFAULT_VOICE), speed: speedValue(DEFAULT_VOICE), engine: "server" };
 
 export function setCurrentVoice(choice: VoiceChoice): void {
-  current = { voice: voiceId(choice), speed: speedValue(choice), engine: engineOf(choice) };
+  current = { voice: speakVoice(choice), fallback: voiceId(choice), speed: speedValue(choice), engine: engineOf(choice) };
   engine?.setEngine(current.engine);
 }
 
@@ -199,7 +199,7 @@ async function reasonOf(res: Response): Promise<string | undefined> {
 export async function speakViaServer(req: { text: string; voice: string; speed: number }, signal: AbortSignal): Promise<Pcm> {
   for (;;) {
     const format: AudioFormat = (audioFormat ??= preferredFormat());
-    const res = await fetchWithSession("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...req, format }), signal });
+    const res = await fetchWithSession("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...req, format, ...(req.voice.startsWith("eleven:") ? { fallback: current.fallback } : {}) }), signal });
     if (!res.ok) throw new SpeakError(res.status, await reasonOf(res));
     const type = res.headers.get("content-type") ?? "";
     // A body that doesn't arrive is a network failure, not a format the browser can't decode.

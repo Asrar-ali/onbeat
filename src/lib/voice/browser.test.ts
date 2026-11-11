@@ -115,6 +115,20 @@ describe("speakViaServer", () => {
     }
   });
 
+  it("sends the OnBeat voice as the fallback for an ElevenLabs voice, and only then", async () => {
+    vi.resetModules();
+    vi.stubGlobal("Audio", class { canPlayType = vi.fn(() => "probably"); });
+    const browser = await import("./browser");
+    browser.setCurrentVoice({ gender: "male", accent: "british", style: "calm", speed: "normal", v: 2, custom: { provider: "elevenlabs", voiceId: "21m00Tcm4TlvDq8ikWAM" } });
+    const fetchMock = vi.fn(async () => new Response(wav(2), { status: 200, headers: { "content-type": "audio/wav" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await browser.speakViaServer({ text: "Hi", voice: "eleven:21m00Tcm4TlvDq8ikWAM", speed: 1 }, new AbortController().signal);
+    await browser.speakViaServer(req, new AbortController().signal);
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Record<string, unknown>);
+    expect(bodies[0].fallback).toBe("m_gb_calm");
+    expect("fallback" in bodies[1]).toBe(false);
+  });
+
   it("asked a server for formats before the format option, which answers WAV, still plays it", async () => {
     const speakViaServer = await fresh("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(wav(3), { status: 200 })));

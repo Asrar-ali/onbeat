@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCENTS, DEFAULT_VOICE, VOICE_IDS, backupVoice, describeVoice, engineOf, isVoiceChoice, migrateChoice, normalizeChoice, sampleText, speedValue, stylesFor, voiceId, withEngine, type VoiceChoice } from "./choices";
+import { ACCENTS, DEFAULT_VOICE, VOICE_IDS, backupVoice, describeVoice, engineOf, isVoiceChoice, migrateChoice, normalizeChoice, sampleText, speedValue, speakVoice, stylesFor, voiceId, withCustomVoice, withEngine, type VoiceChoice } from "./choices";
 
 const c = (gender: "female" | "male", accent: "american" | "canadian" | "british", style: string, speed: VoiceChoice["speed"] = "normal"): VoiceChoice => ({ gender, accent, style, speed, v: 2 });
 
@@ -96,5 +96,30 @@ describe("voice choices", () => {
 
   it("writes the sample line", () => {
     expect(sampleText("Tom")).toBe("Hi, I'm Tom. This is how I'll sound.");
+  });
+});
+
+describe("a voice from ElevenLabs", () => {
+  const custom = { provider: "elevenlabs" as const, voiceId: "21m00Tcm4TlvDq8ikWAM", name: "My voice" };
+
+  it("is sent to the route as eleven:<id> with the OnBeat voice kept as the fallback, only on the server engine", () => {
+    expect(speakVoice({ ...DEFAULT_VOICE, custom })).toBe("eleven:21m00Tcm4TlvDq8ikWAM");
+    expect(speakVoice(DEFAULT_VOICE)).toBe(voiceId(DEFAULT_VOICE));
+    expect(speakVoice({ ...DEFAULT_VOICE, custom, engine: "device" })).toBe(voiceId(DEFAULT_VOICE));
+    expect(voiceId({ ...DEFAULT_VOICE, custom })).toBe("f_us_bright");
+  });
+
+  it("is kept by migrateChoice when valid and dropped when not", () => {
+    expect(migrateChoice({ ...DEFAULT_VOICE, custom })).toEqual({ ...DEFAULT_VOICE, custom });
+    expect(migrateChoice({ ...DEFAULT_VOICE, custom: { provider: "elevenlabs", voiceId: "../x" } })).toEqual(DEFAULT_VOICE);
+    expect(migrateChoice({ ...DEFAULT_VOICE, custom: { provider: "other", voiceId: "21m00Tcm4TlvDq8ikWAM" } })).toEqual(DEFAULT_VOICE);
+    expect(migrateChoice({ ...DEFAULT_VOICE, custom: { provider: "elevenlabs", voiceId: "21m00Tcm4TlvDq8ikWAM", name: 5 } })).toEqual({ ...DEFAULT_VOICE, custom: { provider: "elevenlabs", voiceId: "21m00Tcm4TlvDq8ikWAM" } });
+  });
+
+  it("is named in the summary, and withCustomVoice sets or clears it", () => {
+    expect(describeVoice({ ...DEFAULT_VOICE, custom })).toBe("My voice (ElevenLabs)");
+    expect(describeVoice({ ...DEFAULT_VOICE, custom, engine: "device" })).toBe("Your device's voice");
+    expect(withCustomVoice(DEFAULT_VOICE, custom).custom).toEqual(custom);
+    expect("custom" in withCustomVoice({ ...DEFAULT_VOICE, custom }, null)).toBe(false);
   });
 });
