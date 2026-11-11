@@ -13,7 +13,7 @@ export interface LedgerEvent {
 function parseEvent(e: unknown): LedgerEvent | null {
   if (typeof e !== "object" || e === null) return null;
   const { at, event } = e as Record<string, unknown>;
-  if (typeof at !== "number" || !Number.isInteger(at) || at < 0) return null;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return null;
   if (event !== "stopped" && event !== "declined") return null;
   return { at, event };
 }

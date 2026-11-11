@@ -37,7 +37,7 @@ function parseScript(v: unknown): Script | null {
   if (id === null || title === null || !Array.isArray(r.steps) || r.steps.length < 1 || r.steps.length > SCRIPT_LIMITS.steps) return null;
   const steps = r.steps.map((x) => text(x, SCRIPT_LIMITS.step, true));
   if (steps.some((x) => x === null)) return null;
-  if (typeof r.updatedAt !== "number" || !Number.isInteger(r.updatedAt) || r.updatedAt < 0) return null;
+  if (typeof r.updatedAt !== "number" || !Number.isSafeInteger(r.updatedAt) || r.updatedAt < 0) return null;
   const script: Script = { id, title, steps: steps as string[], updatedAt: r.updatedAt };
   if (r.pack !== undefined) {
     const pack = text(r.pack, 60);

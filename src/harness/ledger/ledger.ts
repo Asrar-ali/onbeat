@@ -19,7 +19,7 @@ export interface LedgerEntry {
 }
 
 const HOW = ["typed", "picked", "keywords", "script", "agent-approved", "quick"];
-const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const optional = (v: unknown, ok: (v: unknown) => boolean) => v === undefined || ok(v);
 
 /** Checks one stored or new entry by hand (no schema library: this runs in the first page's code). Keeps only the known keys. */

@@ -126,6 +126,8 @@ const LedgerView = dynamic(() => import("./ask/ledger-view").then((m) => m.Ledge
 const SessionSummaryView = dynamic(() => import("./summary/session-summary").then((m) => m.SessionSummaryView), { ssr: false });
 // Only needed when someone exports or imports a profile: fetched then, so its schema library is not in the first page.
 const loadTransfer = () => import("@/lib/profiles/transfer");
+/** Export and import load when first used; with no network before that, say so instead of doing nothing. */
+const TRANSFER_UNAVAILABLE = "Export and import need the internet the first time. Connect and try again.";
 
 // Screens behind a menu: fetched when first opened (or once the app has been idle, see lazy-screens.ts), not with the first page.
 const ReadFillScreen = dynamic(() => import("./read-fill/read-fill-screen").then((m) => m.ReadFillScreen), { ssr: false });
@@ -934,7 +936,14 @@ function Screen() {
     const active = registry?.active();
     if (!active || !memory) return;
     const now = new Date();
-    const { exportFileName, exportProfile } = await loadTransfer();
+    let transfer: Awaited<ReturnType<typeof loadTransfer>>;
+    try {
+      transfer = await loadTransfer();
+    } catch {
+      dispatch({ type: "notice", text: TRANSFER_UNAVAILABLE });
+      return;
+    }
+    const { exportFileName, exportProfile } = transfer;
     const url = URL.createObjectURL(new Blob([exportProfile(active.name, memory.notes(), memory.phrases(), now, learning.suggestions, profileVoice(active))], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
@@ -947,7 +956,14 @@ function Screen() {
   const importFile = async (file: File) => {
     if (!registry) return;
     // Exports are small; anything this big isn't one, so don't read it all into memory.
-    const parsed = file.size > 20 * 1024 * 1024 ? null : (await loadTransfer()).parseImport(await file.text());
+    let transfer: Awaited<ReturnType<typeof loadTransfer>>;
+    try {
+      transfer = await loadTransfer();
+    } catch {
+      dispatch({ type: "notice", text: TRANSFER_UNAVAILABLE });
+      return;
+    }
+    const parsed = file.size > 20 * 1024 * 1024 ? null : transfer.parseImport(await file.text());
     if (!parsed) {
       dispatch({ type: "notice", text: "That file isn't an OnBeat profile export, so nothing was imported." });
       return;

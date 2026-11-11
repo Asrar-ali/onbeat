@@ -9,6 +9,7 @@ export function fetchScreensAhead(): void {
     () => import("./read-fill/read-fill-screen"),
     () => import("./notes-editor"),
     () => import("./suggested-notes"),
+    () => import("@/lib/profiles/transfer"),
   ];
   for (const load of loaders) void load().catch(() => {});
 }
