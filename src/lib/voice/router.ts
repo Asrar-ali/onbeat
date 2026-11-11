@@ -28,6 +28,11 @@ export function aboutTheRequest(err: unknown): boolean {
   return (err.status >= 400 && err.status < 500) || (err.status === 503 && err.reason !== undefined && REFUSING_REASONS.has(err.reason));
 }
 
+/** A voice the route speaks from ElevenLabs ("eleven:<id>"). */
+function isElevenLabs(voice: string): boolean {
+  return voice.startsWith("eleven:");
+}
+
 /** The most the voice server takes in one request. A longer line is made in parts and joined. */
 export const MAX_LINE = 300;
 
@@ -62,6 +67,8 @@ export interface RouterDeps {
    * SpeakError when it refused the call (4xx: no session, rate limited; 503 paused or unconfigured): that is not an outage.
    */
   warm: () => Promise<boolean>;
+  /** The OnBeat voice id of the open profile: what the backup voice should match when an ElevenLabs line has to fall back. */
+  fallbackVoice?: () => string;
   /** False when Kokoro's ~90 MB download is unwelcome (the data saver is on). Asked each time it would start. Default: allowed. */
   canDownload?: () => boolean;
   lineWaitMs?: number;
@@ -335,6 +342,9 @@ export class VoiceRouter implements WorkerLike {
       this.post({ type: "error", id: job.id, message: "The device voice was chosen" });
       return;
     }
+    // An ElevenLabs voice doesn't depend on the OnBeat voice server's health: the route speaks it from ElevenLabs, or falls back
+    // to the person's OnBeat voice itself. Only if the route fails does the line go to the backup voice.
+    if (isElevenLabs(job.voice)) return void this.viaChatterbox(job);
     if (this.source === "awake" && Date.now() - this.lastLineAt > (this.deps.idleMs ?? 300_000)) void this.wake();
     if (this.source === "awake") return this.toChatterbox(job);
     if (this.source === "down") return this.viaKokoro(job);
@@ -379,12 +389,14 @@ export class VoiceRouter implements WorkerLike {
         sent++;
       }
     } catch (err) {
-      const refused = aboutTheRequest(err);
+      const eleven = isElevenLabs(job.voice);
+      const refused = eleven || aboutTheRequest(err);
       // The day's allowance is used up: say so before the line falls back, so the screen can explain it.
       if (err instanceof SpeakError && err.reason === "daily_cap") this.post({ type: "capped" });
       const down = !refused && ++this.failures >= 2;
       // The first real outage starts the backup downloading; this line is said by the device voice.
       // A refusal (a 4xx) is about the request, so the line falls back without the download.
+      // A failed ElevenLabs line says nothing about the OnBeat voice server.
       if (!refused) this.noteOutage();
       // f.job, not job: the line may have become urgent while it was in flight. It goes to Kokoro
       // before the prepared lines that were waiting behind it. Parts already sent may be playing:
@@ -424,7 +436,7 @@ export class VoiceRouter implements WorkerLike {
     const job = this.kokoroQueue.shift();
     if (!job) return;
     this.kokoroBusy = job;
-    this.deps.kokoro.postMessage({ type: "generate", id: job.id, text: job.text, voice: backupVoice(job.voice), speed: job.speed, urgent: job.urgent });
+    this.deps.kokoro.postMessage({ type: "generate", id: job.id, text: job.text, voice: backupVoice(isElevenLabs(job.voice) ? (this.deps.fallbackVoice?.() ?? job.voice) : job.voice), speed: job.speed, urgent: job.urgent });
   }
 
   private fromKokoro(msg: VoiceWorkerMessage): void {

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HISTORY_TURNS } from "@/lib/suggest/request";
-import { leavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, yourVoiceHint } from "./privacy-copy";
+import { leavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, yourVoiceHint, yourVoiceSheetHint } from "./privacy-copy";
 import { PrivacySheet } from "./privacy-sheet";
 import { WhatLeavesDevice } from "./what-leaves-device";
 
@@ -93,7 +93,7 @@ describe("problem reports and the services that handle data", () => {
 
   it("names every service that handles data, in one row", () => {
     const row = rows.get("Services that handle your data")!;
-    for (const name of ["Vercel", "Upstash", "Modal", "Groq", "Cloudflare", "Deepgram"]) expect(row, name).toContain(name);
+    for (const name of ["Vercel", "Upstash", "Modal", "Groq", "Cloudflare", "Deepgram", "ElevenLabs"]) expect(row, name).toContain(name);
     expect(row).toMatch(/2 hours/);
     // Not "none is told who you are": the AI service gets the notes that fit and the name of the person you talk with.
     expect(row).toMatch(/only what the rows above list, and that can include names and notes you wrote/);
@@ -103,9 +103,20 @@ describe("problem reports and the services that handle data", () => {
     expect(row).not.toMatch(/Your voice is made by Modal/);
   });
 
+  it("names ElevenLabs in the voice row only when the person's voice is one of its voices", () => {
+    expect(yourVoiceHint("server", true)).toMatch(/ElevenLabs/);
+    expect(yourVoiceHint("server")).not.toMatch(/ElevenLabs/);
+    expect(yourVoiceHint("device", true)).not.toMatch(/ElevenLabs/);
+    expect(yourVoiceSheetHint("server", true)).toMatch(/ElevenLabs/);
+    expect(yourVoiceSheetHint("server")).not.toMatch(/ElevenLabs/);
+    const voice = (el: boolean) => leavesDeviceItems("server", true, el).find(([f]) => f === "Your voice")![1];
+    expect(voice(true)).toMatch(/to ElevenLabs/);
+    expect(voice(false)).not.toMatch(/ElevenLabs/);
+  });
+
   it("has a named row for every provider environment variable the server code reads", () => {
     const row = rows.get("Services that handle your data")!;
-    const code = ["src/harness/router/catalog.ts", "src/lib/server/providers.ts", "src/harness/partner/room.ts", "src/lib/monitoring/sentry.ts"]
+    const code = ["src/harness/router/catalog.ts", "src/lib/server/providers.ts", "src/lib/server/elevenlabs.ts", "src/harness/partner/room.ts", "src/lib/monitoring/sentry.ts"]
       .map((file) => readFileSync(file, "utf8"))
       .join(" ");
     const configured = new Set([...code.matchAll(/\benv\.((?!LOCAL_)(?:[A-Z0-9]+_)+(?:API_KEY|TOKEN|ACCOUNT_ID|DSN|REST_URL|REST_TOKEN)(?![A-Z0-9_]))/g)].map((m) => m[1]));

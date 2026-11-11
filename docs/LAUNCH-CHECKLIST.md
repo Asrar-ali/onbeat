@@ -23,6 +23,8 @@ For every provider you have switched on (Groq, Cloudflare Workers AI, Anthropic,
 - [ ] Read the provider's current terms for how long it keeps prompts and audio, and whether it trains on them.
 - [ ] Turn on zero data retention (or the closest setting) where the provider offers it, and write down the date and the setting.
 - [ ] If a provider cannot promise it, remove its key so it is not used, and check the Privacy page still describes what is true.
+- [ ] ElevenLabs (only if you set `ELEVENLABS_API_KEY`): its zero retention mode is enterprise-only, so on other plans lines are kept under ElevenLabs' own terms. Read them, and make sure the privacy copy (it names ElevenLabs when a person picks one of its voices) is still true.
+- [ ] ElevenLabs voice clones (professional and instant voice clones): only put one in the account with the consent of the person whose voice it is (written, and covering use in OnBeat). It is offered only if its id is in `ELEVENLABS_VOICE_IDS`, and then anyone who opens that deployment can use it (there are no accounts), so allow-list it only on a deployment its owner uses. Remove the voice from the account when they ask.
 - [ ] Check "Services that handle your data" on `/privacy` names every service you actually use.
 
 ## 4. People's data lives in their browser
