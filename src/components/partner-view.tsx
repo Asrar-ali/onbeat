@@ -1,5 +1,6 @@
 "use client";
 
+import "@/lib/zod-client";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { keyFromHash, nameFromHash, PARTNER_KEY_HEADER, PARTNER_TIPS, TYPED_TEXT_MAX } from "@/harness/partner/protocol";
 import { followStream } from "@/harness/partner/sse-client";

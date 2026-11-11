@@ -14,6 +14,8 @@ const atkinson = Atkinson_Hyperlegible_Next({
 export const metadata: Metadata = {
   title: "OnBeat",
   description: "Suggested spoken replies for people who communicate by typing.",
+  // iOS ignores the manifest icons; it wants a PNG (180 x 180, square: iOS rounds the corners itself).
+  icons: { apple: { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" } },
 };
 
 export const viewport: Viewport = {

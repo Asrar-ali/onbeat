@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { NextConfig } from "next";
+import { securityHeaders } from "./src/lib/security-headers";
 
 // The version the feedback form reports, so a message says which build it is about.
 const { version } = JSON.parse(readFileSync("./package.json", "utf8")) as { version: string };
@@ -18,6 +19,7 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
           { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+          ...securityHeaders({ production: process.env.NODE_ENV === "production" }),
         ],
       },
       // The offline worker: the browser must ask for it again on each visit to find a new version.

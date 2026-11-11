@@ -37,6 +37,24 @@ describe("web manifest", () => {
     }
   });
 
+  it("has PNG icons for Android (192 and 512, plus a maskable 512) that really are those sizes", () => {
+    const icons = m.icons ?? [];
+    const png = (size: string, purpose?: string) => icons.find((i) => i.type === "image/png" && i.sizes === size && i.purpose === purpose);
+    for (const icon of [png("192x192"), png("512x512"), png("512x512", "maskable")]) {
+      expect(icon).toBeDefined();
+      const bytes = readFileSync(root + "public" + icon!.src);
+      expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+      const side = Number(icon!.sizes!.split("x")[0]);
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([side, side]);
+    }
+  });
+
+  it("has a 180 x 180 PNG apple-touch-icon that the layout links", () => {
+    const bytes = readFileSync(root + "public/apple-touch-icon.png");
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([180, 180]);
+    expect(read("src/app/layout.tsx")).toMatch(/apple:\s*\{\s*url:\s*"\/apple-touch-icon\.png"/);
+  });
+
   it("keeps the maskable icon's artwork inside the central safe zone, on a full-bleed background", () => {
     const svg = read("public/icon-maskable.svg");
     // No rounded corners to be cut again: the platform masks it.
