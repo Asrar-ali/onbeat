@@ -42,3 +42,11 @@ Write `docs/ux/walkthroughs/<story-id>.md`:
   person would think/feel, concrete fix (what to change in the UI or copy).
 - **What worked well** (short).
 Then reply in under 12 lines: verdict, counts of Blocker/Major/Minor, the top 3 findings, report path.
+
+## Round 2 (re-walk after fixes)
+This is a re-walk of the same story on the fixed build. Your story-id gets a "-r2" suffix (e.g. 01-raj-physio-r2).
+- Read your round-1 report (`docs/ux/walkthroughs/<story-id>.md`, without -r2) and `docs/ux/findings.md` first.
+- Re-run the story with the UPDATED kit (read README.md again — helpers changed: approve/tickLine for tick-to-keep cards, scanSelect, replySources). Your round-1 script may need edits; save the new one as <story-id>-r2.mjs.
+- In your -r2 report add a section **"Round 1 findings — fixed?"**: for every Blocker/Major from your round-1 report, say Fixed / Partly / Not fixed / Can't check, with the screenshot that shows it.
+- Then list NEW findings (same severity format), and the new verdict.
+- Note: the study join (story 8) is hidden on this server because NEXT_PUBLIC_STUDY_CONTACT/REB are not set — verify it is hidden, then judge the rest you can reach.

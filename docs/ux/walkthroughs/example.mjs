@@ -1,6 +1,6 @@
-// End-to-end example: phone size, set up "Test", get replies, pick one, open Settings.
+// End-to-end example: phone size, set up "Test", get fresh replies, pick one, type a line, open Ask and Settings.
 // Run: node docs/ux/walkthroughs/example.mjs   (server must be up at http://localhost:3200)
-import { start, setupProfile, theySaid, waitForReplies, pickReply, openSettings, spoken } from "./kit.mjs";
+import { start, setupProfile, theySaid, waitForReplies, pickReply, openSettings, openAsk, speakTyped, spoken } from "./kit.mjs";
 
 const k = await start({ width: "phone", name: "example" });
 try {
@@ -18,6 +18,15 @@ try {
     const text = await pickReply(k.page, 1);
     k.log.push(`spoken: ${(await spoken(k.page)).join(" | ")} (picked "${text}")`);
     await k.shot("after-pick");
+  });
+  await k.step("type a line", async () => {
+    await speakTyped(k.page, "Thank you.");
+    k.log.push(`spoken so far: ${(await spoken(k.page)).join(" | ")}`);
+  });
+  await k.step("ask", async () => {
+    await openAsk(k.page); // phone: through the menu sheet; wide: the top-bar button
+    await k.shot("ask");
+    await k.page.getByRole("button", { name: "Back" }).click();
   });
   await k.step("settings", async () => {
     await openSettings(k.page);

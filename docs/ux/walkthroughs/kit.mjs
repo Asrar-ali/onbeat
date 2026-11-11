@@ -122,38 +122,58 @@ export const spoken = (page) => page.evaluate(() => window.__spoken ?? []);
 const btn = (page, name) => page.getByRole("button", { name, exact: true });
 
 /**
- * First-run setup through the real UI. Ends on the conversation screen with the energy question dismissed.
- * abilities: map of field -> on-screen choice, e.g. { hands: "Left hand only", reading: "Short sentences", input: "A switch" }
- *   (fields: typing, hands, speech, hearing, vision, reading, input; only the values are clicked).
+ * First-run setup through the real UI. It has 6 steps: name, about you, abilities 1 ("how you use your phone or
+ * computer"), abilities 2 ("how you talk, hear and see"), voice, people and places. Ends on the conversation screen.
+ * abilities: map of field -> on-screen choice, e.g. { hands: "Left hand only", speech: "Slurred", input: "A switch" }
+ *   (only the values are clicked; each is looked for on whichever abilities screen shows it). Omit it to press Skip.
  * people / places: [{ name, text }]. voice: name of a voice option to try on the voice step (optional).
+ * The energy question is not asked on a profile's first day, so nothing needs dismissing here.
  */
 export async function setupProfile(page, { name, about = "", abilities, people = [], places = [], voice } = {}) {
   return attempt("setupProfile", async () => {
+    const wanted = abilities ? Object.values(abilities) : [];
+    const found = new Set();
+    const finish = btn(page, "Finish");
     await page.getByLabel("What's your name?").fill(name);
     await btn(page, "Next").click();
-    if (about) await page.getByLabel("About you", { exact: true }).fill(about);
-    await btn(page, "Next").click();
-    if (abilities && Object.keys(abilities).length) {
-      for (const choice of Object.values(abilities)) await page.getByRole("radio", { name: choice, exact: true }).check();
-      await btn(page, "Next").click();
-    } else {
-      await btn(page, "Skip").click();
+    for (let step = 0; step < 8; step++) {
+      if (await page.getByLabel("About you", { exact: true }).isVisible().catch(() => false)) {
+        if (about) await page.getByLabel("About you", { exact: true }).fill(about);
+        await btn(page, "Next").click();
+      } else if (await page.getByRole("heading", { name: /How do you use your phone|How do you talk, hear and see/ }).isVisible().catch(() => false)) {
+        for (const choice of wanted) {
+          const radio = page.getByRole("radio", { name: choice, exact: true });
+          if (await radio.isVisible().catch(() => false)) {
+            await radio.check();
+            found.add(choice);
+          }
+        }
+        // Skip on the first screen drops every choice and jumps to the voice; use it only when none was asked for.
+        await btn(page, wanted.length ? "Next" : "Skip").click();
+      } else if (await page.getByRole("heading", { name: /How should your voice sound/ }).isVisible().catch(() => false)) {
+        if (voice) await page.getByRole("radio", { name: voice }).check().catch(() => {});
+        await btn(page, "Next").click();
+      } else if (await page.locator("#person-name").isVisible().catch(() => false)) {
+        for (const p of people) {
+          await page.locator("#person-name").fill(p.name);
+          await page.getByLabel("Who they are to you").fill(p.text ?? "");
+          await btn(page, "Add person").click();
+        }
+        for (const p of places) {
+          await page.locator("#place-name").fill(p.name);
+          await page.getByLabel("A few words about it").fill(p.text ?? "");
+          await btn(page, "Add place").click();
+        }
+        await finish.click();
+        break;
+      } else {
+        await page.waitForTimeout(300);
+      }
     }
-    if (voice) await page.getByRole("radio", { name: voice }).check().catch(() => {});
-    await btn(page, "Next").click(); // voice step
-    for (const p of people) {
-      await page.locator("#person-name").fill(p.name);
-      await page.locator("#person-text").fill(p.text ?? "");
-      await btn(page, "Add person").click();
-    }
-    for (const p of places) {
-      await page.locator("#place-name").fill(p.name);
-      await page.locator("#place-text").fill(p.text ?? "");
-      await btn(page, "Add place").click();
-    }
-    await btn(page, "Finish").click();
+    const missing = wanted.filter((c) => !found.has(c));
+    if (missing.length) throw new Error(`no such ability choice on screen: ${missing.join(", ")}`);
     await page.getByLabel("Type a reply").waitFor({ timeout: 30000 });
-    await energyCheckIn(page, "skip");
+    await energyCheckIn(page, "skip"); // only appears from a profile's second day: returns false quickly otherwise
   });
 }
 
@@ -163,43 +183,82 @@ export async function theySaid(page, text) {
     await btn(page, "They said").click();
     await page.getByLabel("What they said").fill(text);
     await btn(page, "Add").click();
+    // From 1024 px the tray sits beside the thread and new replies wait while the pointer rests on it: move it away.
+    await page.mouse.move(0, 0);
   });
 }
 
-const REPLY_SEL = '#replies button[aria-keyshortcuts]:not([aria-keyshortcuts^="Alt"])';
+// Numbered replies only (the quick reactions are outside this list and use Alt+n).
+const REPLY_SEL = "#replies ol li button";
 
 async function readReplies(page) {
-  return page.$$eval(REPLY_SEL, (bs) => bs.map((b) => (b.innerText || "").trim().replace(/^\d+\s*/, "").replace(/\s+/g, " ")));
+  return page.$$eval(REPLY_SEL, (bs) =>
+    bs.map((b) => (b.querySelector(".text-card")?.textContent ?? b.innerText ?? "").trim().replace(/\s+/g, " ")),
+  );
 }
 
 /**
- * Waits until numbered replies are showing and returns their texts (not the quick reactions).
- * First replies can take 10-30 s (local model). ("Replies ready" text is hidden on phones, so we wait on the buttons.)
+ * Waits until replies for the CURRENT line are showing and enabled (not "Thinking about replies…", not stale/aria-busy),
+ * then returns their texts (not the quick reactions). Some may be labelled "From your notes" / "From your phrases":
+ * see replySources(). First replies can take 10-60 s (local model). ("Replies ready" is hidden on phones, so the
+ * buttons are what we wait on.)
  */
 export async function waitForReplies(page, { timeoutMs = 60000 } = {}) {
   return attempt("waitForReplies", async () => {
-    const paused = page.getByText(/Suggestions are paused/).first();
-    const first = page.locator(REPLY_SEL).first();
-    const winner = await Promise.race([
-      first.waitFor({ timeout: timeoutMs }).then(() => "replies"),
-      paused.waitFor({ timeout: timeoutMs }).then(() => "paused"),
-    ]);
-    if (winner === "paused") {
-      throw new Error('the app says "Suggestions are paused" (server rate limit or no model); wait a minute and rerun, or use speakTyped');
+    await page.waitForTimeout(400); // let "Thinking about replies…" take over from the previous line's replies
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const state = await page.evaluate((sel) => {
+        const ol = document.querySelector("#replies ol");
+        const buttons = [...document.querySelectorAll(sel)];
+        const thinking = [...document.querySelectorAll("#replies *")].some(
+          (e) => e.children.length === 0 && /Thinking about replies/.test(e.textContent ?? "") && e.getClientRects().length > 0,
+        );
+        const stale = !ol || ol.hasAttribute("data-stale") || ol.getAttribute("aria-busy") === "true";
+        const enabled = buttons.length > 0 && buttons.every((b) => !b.disabled && b.getAttribute("aria-disabled") !== "true");
+        const paused = /Suggestions are paused/.test(document.body.innerText);
+        return { ok: !thinking && !stale && enabled, paused, n: buttons.length };
+      }, REPLY_SEL);
+      if (state.ok) {
+        await page.waitForTimeout(500); // fade-in
+        return readReplies(page);
+      }
+      if (state.paused && state.n === 0) {
+        throw new Error('the app says "Suggestions are paused" (server rate limit or no model); wait a minute and rerun, or use speakTyped');
+      }
+      await page.waitForTimeout(250);
     }
-    await page.waitForTimeout(500);
-    return readReplies(page);
+    throw new Error(`no enabled replies after ${timeoutMs} ms (still "Thinking about replies…" or stale)`);
   });
 }
 
-/** Speaks reply number `index` (1-based). Returns its text. */
+/** Source label under each showing reply: "notes" ("From your notes"), "phrase" ("From your phrases") or "model". */
+export async function replySources(page) {
+  return page.$$eval(REPLY_SEL, (bs) =>
+    bs.map((b) => {
+      const t = b.innerText;
+      return /From your notes/.test(t) ? "notes" : /From your phrases/.test(t) ? "phrase" : "model";
+    }),
+  );
+}
+
+/** Speaks reply number `index` (1-based). Returns its text. Waits for the replies to be enabled first. */
 export async function pickReply(page, index = 1) {
   return attempt(`pickReply(${index})`, async () => {
     const before = (await spoken(page)).length;
+    await page.waitForFunction(
+      (sel) => {
+        const bs = [...document.querySelectorAll(sel)];
+        return bs.length > 0 && bs.every((b) => !b.disabled && b.getAttribute("aria-disabled") !== "true");
+      },
+      REPLY_SEL,
+      { timeout: 60000 },
+    );
     const texts = await readReplies(page);
     if (!texts[index - 1]) throw new Error(`only ${texts.length} replies are showing`);
     // The type box has focus after "+ They said"; leaving it re-lays out the tray, and a click made during that is lost.
     await page.evaluate(() => document.activeElement?.blur?.());
+    await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
     await page.locator(REPLY_SEL).nth(index - 1).click();
     await page.waitForFunction((n) => (window.__spoken?.length ?? 0) > n, before, { timeout: 10000 });
@@ -295,11 +354,14 @@ export async function setContext(page, { place, person, pack } = {}) {
   });
 }
 
-/** Answers "How is your energy today?" if it is showing (waits 2.5 s for it). Returns whether it was there. */
-export async function energyCheckIn(page, level = "skip") {
+/**
+ * Answers "How is your energy today?" if it is showing. The question only appears from a profile's SECOND day
+ * (never right after setup), so this returns false after `timeoutMs` (default 1 s) when it is not there.
+ */
+export async function energyCheckIn(page, level = "skip", { timeoutMs = 1000 } = {}) {
   return attempt(`energyCheckIn(${level})`, async () => {
     const q = page.getByRole("group", { name: "How is your energy today?" });
-    await q.waitFor({ timeout: 2500 }).catch(() => {});
+    await q.waitFor({ timeout: timeoutMs }).catch(() => {});
     if (!(await q.isVisible().catch(() => false))) return false;
     const label = { good: "Good", okay: "Okay", low: "Low", skip: "Skip" }[level];
     await q.getByRole("button", { name: label }).click();
@@ -307,13 +369,77 @@ export async function energyCheckIn(page, level = "skip") {
   });
 }
 
+// ---- Approval cards ("Needs your OK") -------------------------------------------------------------------------
+
+const approvalCard = (page) => page.getByRole("region", { name: "Needs your OK" });
+
+/**
+ * Ticks one line of a tick-to-keep list: an approval card's lines (every line OnBeat wrote arrives unticked, tagged
+ * "Added by OnBeat") or a document-import note. text: string (exact match, then substring) or RegExp.
+ */
+export async function tickLine(page, text) {
+  return attempt(`tickLine("${text}")`, async () => {
+    const card = approvalCard(page);
+    const scope = (await card.isVisible().catch(() => false)) ? card : page;
+    let box = scope.getByRole("checkbox", typeof text === "string" ? { name: text, exact: true } : { name: text }).first();
+    if (typeof text === "string" && !(await box.count())) box = scope.getByRole("checkbox", { name: text }).first();
+    await box.check();
+  });
+}
+
+/**
+ * Presses the approval card's go-ahead ("Do it", "Save on this phone", ...) after ticking lines.
+ * lines: "all" (default: tick every unticked line), an array of line texts to tick, or "none" (tick nothing: a plain
+ * "Do it" card, or lines that arrived ticked). The button stays disabled until a line is ticked on a lines card.
+ * Falls back to a document-import "Keep N notes" button when no card is showing. Returns the label pressed.
+ */
+export async function approve(page, { lines = "all" } = {}) {
+  return attempt("approve", async () => {
+    const card = approvalCard(page);
+    const onCard = await card.isVisible().catch(() => false);
+    const scope = onCard ? card : page;
+    if (!onCard && !(await page.getByRole("button", { name: /^Keep \d+ notes?$/ }).isVisible().catch(() => false))) {
+      throw new Error('no "Needs your OK" card (or "Keep N notes" list) is showing');
+    }
+    if (Array.isArray(lines)) {
+      for (const l of lines) await tickLine(page, l);
+    } else if (lines === "all") {
+      for (const b of await scope.getByRole("checkbox").all()) if (!(await b.isChecked())) await b.check();
+    }
+    let go;
+    if (onCard) {
+      const all = await card.getByRole("button").all();
+      for (const b of all) {
+        const label = ((await b.getAttribute("aria-label")) ?? (await b.textContent()) ?? "").trim();
+        if (/^(Don't|Back|Done changing|Cancel|Edit:|Remove:)/.test(label)) continue;
+        go = { b, label };
+        break;
+      }
+    } else {
+      const b = page.getByRole("button", { name: /^Keep \d+ notes?$/ });
+      go = { b, label: ((await b.textContent()) ?? "").trim() };
+    }
+    if (!go) throw new Error("no go-ahead button on the approval card");
+    if (await go.b.isDisabled()) throw new Error(`"${go.label}" is disabled: tick a line first (tickLine)`);
+    await go.b.click();
+    return go.label;
+  });
+}
+
+// ---- Switch scanning -------------------------------------------------------------------------------------------
+// Scan order: Replies > Floor lines > Type > Menu > Emergency. In AUTO scan any key selects whatever is lit, and
+// Emergency needs a second press ("Press again to call for help"). Panels and sheets are scanned on their own,
+// with their own switch bar inside; the emergency card starts on "Stop speaking", then "Close".
+
+const switchBar = (page) => page.getByRole("group", { name: "Switch controls" }).last();
+
 /** Text of the switch-scan position ("Replies", "Menu", ...), or null when the switch bar is not showing. */
 export async function scanPosition(page) {
-  const w = page.getByRole("group", { name: "Switch controls" }).getByRole("status");
+  const w = switchBar(page).getByRole("status");
   return (await w.isVisible().catch(() => false)) ? await w.textContent() : null;
 }
 
-/** Presses a key. In step scan: Space = next, Enter = select, Escape = back out. */
+/** Presses a key. In step scan: Space = next, Enter = select, Escape = back out. In auto scan any key selects. */
 export async function keyStep(page, key) {
   return attempt(`keyStep(${key})`, async () => {
     await page.keyboard.press(key);
@@ -321,13 +447,45 @@ export async function keyStep(page, key) {
   });
 }
 
-/** Presses the on-screen switch bar button n times ("Next" by default; pass "Select" to select). */
+/** Presses the on-screen switch bar button n times ("Next" by default; pass "Select" to select). Uses the open panel's bar if any. */
 export async function pressSwitch(page, n = 1, which = "Next") {
   return attempt(`pressSwitch(${n}, ${which})`, async () => {
     for (let i = 0; i < n; i++) {
-      await page.getByRole("button", { name: which, exact: true }).first().click();
+      await switchBar(page).getByRole("button", { name: which, exact: true }).click();
       await page.waitForTimeout(150);
     }
+  });
+}
+
+/**
+ * Selects the scan target whose highlight text matches `label` (string = exact, or RegExp), in whichever mode is stored.
+ * Auto: waits for the highlight to reach it, then presses a key. Step: presses the bar's Next until it is lit, then Select.
+ * Returns the number of presses made (waiting is not a press). Emergency in auto scan needs a second call with
+ * "Press again to call for help".
+ */
+export async function scanSelect(page, label, { timeoutMs = 40000, mode } = {}) {
+  return attempt(`scanSelect(${label})`, async () => {
+    const m = mode ?? (await page.evaluate(() => localStorage.getItem("onbeat:scan-mode"))) ?? "auto";
+    const re = typeof label === "string" ? new RegExp("^" + label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$") : label;
+    const deadline = Date.now() + timeoutMs;
+    let presses = 0;
+    while (Date.now() < deadline) {
+      const now = (await scanPosition(page)) ?? "";
+      if (re.test(now)) {
+        if (m === "step") await switchBar(page).getByRole("button", { name: "Select", exact: true }).click();
+        else await page.keyboard.press("x");
+        return presses + 1;
+      }
+      if (m === "step") {
+        // The bar's Next button, not the Space key: once the Menu toggle has focus, Space would click it and shut the menu.
+        await switchBar(page).getByRole("button", { name: "Next", exact: true }).click();
+        presses += 1;
+        await page.waitForTimeout(120);
+      } else {
+        await page.waitForTimeout(30);
+      }
+    }
+    throw new Error(`the highlight never reached "${label}" (last: "${await scanPosition(page)}")`);
   });
 }
 
