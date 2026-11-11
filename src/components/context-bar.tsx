@@ -42,13 +42,12 @@ const LONG_NAME = 16;
  * never cut to "N...") and the real select is laid over it, unseen: a tap, a key or a switch all work as on any select.
  * The full name is in the chip's title and in the select's own name.
  */
-const isLong = (name: string) => name.length > LONG_NAME;
 
-function ChipSelect({ label, name, icon, children }: { label: string; name: string; icon: ReactNode; children: ReactNode }) {
+function ChipSelect({ label, name, long, icon, children }: { label: string; name: string; long: boolean; icon: ReactNode; children: ReactNode }) {
   return (
     <label
       title={`${label}: ${name}`}
-      className={`relative flex max-w-chip items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue ${isLong(name) ? "shrink-0" : "min-w-0"}`}
+      className={`relative flex max-w-chip items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue ${long ? "shrink-0" : "min-w-0"}`}
     >
       <span aria-hidden="true" className="pointer-events-none flex min-h-12 w-full min-w-0 items-center gap-2 rounded-full border-2 border-edge bg-raised px-3 text-label font-semibold text-ink shadow-lift">
         <span className="shrink-0 text-muted">{icon}</span>
@@ -120,13 +119,16 @@ export function SituationChip({ packId, onPack, compact = false, stacked = false
 
 /** Wide screens: the place and the person as two chips in the top bar, then the Off the record switch (an icon). */
 export function ContextChips(props: Props) {
+  // Only a name that was chosen counts: the words shown when nothing is chosen ("Who are you with?") are not a long name.
+  const placeLong = props.places.some((p) => p.id === props.placeId) && nameOfPlace(props).length > LONG_NAME;
+  const personLong = props.people.some((p) => p.id === props.partnerId) && nameOfPerson(props).length > LONG_NAME;
   return (
     // One row that gives way before the bar wraps (Stop appears, a long name): the chips shrink and cut a name short.
-    <div className={`flex min-w-0 items-center gap-2 ${isLong(nameOfPlace(props)) || isLong(nameOfPerson(props)) ? "flex-wrap" : ""}`}>
-      <ChipSelect label="Place" name={nameOfPlace(props)} icon={<MapPin aria-hidden="true" size={20} />}>
+    <div className={`flex min-w-0 items-center gap-2 ${placeLong || personLong ? "flex-wrap" : ""}`}>
+      <ChipSelect label="Place" name={nameOfPlace(props)} long={placeLong} icon={<MapPin aria-hidden="true" size={20} />}>
         <PlaceSelect {...props} className={overSelect} ariaLabel="Place" />
       </ChipSelect>
-      <ChipSelect label="Talking with" name={nameOfPerson(props)} icon={<User aria-hidden="true" size={20} />}>
+      <ChipSelect label="Talking with" name={nameOfPerson(props)} long={personLong} icon={<User aria-hidden="true" size={20} />}>
         <PersonSelect {...props} className={overSelect} ariaLabel="Talking with" />
       </ChipSelect>
       {props.onPack && <SituationChip packId={props.packId} onPack={props.onPack} />}

@@ -22,6 +22,12 @@ describe("ContextChips with a long name", () => {
     expect(container.firstElementChild).toHaveClass("flex-wrap");
   });
 
+  it("does not count the words shown when nothing is chosen as a long name", () => {
+    const { container } = render(<ContextChips {...props()} />);
+    expect(screen.getByTitle("Talking with: Who are you with?")).toHaveClass("min-w-0");
+    expect(container.firstElementChild).not.toHaveClass("flex-wrap");
+  });
+
   it("lets a short name shrink with the bar, as before", () => {
     const { container } = render(<ContextChips {...props({ people: [note("p1", "Sam")], partnerId: "p1" })} />);
     expect(screen.getByTitle("Talking with: Sam")).toHaveClass("min-w-0");
