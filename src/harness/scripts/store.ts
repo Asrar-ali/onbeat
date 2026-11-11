@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 import { scriptsKey } from "./keys";
 import { SCRIPT_LIMITS } from "./limits";
@@ -23,14 +22,34 @@ export interface Script {
 
 export { SCRIPT_LIMITS };
 
-const ScriptSchema = z.object({
-  id: z.string().min(1).max(80),
-  title: z.string().trim().min(1).max(SCRIPT_LIMITS.title),
-  steps: z.array(z.string().trim().min(1).max(SCRIPT_LIMITS.step)).min(1).max(SCRIPT_LIMITS.steps),
-  pack: z.string().min(1).max(60).optional(),
-  aiDrafted: z.boolean().optional(),
-  updatedAt: z.number().int().nonnegative(),
-}) satisfies z.ZodType<Script>;
+const text = (v: unknown, max: number, trim = false): string | null => {
+  if (typeof v !== "string") return null;
+  const t = trim ? v.trim() : v;
+  return t.length >= 1 && t.length <= max ? t : null;
+};
+
+/** Checks one script by hand (no schema library: scripts are in the first page, because they run with no network). Keeps only the known keys; null when it is not a script. */
+function parseScript(v: unknown): Script | null {
+  if (typeof v !== "object" || v === null) return null;
+  const r = v as Record<string, unknown>;
+  const id = text(r.id, 80);
+  const title = text(r.title, SCRIPT_LIMITS.title, true);
+  if (id === null || title === null || !Array.isArray(r.steps) || r.steps.length < 1 || r.steps.length > SCRIPT_LIMITS.steps) return null;
+  const steps = r.steps.map((x) => text(x, SCRIPT_LIMITS.step, true));
+  if (steps.some((x) => x === null)) return null;
+  if (typeof r.updatedAt !== "number" || !Number.isInteger(r.updatedAt) || r.updatedAt < 0) return null;
+  const script: Script = { id, title, steps: steps as string[], updatedAt: r.updatedAt };
+  if (r.pack !== undefined) {
+    const pack = text(r.pack, 60);
+    if (pack === null) return null;
+    script.pack = pack;
+  }
+  if (r.aiDrafted !== undefined) {
+    if (typeof r.aiDrafted !== "boolean") return null;
+    script.aiDrafted = r.aiDrafted;
+  }
+  return script;
+}
 
 export interface ScriptInput {
   /** Set to edit a script; left out to make a new one. */
@@ -50,8 +69,8 @@ export async function listScripts(profileId: string, kv: KeyValue = defaultKv())
   const stored = await kv.get<unknown>(scriptsKey(profileId));
   if (!Array.isArray(stored)) return [];
   const scripts = stored.flatMap((s) => {
-    const parsed = ScriptSchema.safeParse(s);
-    return parsed.success ? [parsed.data] : [];
+    const parsed = parseScript(s);
+    return parsed ? [parsed] : [];
   });
   return scripts.toSorted((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -79,7 +98,7 @@ export function saveScript(profileId: string, input: ScriptInput, kv: KeyValue =
     const before = input.id ? current.find((s) => s.id === input.id) : undefined;
     const aiDrafted = input.aiDrafted ?? before?.aiDrafted;
     const pack = input.pack ?? before?.pack;
-    const script = ScriptSchema.parse({
+    const script = parseScript({
       id: before?.id ?? input.id ?? `s_${crypto.randomUUID()}`,
       title: input.title,
       steps: input.steps.map((s) => s.trim()).filter(Boolean),
@@ -87,6 +106,7 @@ export function saveScript(profileId: string, input: ScriptInput, kv: KeyValue =
       ...(aiDrafted ? { aiDrafted } : {}),
       updatedAt: now,
     });
+    if (!script) throw new Error("That is not a script: it needs a title and one to a few short steps.");
     if (!before && current.length >= SCRIPT_LIMITS.scripts) throw new Error("There are too many scripts. Delete one first.");
     await kv.set(scriptsKey(profileId), [script, ...current.filter((s) => s.id !== script.id)]);
     return script;

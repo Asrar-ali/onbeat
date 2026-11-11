@@ -43,7 +43,6 @@ import { memoryKeyValue } from "@/lib/profiles/kv";
 import { buildNote, type DraftNote } from "@/lib/profiles/notes";
 import type { Script } from "@/harness/scripts/store";
 import { ProfileRegistry, profileVoice } from "@/lib/profiles/registry";
-import { exportFileName, exportProfile, parseImport } from "@/lib/profiles/transfer";
 import {
   cloudCaptionsActive,
   confirmPrivacyChoices,
@@ -97,7 +96,6 @@ import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer
 import { ListenControl } from "./listen-control";
 import { MoreMenu, type MenuAction } from "./more-menu";
 import { PartnerShareSheet, SharingBar, SHARE_LABEL, SHARING_LABEL } from "./partner-share";
-import { NotesEditor } from "./notes-editor";
 import { ProfileMenu } from "./profile-menu";
 import { ProfilePicker } from "./profile-picker";
 import { ProfileSetup } from "./profile-setup";
@@ -106,13 +104,13 @@ import { ReactionBar } from "./reaction-bar";
 import { HeldCue } from "./held-cue";
 import { ReplyList } from "./reply-list";
 import { SettingsButton, SettingsDrawer } from "./settings-drawer";
-import { SuggestedNotes } from "./suggested-notes";
+import { useEverTrue } from "@/lib/use-ever-true";
 import { VoiceScreen } from "./voice-picker";
 import { TheySaidButton, TheySaidForm } from "./they-said";
 import { Thread } from "./thread";
 import { TopBar } from "./top-bar";
 import { ErrorBoundary } from "./error-boundary";
-import { ReadFillScreen } from "./read-fill/read-fill-screen";
+// Scripts are said with no network and must be there at once, so they are in the first page.
 import { ScriptEditor } from "./scripts/script-editor";
 import { ScriptRunner } from "./scripts/script-runner";
 import { Tray, TrayComposer } from "./tray";
@@ -126,6 +124,13 @@ const AgentHost = dynamic(() => import("./ask/agent-host").then((m) => m.AgentHo
 const AskScreen = dynamic(() => import("./ask/ask-screen").then((m) => m.AskScreen), { ssr: false });
 const LedgerView = dynamic(() => import("./ask/ledger-view").then((m) => m.LedgerView), { ssr: false });
 const SessionSummaryView = dynamic(() => import("./summary/session-summary").then((m) => m.SessionSummaryView), { ssr: false });
+// Only needed when someone exports or imports a profile: fetched then, so its schema library is not in the first page.
+const loadTransfer = () => import("@/lib/profiles/transfer");
+
+// Screens behind a menu: fetched when first opened (or once the app has been idle, see lazy-screens.ts), not with the first page.
+const ReadFillScreen = dynamic(() => import("./read-fill/read-fill-screen").then((m) => m.ReadFillScreen), { ssr: false });
+const NotesEditor = dynamic(() => import("./notes-editor").then((m) => m.NotesEditor), { ssr: false });
+const SuggestedNotes = dynamic(() => import("./suggested-notes").then((m) => m.SuggestedNotes), { ssr: false });
 const ShowToPartner = dynamic(() => import("./show-to-partner").then((m) => m.ShowToPartner), { ssr: false });
 
 const subscribeNever = () => () => {};
@@ -438,6 +443,7 @@ function Screen() {
   );
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsEverOpened = useEverTrue(settingsOpen);
   const metrics = useMetricsSummary(settingsOpen);
   /** Runs once the settings drawer has closed, so a screen it opens gets focus after the drawer gives it back. */
   const afterSettings = useRef<(() => void) | null>(null);
@@ -924,10 +930,11 @@ function Screen() {
     void hearing?.start();
   };
 
-  const exportActive = () => {
+  const exportActive = async () => {
     const active = registry?.active();
     if (!active || !memory) return;
     const now = new Date();
+    const { exportFileName, exportProfile } = await loadTransfer();
     const url = URL.createObjectURL(new Blob([exportProfile(active.name, memory.notes(), memory.phrases(), now, learning.suggestions, profileVoice(active))], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
@@ -940,7 +947,7 @@ function Screen() {
   const importFile = async (file: File) => {
     if (!registry) return;
     // Exports are small; anything this big isn't one, so don't read it all into memory.
-    const parsed = file.size > 20 * 1024 * 1024 ? null : parseImport(await file.text());
+    const parsed = file.size > 20 * 1024 * 1024 ? null : (await loadTransfer()).parseImport(await file.text());
     if (!parsed) {
       dispatch({ type: "notice", text: "That file isn't an OnBeat profile export, so nothing was imported." });
       return;
@@ -1124,7 +1131,7 @@ function Screen() {
                 voiceLabel={activeVoice ? describeVoice(activeVoice) : undefined}
                 onVoice={activeVoice ? () => goTo("voice") : undefined}
                 onNew={() => goTo("setup")}
-                onExport={exportActive}
+                onExport={() => void exportActive()}
                 onImport={(file) => void importFile(file)}
                 onRename={(name) => void renameActive(name)}
                 onDelete={() => void deleteActive()}
@@ -1535,6 +1542,7 @@ function Screen() {
         cloudCaptions={settings.cloudCaptions}
         learning={settings.learning}
       />
+      {settingsEverOpened && (
       <SettingsDrawer
         open={settingsOpen}
         onClose={closeSettings}
@@ -1588,6 +1596,7 @@ function Screen() {
           setGaps([]);
         }}
       />
+      )}
     </div>
     </ScanProvider>
     </CapacityProvider>

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { idbKeyValue, type KeyValue } from "@/lib/profiles/kv";
 
 /**
@@ -19,16 +18,25 @@ export interface LedgerEntry {
   replyMs?: number;
 }
 
-const EntrySchema = z.object({
-  at: z.number().int().nonnegative(),
-  kind: z.enum(["spoken", "action"]),
-  how: z.enum(["typed", "picked", "keywords", "script", "agent-approved", "quick"]),
-  aiDrafted: z.boolean(),
-  tool: z.string().max(60).optional(),
-  textHash: z.string().regex(/^[0-9a-f]{64}$/),
-  text: z.string().max(5000).optional(),
-  replyMs: z.number().int().nonnegative().optional(),
-}) satisfies z.ZodType<LedgerEntry>;
+const HOW = ["typed", "picked", "keywords", "script", "agent-approved", "quick"];
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const optional = (v: unknown, ok: (v: unknown) => boolean) => v === undefined || ok(v);
+
+/** Checks one stored or new entry by hand (no schema library: this runs in the first page's code). Keeps only the known keys. */
+function parseEntry(e: unknown): LedgerEntry | null {
+  if (typeof e !== "object" || e === null) return null;
+  const r = e as Record<string, unknown>;
+  if (!isCount(r.at) || (r.kind !== "spoken" && r.kind !== "action") || typeof r.how !== "string" || !HOW.includes(r.how) || typeof r.aiDrafted !== "boolean") return null;
+  if (!optional(r.tool, (v) => typeof v === "string" && v.length <= 60)) return null;
+  if (typeof r.textHash !== "string" || !/^[0-9a-f]{64}$/.test(r.textHash)) return null;
+  if (!optional(r.text, (v) => typeof v === "string" && v.length <= 5000)) return null;
+  if (!optional(r.replyMs, isCount)) return null;
+  const entry: LedgerEntry = { at: r.at, kind: r.kind, how: r.how as LedgerEntry["how"], aiDrafted: r.aiDrafted, textHash: r.textHash };
+  if (r.tool !== undefined) entry.tool = r.tool as string;
+  if (r.text !== undefined) entry.text = r.text as string;
+  if (r.replyMs !== undefined) entry.replyMs = r.replyMs as number;
+  return entry;
+}
 
 export const ledgerKey = (profileId: string) => `ledger:${profileId}`;
 export const keepWordsKey = (profileId: string) => `ledger-keep-words:${profileId}`;
@@ -55,13 +63,13 @@ export async function setKeepMyWords(profileId: string, on: boolean, kv: KeyValu
 const queues = new Map<string, Promise<unknown>>();
 
 export function appendLedger(profileId: string, e: LedgerEntry, kv: KeyValue = defaultKv()): Promise<void> {
-  const parsed = EntrySchema.safeParse(e);
-  if (!parsed.success) return Promise.reject(new Error("Not a ledger entry"));
+  const parsed = parseEntry(e);
+  if (!parsed) return Promise.reject(new Error("Not a ledger entry"));
   const key = ledgerKey(profileId);
   const run = (queues.get(key) ?? Promise.resolve())
     .catch(() => {})
     .then(async () => {
-      const { text, ...rest } = parsed.data;
+      const { text, ...rest } = parsed;
       const entry: LedgerEntry = text !== undefined && (await keepMyWords(profileId, kv)) ? { ...rest, text } : rest;
       const current = await readLedger(profileId, kv);
       await kv.set(key, [...current, entry]);
@@ -75,8 +83,8 @@ export async function readLedger(profileId: string, kv: KeyValue = defaultKv()):
   const stored = await kv.get<unknown>(ledgerKey(profileId));
   if (!Array.isArray(stored)) return [];
   return stored.flatMap((e) => {
-    const parsed = EntrySchema.safeParse(e);
-    return parsed.success ? [parsed.data] : [];
+    const parsed = parseEntry(e);
+    return parsed ? [parsed] : [];
   });
 }
 

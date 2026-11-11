@@ -9,7 +9,8 @@ import { Batcher, type SendResult } from "./batcher";
 import { postLearnBatch, type LearnResult } from "./client";
 import { PendingStore } from "./pending";
 import { localIsoDate } from "./prompt";
-import { LEARN_LINE_MAX, LEARN_NOTES_MAX, type LearnRequest, type Proposal } from "./protocol";
+import { LEARN_LINE_MAX, LEARN_NOTES_MAX, type Proposal } from "./proposal";
+import type { LearnRequest } from "./protocol";
 import { LearningQueue } from "./queue";
 import type { PendingSuggestion, QueuedLine, Speaker } from "./types";
 
