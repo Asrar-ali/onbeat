@@ -79,3 +79,16 @@ describe("pictureForReply: trust rules", () => {
     expect(pictureForReply("That is right")).toBeNull();
   });
 });
+
+describe("cues that would contradict the line (final review)", () => {
+  it("never shows a stop hand for holding, or an angry face for crossing", () => {
+    expect(pictureForWord("hold")).toBeNull();
+    expect(pictureForWord("cross")).toBeNull();
+    expect(pictureForReply("Please hold my hand")).not.toBe("✋");
+    expect(pictureForReply("Help me cross the road")).not.toBe("😠");
+  });
+
+  it("gives no cue when a symptom is getting better", () => {
+    for (const line of ["The pain is better", "It has eased", "My arm has improved", "The swelling is reduced", "It hardly hurts", "It barely hurts"]) expect(pictureForReply(line), line).toBeNull();
+  });
+});

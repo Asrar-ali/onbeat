@@ -9,7 +9,7 @@ const TABLE = `
 ✅ yes yeah yep ok okay sure correct agree
 ❌ no nope wrong
 🚫 don't dont never refuse
-✋ stop wait halt hold
+✋ stop wait halt
 ➕ more extra again another
 🙏 please
 😊 thanks thank welcome
@@ -29,7 +29,7 @@ const TABLE = `
 😀 happy glad great
 😄 ha haha funny laugh
 😢 sad cry crying upset
-😠 angry mad cross
+😠 angry mad
 😰 worried anxious nervous scared afraid
 😕 confused lost
 😌 calm relaxed relief
@@ -250,7 +250,7 @@ export function pictureForWord(word: string): string | null {
 }
 
 /** Words that turn a sentence round: a picture of what follows would say the opposite. */
-const NEGATIONS = /^(no|not|never|nothing|none|nope|neither|nor|nobody|cannot|without|unable|gone|stopped|stop|less|free|don't|dont|doesn't|didn't|can't|cant|won't|wont|isn't|aren't|wasn't|couldn't|wouldn't|shouldn't)$/;
+const NEGATIONS = /^(no|not|never|nothing|none|nope|neither|nor|nobody|cannot|without|unable|gone|stopped|stop|less|free|better|eased|easing|improved|improving|reduced|hardly|barely|don't|dont|doesn't|didn't|can't|cant|won't|wont|isn't|aren't|wasn't|couldn't|wouldn't|shouldn't)$/;
 
 /** Words that carry the meaning of a line only through the rest of it, so they do not name it. "help" has its picture as a bare word only. */
 const LEADING_ONLY = new Set(["please", "thanks", "thank", "more", "again", "ok", "okay", "sure", "good", "fine", "well", "here", "there", "want", "need", "get", "give", "take", "put", "look", "say", "check", "go", "start", "end", "turn", "sit", "stand", "cold", "hot", "what", "when", "where", "who", "why", "how", "which", "ha", "help", "left", "right", "back"]);
