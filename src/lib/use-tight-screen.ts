@@ -5,6 +5,8 @@ export const TIGHT_REM = 43.75;
 
 /** Root text this big (in px, 1.375 times the usual 16) is "large text": the top bar and the type row give up some of their words and rows. */
 export const LARGE_TEXT_PX = 22;
+/** From this root size (1.75 times the usual, so 200%) the type row stacks: the box and Speak each take a full row. */
+export const XLARGE_TEXT_PX = 28;
 
 /**
  * Marks `<html data-tight>` (and, from 22 px root text, `data-large-text`) while the window is short for the size of its text, so layout can give the replies the room.
@@ -24,6 +26,7 @@ export function useTightScreen(): void {
       const height = window.visualViewport?.height ?? window.innerHeight;
       root.toggleAttribute("data-tight", height < TIGHT_REM * rem);
       root.toggleAttribute("data-large-text", rem > LARGE_TEXT_PX);
+      root.toggleAttribute("data-xlarge-text", rem > XLARGE_TEXT_PX);
     };
     update();
     window.addEventListener("resize", update);
@@ -37,6 +40,7 @@ export function useTightScreen(): void {
       probe.remove();
       root.removeAttribute("data-tight");
       root.removeAttribute("data-large-text");
+      root.removeAttribute("data-xlarge-text");
     };
   }, []);
 }

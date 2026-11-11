@@ -178,6 +178,9 @@ function answer(...texts: string[]) {
 }
 
 /** Answer the latest suggestion request with a reaction on offer. */
+/** More phrases: the other floor lines are hidden (and out of a switch's scan) until it is pressed. */
+const openFloor = () => user.click(screen.getByRole("button", { name: "More phrases" }));
+
 function answerWithReaction(text: string) {
   act(() => h.requests.at(-1)!.onUpdate({ replies: [], reactions: [{ id: "r1", text }], done: true }));
 }
@@ -1224,6 +1227,7 @@ describe("ConversationScreen floor bar", () => {
       .filter((li) => !li.textContent?.includes("(still talking)"))
       .at(-1)!;
   /** The lines on offer, without the button that opens the rest. */
+  /** More phrases: the other lines are hidden (and out of a switch's scan) until it is pressed. */
   const lines = () => bar().getAllByRole("button").filter((b) => !b.hasAttribute("aria-expanded")).map((b) => b.textContent);
   const POLITE = ["Please wait, I'm typing.", "Mm-hmm.", "Ha!", "Wait, I have more.", "Going back to what you said."];
   const CASUAL = ["Hold on, typing.", "Mm-hmm.", "Ha!", "Wait, more coming.", "Back to that."];
@@ -1243,6 +1247,8 @@ describe("ConversationScreen floor bar", () => {
 
   it("floor bar speaks the polite set by default and the casual set when chosen, and adds the line to the thread", async () => {
     await startWithMaya();
+    expect(lines()).toEqual(POLITE.slice(0, 1));
+    await openFloor();
     expect(lines()).toEqual(POLITE);
     await tapAll(POLITE);
 
@@ -1256,6 +1262,7 @@ describe("ConversationScreen floor bar", () => {
   it("uses the casual set from the start when that was chosen before", async () => {
     saved({ "onbeat:floor-tone": "casual" });
     await startWithMaya();
+    await openFloor();
     expect(lines()).toEqual(CASUAL);
   });
 
@@ -1267,6 +1274,7 @@ describe("ConversationScreen floor bar", () => {
     answerWithReaction("Thanks!");
     expect(screen.getByRole("group", { name: "Quick reactions" })).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Quick reactions" })).queryByRole("button", { name: "Ha!" })).toBeNull();
+    await openFloor();
     await user.click(bar().getByRole("button", { name: "Wait, I have more." }));
     expect(addPhrase).not.toHaveBeenCalled();
     addPhrase.mockRestore();
@@ -1276,9 +1284,10 @@ describe("ConversationScreen floor bar", () => {
     await startWithMaya();
     act(() => h.hear("partial", "What size would"));
     await user.type(screen.getByLabelText("Type a reply"), "Lar");
+    expect(lines()).toHaveLength(1);
+    await openFloor();
     expect(lines()).toHaveLength(5);
-    // More phrases opens the others in place: the line is still there, and it is one button, not a second row of them.
-    expect(screen.getByRole("button", { name: "More phrases" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Fewer phrases" })).toHaveAttribute("aria-expanded", "true");
   });
 
   /** The real hearing engine, with a fake worker and microphone, stands in for the page's hearing. */
@@ -1336,6 +1345,7 @@ describe("ConversationScreen floor bar", () => {
       real.worker.reply({ type: "partial", text: "What size would", ms: 50 });
       expect(screen.getByText("What size would…")).toBeInTheDocument();
 
+      await openFloor();
       await user.click(bar().getByRole("button", { name: "Mm-hmm." }));
       // The caption stays, and the worker is neither reset nor fed the app's own voice.
       expect(screen.getByText("What size would…")).toBeInTheDocument();
@@ -1376,6 +1386,7 @@ describe("ConversationScreen floor bar", () => {
       await startWithMaya();
       await real.listen();
       real.worker.reply({ type: "partial", text: "What size would", ms: 50 });
+      await openFloor();
       await user.click(bar().getByRole("button", { name: "Wait, I have more." }));
       act(() => h.emit("waiting", true));
       act(() => h.emit("waiting", false));
@@ -1882,6 +1893,7 @@ describe("measurement calls", () => {
     h.logged.length = 0;
     // The floor bar leaves out a line that is also a reaction, so Mm-hmm is not on screen twice.
     expect(screen.queryByRole("button", { name: "Mm-hmm." })).toBeNull();
+    await openFloor();
     await user.click(screen.getByRole("button", { name: "Ha!" }));
     expect(types()).toEqual(["floor_used", "audio_start"]);
     h.logged.length = 0;

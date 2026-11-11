@@ -16,8 +16,8 @@ async function firstRun(page: Page) {
     }
     await page.waitForTimeout(250);
   }
-  // No banner over the first screen: the sentence waits in the empty replies area.
-  await expect(page.locator("#main").getByText("Add or change notes about you any time from the profile menu.")).toBeVisible();
+  // No banner over the first screen (UX2-F15): the sentence waits in the empty replies area, which a short screen leaves out.
+  await expect(page.locator("#main").getByText("You can add or change notes any time from your profile menu.")).toHaveCount(0);
 }
 
 /** The line is fully on screen and nothing (notice, tray, composer) is painted over its middle. */

@@ -3,22 +3,26 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { FloorBar, FLOOR_LINES, holdLine, useAutoHold } from "./floor-bar";
 
+const openAll = () => userEvent.click(screen.getByRole("button", { name: "More phrases" }));
 const names = () => within(screen.getByRole("group", { name: "Say right away" })).getAllByRole("button").filter((b) => !b.hasAttribute("aria-expanded")).map((b) => b.textContent);
 
 describe("FloorBar", () => {
-  it("offers the polite set in order", () => {
+  it("offers the polite set in order", async () => {
     render(<FloorBar tone="polite" onSay={vi.fn()} />);
+    await openAll();
     expect(names()).toEqual(["Please wait, I'm typing.", "Mm-hmm.", "Ha!", "Wait, I have more.", "Going back to what you said."]);
   });
 
-  it("offers the casual set in order", () => {
+  it("offers the casual set in order", async () => {
     render(<FloorBar tone="casual" onSay={vi.fn()} />);
+    await openAll();
     expect(names()).toEqual(["Hold on, typing.", "Mm-hmm.", "Ha!", "Wait, more coming.", "Back to that."]);
   });
 
   it("says the line that is tapped, once", async () => {
     const onSay = vi.fn();
     render(<FloorBar tone="polite" onSay={onSay} />);
+    await openAll();
     await userEvent.click(screen.getByRole("button", { name: "Wait, I have more." }));
     expect(onSay).toHaveBeenCalledExactlyOnceWith("Wait, I have more.");
   });
@@ -26,7 +30,8 @@ describe("FloorBar", () => {
   it("works from the keyboard", async () => {
     const onSay = vi.fn();
     render(<FloorBar tone="casual" onSay={onSay} />);
-    await userEvent.tab();
+    await openAll();
+    screen.getByRole("button", { name: "Hold on, typing." }).focus();
     expect(screen.getByRole("button", { name: "Hold on, typing." })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await userEvent.tab();
@@ -35,13 +40,15 @@ describe("FloorBar", () => {
     expect(onSay.mock.calls).toEqual([["Hold on, typing."], ["Ha!"]]);
   });
 
-  it("keeps every target at least 48 px tall", () => {
+  it("keeps every target at least 48 px tall", async () => {
     render(<FloorBar tone="polite" onSay={vi.fn()} />);
+    await openAll();
     for (const b of within(screen.getByRole("group", { name: "Say right away" })).getAllByRole("button")) expect(b).toHaveClass("min-h-12");
   });
 
-  it("leaves out a line that is also a quick reaction, keeping the hold line first", () => {
+  it("leaves out a line that is also a quick reaction, keeping the hold line first", async () => {
     render(<FloorBar tone="polite" onSay={vi.fn()} duplicatesOf={["Mm-hmm", "Ha"]} />);
+    await openAll();
     expect(names()).toEqual(["Please wait, I'm typing.", "Wait, I have more.", "Going back to what you said."]);
   });
 
@@ -51,10 +58,10 @@ describe("FloorBar", () => {
     expect(more).toHaveAttribute("aria-expanded", "false");
     expect(more).toHaveClass("min-h-12");
     // Closed, only the hold line is drawn (jsdom has no stylesheet, so the class is what says it).
-    expect(screen.getByRole("button", { name: "Ha!" })).toHaveClass("hidden");
-    expect(screen.getByRole("button", { name: "Please wait, I'm typing." })).not.toHaveClass("hidden");
+    expect(names()).toEqual(["Please wait, I'm typing."]);
+    expect(screen.getByText("Ha!", { selector: "button" })).toHaveAttribute("hidden");
     await userEvent.click(more);
-    expect(screen.getByRole("button", { name: "Ha!" })).not.toHaveClass("hidden");
+    expect(screen.getByRole("button", { name: "Ha!" })).not.toHaveAttribute("hidden");
     expect(screen.getByRole("button", { name: "Fewer phrases" })).toHaveAttribute("aria-expanded", "true");
     expect(names()[0]).toBe("Please wait, I'm typing.");
   });

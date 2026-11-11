@@ -47,7 +47,7 @@ function ChipSelect({ label, name, icon, children }: { label: string; name: stri
     >
       <span aria-hidden="true" className="pointer-events-none flex min-h-12 w-full min-w-0 items-center gap-2 rounded-full border-2 border-edge bg-raised px-3 text-label font-semibold text-ink shadow-lift">
         <span className="shrink-0 text-muted">{icon}</span>
-        <span data-chip-name className="line-clamp-2 min-w-[3.5rem] flex-1 leading-5 [overflow-wrap:anywhere]">
+        <span data-chip-name className="line-clamp-2 min-w-min flex-1 leading-5 [overflow-wrap:break-word]">
           {name}
         </span>
         <CaretDown size={16} className="shrink-0 text-muted" />
@@ -116,7 +116,7 @@ export function SituationChip({ packId, onPack, compact = false, stacked = false
 export function ContextChips(props: Props) {
   return (
     // One row that gives way before the bar wraps (Stop appears, a long name): the chips shrink and cut a name short.
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <ChipSelect label="Place" name={nameOfPlace(props)} icon={<MapPin aria-hidden="true" size={20} />}>
         <PlaceSelect {...props} className={overSelect} ariaLabel="Place" />
       </ChipSelect>
@@ -168,26 +168,26 @@ export function ContextButton(props: Props) {
         type="button"
         aria-label={`Where and who: ${placeName}, ${personName}${packLabel ? `, ${packLabel}` : ""}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full items-center gap-x-3 max-[24rem]:flex-col max-[24rem]:items-start max-[24rem]:gap-y-1 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body"
+        className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body [html[data-large-text]_&]:px-2 [html[data-xlarge-text]_&]:text-[0.875rem]"
       >
         {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
-        <span className="flex min-w-[3.5rem] items-start gap-1.5 [html[data-tight]_&]:hidden">
+        <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
           <MapPin aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
-          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{placeName}</span>
+          <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{placeName}</span>
         </span>
-        <span className="flex min-w-[3.5rem] items-start gap-1.5 [html[data-tight]_&]:hidden">
+        <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
           <User aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
-          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{personName}</span>
+          <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{personName}</span>
         </span>
         {/* On a short screen (or with larger text) the two names give way to one short line, so the bar stays at one row of height and the replies keep the room. The sheet, and this button's name, still say who and where. */}
-        <span className="hidden items-center gap-2 whitespace-nowrap [html[data-tight]_&]:flex">
-          <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted" />
-          <span className="[html[data-large-text]_&]:sr-only">Where and who</span>
+        <span className="hidden items-center gap-2 whitespace-nowrap [html[data-large-text]_&]:whitespace-normal [html[data-tight]_&]:flex">
+          <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted [html[data-xlarge-text]_&]:hidden" />
+          <span>Where and who</span>
         </span>
         {packLabel && (
-          <span className="flex min-w-[3.5rem] items-start gap-1.5 [html[data-tight]_&]:hidden">
+          <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
             <Stethoscope aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
-            <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{packLabel}</span>
+            <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{packLabel}</span>
           </span>
         )}
       </button>

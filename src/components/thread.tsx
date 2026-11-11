@@ -41,7 +41,7 @@ function thinThreadClass(hasLines: boolean, banner: boolean): string {
   // Room for the newest line as measured (--thread-need), never less than the floor and never more than 30% of the screen, so the tray keeps its type row; a taller line scrolls to its first word.
   // "Short" is 43.75rem, not 700px: at larger text sizes the screen is short in rems, so the thread gives way sooner (UX2-F3).
   if (banner) return "max-sm:min-h-[min(30dvh,max(15rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(30dvh,max(10rem,var(--thread-need,0px)))]";
-  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(16dvh,max(4.5rem,var(--thread-need,0px)))] max-sm:[html[data-large-text]_&]:min-h-[min(11dvh,6rem)]";
+  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(16dvh,max(4.5rem,var(--thread-need,0px)))] max-sm:[html[data-large-text]_&]:min-h-[min(9dvh,4.5rem)]";
   return "max-sm:min-h-[11rem] max-sm:[html[data-tight]_&]:min-h-[4.5rem]";
 }
 
@@ -68,6 +68,9 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
   // Where following last scrolled to, so that scroll isn't mistaken for you scrolling back.
   const followedTo = useRef<number | null>(null);
   const [behind, setBehind] = useState(false);
+  // Part of a line is cut off at the bottom of the list: it fades out there and the Newest button is offered, so nothing ends mid-word without a way on.
+  const [clipped, setClipped] = useState(false);
+  const measureClip = (el: HTMLOListElement) => setClipped(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
   // A line typed on the other person's phone is pinned above the thread until it is seen: it must not wait out of sight.
   const announce = useAnnounce();
   const [gotIt, setGotIt] = useState<string | null>(null);
@@ -85,6 +88,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
     following.current = nearEnd || (followedTo.current !== null && Math.abs(el.scrollTop - followedTo.current) <= 2);
     // Newest is offered whenever there is more below, including when following stopped short.
     setBehind(!nearEnd);
+    measureClip(el);
   };
   /**
    * Scrolls to the newest line. Your first line after theirs never pushes theirs off the top: what
@@ -139,6 +143,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       }
     }
     if (el && following.current) follow(el);
+    if (el) measureClip(el);
   }, [turns.length, lastText, partial, lastSpeaking, waiting, lastNote, newestTheirs]);
   // The list shrinks when a phone keyboard opens: keep the newest line in view.
   useEffect(() => {
@@ -146,6 +151,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
     if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (following.current) follow(el);
+      measureClip(el);
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -157,6 +163,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
     followedTo.current = el.scrollTop;
     following.current = true;
     setBehind(false);
+    setClipped(false);
   };
 
   return (
@@ -233,7 +240,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               // A tab stop, so keyboard users can scroll back through earlier lines with the arrow keys.
               tabIndex={0}
               aria-label="Conversation lines"
-              className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-1 pb-3"
+              className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-1 pb-3 ${clipped ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]" : ""}`}
             >
               {turns.map((t) =>
                 t.speaker === "partner" ? (
@@ -293,7 +300,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               )}
             </ol>
             {/* A round button in the strip on the right that their lines never reach, so it never covers what they said. */}
-            {behind && (
+            {(behind || clipped) && (
               <button
                 type="button"
                 onClick={toNewest}

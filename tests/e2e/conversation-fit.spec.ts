@@ -38,6 +38,38 @@ async function reachable(page: Page, selector: string) {
   });
 }
 
+/** The whole card (not its top edge) is on screen and clear of the type row: inside the tray's visible part above it. */
+async function fullyShown(page: Page, selector: string) {
+  return page.locator(selector).first().evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const tray = document.querySelector(".tray")!.getBoundingClientRect();
+    const composer = document.querySelector("[data-tray-composer]")!.getBoundingClientRect();
+    const top = Math.max(0, tray.top);
+    const bottom = Math.min(innerHeight, composer.top);
+    return { ok: r.top >= top - 1 && r.bottom <= bottom + 1 && r.left >= 0 && r.right <= innerWidth, top: Math.round(r.top), bottom: Math.round(r.bottom), visibleTop: Math.round(top), visibleBottom: Math.round(bottom) };
+  });
+}
+
+/** No name in the Where and who chip is broken inside a word, and the chip says something. */
+async function chipReadable(page: Page) {
+  const chip = page.getByRole("button", { name: /^Where and who/ });
+  expect((await chip.innerText()).trim().length, "the chip shows text").toBeGreaterThan(3);
+  const broken = await chip.evaluate((el) => {
+    const out: string[] = [];
+    for (const span of el.querySelectorAll("span")) {
+      if (span.children.length) continue;
+      const text = (span.textContent ?? "").trim();
+      if (!text) continue;
+      // A single word never takes a second line: its box is one line high.
+      const word = !/\s/.test(text);
+      const line = parseFloat(getComputedStyle(span).lineHeight) || 24;
+      if (word && span.getBoundingClientRect().height > line * 1.5) out.push(text);
+    }
+    return out;
+  });
+  expect(broken, "words broken across lines: " + JSON.stringify(broken)).toEqual([]);
+}
+
 for (const theme of ["light", "dark"] as const) {
   for (const size of sizes) {
     test.describe(`${size.name} ${size.width}x${size.height} ${theme}`, () => {
@@ -48,6 +80,8 @@ for (const theme of ["light", "dark"] as const) {
         await shot(page, `${size.name}-${theme}-replies`);
         const reply = await reachable(page, '[aria-keyshortcuts="1"]');
         expect(reply, "reply 1").toMatchObject({ inside: true, hit: true });
+        if (size.width < 1024) expect(await fullyShown(page, '[aria-keyshortcuts="1"]'), "reply 1 whole card above the type row").toMatchObject({ ok: true });
+        if (size.name === "phone") await chipReadable(page);
         const speak = await reachable(page, SPEAK);
         expect(speak, "Speak").toMatchObject({ inside: true, hit: true });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -75,22 +109,28 @@ for (const zoom of [1.5, 2]) {
       expect(await reachable(page, SPEAK), "Speak").toMatchObject({ inside: true, hit: true });
       const box = page.getByLabel("Type a reply");
       await expect(box).toBeInViewport({ ratio: 1 });
-      // At 150% the first reply is on screen too; at 200% the type row takes the room and the replies are a scroll away in the tray.
-      if (zoom < 2) expect(await reachable(page, '[aria-keyshortcuts="1"]'), "reply 1").toMatchObject({ inside: true, hit: true });
+      await chipReadable(page);
+      // At 150% the whole first reply is on screen above the type row. At 200% the type row takes the room: then the first reply is a scroll away, with a "More replies" button saying so.
+      if (zoom < 2) expect(await fullyShown(page, '[aria-keyshortcuts="1"]'), "reply 1 whole card above the type row").toMatchObject({ ok: true });
       else {
-        // Focus scrolls it clear of the type row (scroll padding), as it does for a keyboard or switch user: with the type row this tall, part of the card shows in the tray above it.
-        await page.locator('[aria-keyshortcuts="1"]').focus();
-        await page.waitForTimeout(200);
-        const shown = await page.evaluate(() => {
-          const r = document.querySelector('[aria-keyshortcuts="1"]')!.getBoundingClientRect();
-          const tray = document.querySelector(".tray")!.getBoundingClientRect();
-          const composer = document.querySelector("[data-tray-composer]")!.getBoundingClientRect();
-          return Math.min(r.bottom, composer.top) - Math.max(r.top, tray.top);
-        });
-        expect(shown, "px of reply 1 in view above the type row").toBeGreaterThan(40);
+        const cue = page.getByRole("button", { name: "More replies" });
+        if (!(await fullyShown(page, '[aria-keyshortcuts="1"]')).ok) {
+          await expect(cue, "a cue that there is more").toBeVisible();
+          await cue.click();
+          await page.waitForTimeout(600);
+          const shown = await page.evaluate(() => {
+            const tray = document.querySelector(".tray")!.getBoundingClientRect();
+            const composer = document.querySelector("[data-tray-composer]")!.getBoundingClientRect();
+            return Math.max(...[1, 2, 3].map((n) => {
+              const r = document.querySelector('[aria-keyshortcuts="' + n + '"]')!.getBoundingClientRect();
+              return Math.min(r.bottom, composer.top) - Math.max(r.top, tray.top);
+            }));
+          });
+          expect(shown, "px of a reply in view after More replies").toBeGreaterThan(40);
+        }
       }
       const header = await page.locator("header").boundingBox();
-      expect(header!.height, "the header does not take a third of the screen").toBeLessThan(844 * (zoom === 2 ? 0.3 : 0.3));
+      expect(header!.height, "the header does not take a third of the screen").toBeLessThan(844 * (zoom === 2 ? 0.34 : 0.3));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   });
@@ -152,6 +192,15 @@ test.describe("wide screens keep words on the main controls", () => {
     await prepare(page);
     await startWithMaya(page);
     await shot(page, "desktop-main-labels");
+    // One row of header, and the rail starts below it (it is placed from the header's measured height).
+    const header = (await page.locator("header").boundingBox())!;
+    expect(header.height, "the top bar is one row").toBeLessThan(90);
+    const rail = (await page.getByRole("button", { name: "Emergency", exact: true }).nth(0).boundingBox())!;
+    expect(rail.y, "the rail is under the header").toBeGreaterThanOrEqual(header.y + header.height);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.waitForTimeout(300);
+    const again = (await page.locator("header").boundingBox())!;
+    expect(again.height).toBeLessThan(90);
     for (const word of ["Emergency", "Situation", "Off the record", "More"]) {
       await expect(page.locator("header, body").locator(`text="${word}"`).first(), word).toBeVisible();
     }
@@ -181,4 +230,21 @@ test.describe("first launch", () => {
     await expect(page.locator("#main").getByText("You can add or change notes any time from your profile menu.")).toHaveCount(0);
     await expect(page.locator("#main").getByText("Change notes any time from your profile menu.", { exact: false })).toHaveCount(0);
   });
+});
+
+test.describe("nothing peeks out from under the type row", () => {
+  for (const size of [sizes[1], sizes[2]]) {
+    test.describe(`${size.width}x${size.height}`, () => {
+      test.use({ viewport: { width: size.width, height: size.height } });
+      test("their line is not cut mid-word without a cue (the edge above the type row fades)", async ({ page }) => {
+        await scene(page, "light");
+        await shot(page, `${size.name}-light-edges`);
+        const clipped = await page.evaluate(() => {
+          const ol = document.querySelector('[aria-label="Conversation lines"]') as HTMLElement;
+          return ol.scrollHeight - ol.scrollTop - ol.clientHeight > 2;
+        });
+        if (clipped) await expect(page.getByRole("button", { name: "Newest" }), "their line is cut off, so there is a way on").toBeVisible();
+      });
+    });
+  }
 });

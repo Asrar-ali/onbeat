@@ -58,7 +58,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           onFocusReplies();
         }
       }}
-      className="min-h-14 min-w-0 flex-1 resize-none rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted"
+      className="min-h-14 [html[data-xlarge-text]_&]:min-h-12 min-w-0 flex-1 resize-none rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted"
     />
   );
   const speak = (
@@ -66,7 +66,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       group="composer"
       order={2}
       type="submit"
-      className={`flex min-h-14 items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground transition-[transform] duration-150 active:translate-y-px ${
+      className={`flex min-h-14 [html[data-xlarge-text]_&]:min-h-12 items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground transition-[transform] duration-150 active:translate-y-px ${
         hand ? "min-w-0 flex-1" : "shrink-0 max-[24rem]:px-4"
       }`}
     >
@@ -107,7 +107,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           </div>
         </div>
       ) : (
-        <div className="flex items-end gap-3 [html[data-large-text]_&]:flex-col [html[data-large-text]_&]:items-stretch">
+        <div className="flex items-end gap-3 [html[data-xlarge-text]_&]:gap-2 [html[data-xlarge-text]_&]:flex-col [html[data-xlarge-text]_&]:items-stretch">
           {before}
           {input}
           {speak}

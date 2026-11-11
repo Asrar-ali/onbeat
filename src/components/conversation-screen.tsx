@@ -1081,7 +1081,7 @@ function Screen() {
         }
         below={
           inConversation && !roomy ? (
-            <div className="typing-hide flex items-start gap-2 px-4 pb-3 [html[data-tight]_&]:pb-2">
+            <div className="typing-hide flex items-start gap-2 px-4 pb-3 [html[data-tight]_&]:pb-2 [html[data-large-text]_&]:px-2">
               <div className="min-w-0 flex-1">
                 <ContextButton {...contextProps} />
               </div>
@@ -1095,7 +1095,7 @@ function Screen() {
       {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
       {inConversation && gutter && (
         // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
-        <div className="fixed top-24 left-2 z-30 flex flex-col gap-3">
+        <div className="fixed top-[calc(var(--header-h,5rem)+1rem)] left-2 z-30 flex flex-col gap-3">
           {/* Icon over its word: the same Emergency as on a phone, not a bare siren (UX2-F6). */}
           <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="h-auto! min-h-12 w-24 min-w-0! flex-col gap-0.5! rounded-card! px-1! py-1.5" labelled="always" />
           <SituationChip packId={packId} onPack={contextProps.onPack} stacked />

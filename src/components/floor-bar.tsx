@@ -37,7 +37,9 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
           group="floor"
           order={i}
           onSelect={() => onSay(line)}
-          className={`${i > 0 && !open ? "hidden " : ""}min-h-12 min-w-11 rounded-full border-2 border-edge bg-raised px-4 max-sm:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px`}
+          // The hidden attribute (not a class): a switch's scan skips what is hidden, so it never lands on, or says, a phrase that is not on screen.
+          hidden={i > 0 && !open}
+          className={`min-h-12 min-w-11 rounded-full border-2 border-edge bg-raised px-4 max-sm:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px`}
         >
           {line}
         </Selectable>

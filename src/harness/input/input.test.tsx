@@ -99,13 +99,12 @@ describe("step scanning", () => {
       </>,
     );
     key(" ");
-    expect(marked("group")).toHaveLength(6); // the five lines and the More button
+    // Collapsed, the group is what is on screen: the hold line and More. The other four are hidden, so a switch never says one unseen.
+    expect(marked("group")).toHaveLength(2);
     key("Enter");
-    key(" ");
-    key(" ");
-    expect(marked("item")).toEqual(["Ha!"]);
+    expect(marked("item")).toEqual(["Please wait, I'm typing."]);
     key("Enter");
-    expect(onSay).toHaveBeenCalledExactlyOnceWith("Ha!");
+    expect(onSay).toHaveBeenCalledExactlyOnceWith("Please wait, I'm typing.");
   });
 
   it("Escape backs out of a group, and is left alone at the top", () => {
@@ -165,7 +164,7 @@ describe("auto scanning", () => {
     act(() => void vi.advanceTimersByTime(999));
     expect(marked("group")).toHaveLength(3);
     act(() => void vi.advanceTimersByTime(1));
-    expect(marked("group")).toHaveLength(6);
+    expect(marked("group")).toHaveLength(2);
     act(() => void vi.advanceTimersByTime(1000));
     expect(marked("group")).toHaveLength(3);
   });
@@ -205,7 +204,7 @@ describe("auto scanning", () => {
     act(() => void vi.advanceTimersByTime(1999));
     expect(marked("group")).toHaveLength(3);
     act(() => void vi.advanceTimersByTime(1));
-    expect(marked("group")).toHaveLength(6);
+    expect(marked("group")).toHaveLength(2);
   });
 });
 

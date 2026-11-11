@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowDown } from "@phosphor-icons/react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useWatchLayoutShift } from "@/harness/input/layout-shift";
 
@@ -9,6 +10,7 @@ import { useWatchLayoutShift } from "@/harness/input/layout-shift";
  * Below 1024 px it takes what it needs up to 72% of the height (and never less than half of it, or 17rem) and scrolls inside itself, with the type row kept at its bottom edge (see `TrayComposer`);
  * the thread above gives way first, so at least the first reply and Speak are always on screen (UX2-F1).
  * Whatever gets focus inside is scrolled clear of the type row (`--composer-h`, measured below, is the scroll padding): WCAG 2.4.11.
+ * While the first reply is cut off by the type row (`data-more-below`), the type row shows a "More replies" cue.
  */
 export function Tray({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -18,17 +20,32 @@ export function Tray({ children }: { children: ReactNode }) {
   useEffect(() => {
     const tray = box.current;
     const composer = tray?.querySelector<HTMLElement>("[data-tray-composer]");
-    if (!tray || !composer || typeof ResizeObserver === "undefined") return;
-    const measure = () => tray.style.setProperty("--composer-h", `${composer.offsetHeight}px`);
+    if (!tray || !composer) return;
+    const measure = () => {
+      tray.style.setProperty("--composer-h", `${composer.offsetHeight}px`);
+      // The cue is for when the first reply does not fit above the type row (a short screen, large text): it says there is more, and goes to it.
+      const first = tray.querySelector<HTMLElement>("#replies ol button");
+      const cut = first !== null && first.getBoundingClientRect().bottom > composer.getBoundingClientRect().top + 1;
+      if (cut) tray.setAttribute("data-more-below", "");
+      else tray.removeAttribute("data-more-below");
+    };
     measure();
+    tray.addEventListener("scroll", measure, { passive: true });
+    if (typeof ResizeObserver === "undefined") return () => tray.removeEventListener("scroll", measure);
     const watch = new ResizeObserver(measure);
     watch.observe(composer);
-    return () => watch.disconnect();
+    watch.observe(tray);
+    // Replies coming and going change the content, not the box: watch the list too.
+    for (const child of Array.from(tray.children)) watch.observe(child);
+    return () => {
+      tray.removeEventListener("scroll", measure);
+      watch.disconnect();
+    };
   }, []);
   return (
     <div
       ref={box}
-      className="tray flex shrink-0 flex-col lg:max-h-full lg:w-2/5 lg:max-w-[32.5rem] lg:self-start lg:overflow-y-auto gap-3 max-sm:[@media(height<700px)]:gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray sm:p-4 max-lg:-mx-4 max-lg:rounded-t-sheet max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-[calc(env(safe-area-inset-bottom)+0.75rem)] max-lg:max-h-[72dvh] max-lg:min-h-[min(17rem,50dvh)] max-lg:[html[data-tight]_&]:min-h-[min(15rem,45dvh)] max-lg:[html[data-large-text]_&]:min-h-0 max-lg:shrink max-lg:overflow-y-auto max-lg:scroll-pb-[calc(var(--composer-h,6rem)+0.75rem)] short:max-h-[72dvh] short:min-h-[min(17rem,50dvh)] short:shrink short:overflow-y-auto lg:scroll-pb-[calc(var(--composer-h,0px)+0.75rem)]"
+      className="tray group/tray flex shrink-0 flex-col lg:max-h-full lg:w-2/5 lg:max-w-[32.5rem] lg:self-start lg:overflow-y-auto gap-3 max-sm:[html[data-tight]_&]:gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray sm:p-4 max-lg:-mx-4 max-lg:rounded-t-sheet max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-0 max-lg:[html[data-large-text]_&]:pt-1 max-lg:max-h-[72dvh] max-lg:min-h-[min(17rem,50dvh)] max-lg:[html[data-tight]_&]:min-h-[min(15rem,45dvh)] max-lg:[html[data-large-text]_&]:min-h-0 max-lg:shrink max-lg:overflow-y-auto max-lg:scroll-pb-[calc(var(--composer-h,6rem)+0.75rem)] short:max-h-[72dvh] short:min-h-[min(17rem,50dvh)] short:shrink short:overflow-y-auto lg:scroll-pb-[calc(var(--composer-h,0px)+0.75rem)]"
     >
       {children}
     </div>
@@ -37,5 +54,23 @@ export function Tray({ children }: { children: ReactNode }) {
 
 /** The type row, kept at the bottom edge of a tray that scrolls, so Speak is never below the fold (UX-18). */
 export function TrayComposer({ children }: { children: ReactNode }) {
-  return <div data-tray-composer className="sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[@media(height<700px)]:gap-2 bg-surface px-3 pb-1 sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">{children}</div>;
+  return (
+    <div data-tray-composer className="sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[html[data-tight]_&]:gap-2 bg-surface px-3 pb-1 max-lg:pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">
+      {/* A soft edge, so a reply or phrase that runs under the type row fades out instead of being cut off mid-line; and a way to the rest. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-5 h-5 bg-gradient-to-t from-surface to-transparent lg:hidden" />
+      <button
+        type="button"
+        onClick={(e) => {
+          const tray = e.currentTarget.closest<HTMLElement>(".tray");
+          // Brings the first reply to the top of what shows above the type row; the replies after it are a scroll further.
+          tray?.querySelector<HTMLElement>("#replies ol button")?.scrollIntoView({ block: "start", behavior: "smooth" });
+        }}
+        className="absolute -top-[52px] right-3 hidden h-[44px] items-center gap-2 rounded-full border-2 border-ink bg-ink px-4 text-[18px] font-bold text-ground shadow-lift group-data-[more-below]/tray:flex lg:group-data-[more-below]/tray:hidden"
+      >
+        <ArrowDown aria-hidden="true" size={18} weight="bold" />
+        More replies
+      </button>
+      {children}
+    </div>
+  );
 }

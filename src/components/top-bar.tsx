@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { useScanRegion } from "@/harness/input/selectable";
 
 /**
@@ -10,6 +10,21 @@ import { useScanRegion } from "@/harness/input/selectable";
 export function TopBar({ start, end, below, stop }: { start?: ReactNode; end?: ReactNode; below?: ReactNode; stop?: ReactNode }) {
   // Everything that is put in the bar can be scanned, dwelt on and made bigger without each part knowing.
   const region = useScanRegion<HTMLElement>("top");
+  // What sits beside the bar (the Emergency rail) starts below it, wherever the bar wraps to: its height is a CSS variable.
+  useLayoutEffect(() => {
+    const el = region.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty("--header-h", `${el.offsetHeight}px`);
+    set();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(set);
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--header-h");
+    };
+  }, [region]);
   return (
     <header ref={region} className="border-b border-edge bg-surface">
       <div className="group/row mx-auto flex w-full max-w-[90rem] flex-wrap items-center gap-2 px-4 py-3 sm:gap-3 lg:px-8 max-sm:[html[data-tight]_&]:py-2 [html[data-large-text]_&]:gap-1 [html[data-large-text]_&]:px-2">
