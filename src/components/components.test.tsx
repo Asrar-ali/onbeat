@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -102,6 +102,18 @@ describe("Composer", () => {
     render(<Composer value="one&#10;two" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={onFocusReplies} />);
     await userEvent.type(screen.getByLabelText("Type a reply"), "{ArrowUp}");
     expect(onFocusReplies).not.toHaveBeenCalled();
+  });
+
+  it("has a shorter placeholder while the screen is tight, so it is not cut to one word", async () => {
+    render(<Composer value="" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={vi.fn()} />);
+    const box = screen.getByLabelText("Type a reply");
+    expect(box).toHaveAttribute("placeholder", "Type to say it");
+    document.documentElement.setAttribute("data-tight", "");
+    try {
+      await waitFor(() => expect(box).toHaveAttribute("placeholder", "Type here"));
+    } finally {
+      document.documentElement.removeAttribute("data-tight");
+    }
   });
 
   it("gives the box an outline that meets 3:1", () => {

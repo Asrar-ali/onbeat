@@ -4,6 +4,7 @@ import { SpeakerHigh } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
+import { useIsTight } from "@/lib/use-tight-screen";
 
 const MAX_LINES = 3;
 const lineHeightOf = (el: HTMLElement) => parseFloat(getComputedStyle(el).lineHeight) || 30;
@@ -21,6 +22,7 @@ interface Props {
 
 export function Composer({ value, onChange, onSpeak, onFocusReplies, before, above }: Props) {
   const hand = useCapacity().adaptation.oneHand;
+  const tight = useIsTight();
   const { register, size } = useSelectable<HTMLTextAreaElement>({ group: "composer", order: 1 });
   const own = useRef<HTMLTextAreaElement | null>(null);
   // Grows with what is typed, up to three lines, so the start of a sentence is still on screen when the end is typed.
@@ -42,7 +44,8 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       rows={1}
       autoComplete="off"
       enterKeyHint="send"
-      placeholder="Type to say it"
+      // Shorter on a tight screen (larger text, a small phone), where the box is narrow and the longer one was cut to "Type".
+      placeholder={tight ? "Type here" : "Type to say it"}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
@@ -66,7 +69,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       group="composer"
       order={2}
       type="submit"
-      className={`flex min-h-14 [html[data-xlarge-text]_&]:min-h-12 items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground transition-[transform] duration-150 active:translate-y-px ${
+      className={`flex min-h-14 [html[data-xlarge-text]_&]:min-h-12 items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 [html[data-large-text]_&]:px-3 text-body font-bold text-ground transition-[transform] duration-150 active:translate-y-px ${
         hand ? "min-w-0 flex-1" : "shrink-0 max-[24rem]:px-4"
       }`}
     >
@@ -107,7 +110,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           </div>
         </div>
       ) : (
-        <div className="flex items-end gap-3 [html[data-xlarge-text]_&]:gap-2 [html[data-xlarge-text]_&]:flex-col [html[data-xlarge-text]_&]:items-stretch">
+        <div className="flex items-end gap-3 [html[data-large-text]_&]:gap-2 [html[data-xlarge-text]_&]:flex-col [html[data-xlarge-text]_&]:items-stretch">
           {before}
           {input}
           {speak}

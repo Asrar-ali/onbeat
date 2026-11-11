@@ -28,6 +28,9 @@ export function Tray({ children }: { children: ReactNode }) {
       const cut = first !== null && first.getBoundingClientRect().bottom > composer.getBoundingClientRect().top + 1;
       if (cut) tray.setAttribute("data-more-below", "");
       else tray.removeAttribute("data-more-below");
+      // The hidden attribute, not just a style: while it is not needed it is not a button at all (a switch's scan skips it).
+      const cue = tray.querySelector<HTMLElement>("[data-more-replies]");
+      if (cue) cue.hidden = !cut;
     };
     measure();
     tray.addEventListener("scroll", measure, { passive: true });
@@ -60,12 +63,14 @@ export function TrayComposer({ children }: { children: ReactNode }) {
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-5 h-5 bg-gradient-to-t from-surface to-transparent lg:hidden" />
       <button
         type="button"
+        data-more-replies
+        hidden
         onClick={(e) => {
           const tray = e.currentTarget.closest<HTMLElement>(".tray");
           // Brings the first reply to the top of what shows above the type row; the replies after it are a scroll further.
           tray?.querySelector<HTMLElement>("#replies ol button")?.scrollIntoView({ block: "start", behavior: "smooth" });
         }}
-        className="absolute -top-[52px] right-3 hidden h-[44px] items-center gap-2 rounded-full border-2 border-ink bg-ink px-4 text-[18px] font-bold text-ground shadow-lift group-data-[more-below]/tray:flex lg:group-data-[more-below]/tray:hidden"
+        className="absolute -top-[52px] right-3 flex h-[44px] items-center gap-2 rounded-full border-2 border-ink bg-ink px-4 text-[18px] font-bold text-ground shadow-lift lg:hidden"
       >
         <ArrowDown aria-hidden="true" size={18} weight="bold" />
         More replies

@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 /** A screen is tight when it is shorter than this many rem (700 px at the usual 16 px text). */
 export const TIGHT_REM = 43.75;
@@ -43,4 +43,17 @@ export function useTightScreen(): void {
       root.removeAttribute("data-xlarge-text");
     };
   }, []);
+}
+
+/** Whether `<html data-tight>` is set now (see `useTightScreen`), for text that has to be shorter on a tight screen. */
+export function useIsTight(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const watch = new MutationObserver(onChange);
+      watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-tight"] });
+      return () => watch.disconnect();
+    },
+    () => document.documentElement.hasAttribute("data-tight"),
+    () => false,
+  );
 }
