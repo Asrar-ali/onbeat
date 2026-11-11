@@ -5,13 +5,13 @@ import { Composer } from "./composer";
 
 afterEach(cleanup);
 const base = { onChange: () => {}, onSpeak: () => {}, onFocusReplies: () => {} };
+const chip = <button type="button">water</button>;
 
 describe("Composer with suggestions", () => {
-  it("keeps the row while an input method is composing, with the chips hidden", () => {
-    render(<Composer {...base} value="" predictions={<button type="button">water</button>} />);
-    const box = screen.getByRole("textbox");
-    fireEvent.focus(box);
+  it("hides the chips while an input method is composing", () => {
+    render(<Composer {...base} value="w" predictions={chip} />);
     expect(screen.getByRole("button", { name: "water" })).toBeTruthy();
+    const box = screen.getByRole("textbox");
     fireEvent.compositionStart(box);
     expect(screen.queryByRole("button", { name: "water" })).toBeNull();
     fireEvent.compositionEnd(box);
@@ -31,14 +31,14 @@ describe("Composer with suggestions", () => {
     const box = screen.getByRole("textbox") as HTMLTextAreaElement;
     expect([box.selectionStart, box.selectionEnd]).toEqual([8, 8]);
   });
-  it("holds a row of its own height once the box is in use, and not before", () => {
-    const { container } = render(<Composer {...base} value="" predictions={null} />);
+  it("adds a row of its own height with the first letter, and none for an empty box", () => {
+    const { container, rerender } = render(<Composer {...base} value="" predictions={null} />);
     expect(container.querySelector(".min-h-12.items-center")).toBeNull();
-    fireEvent.focus(screen.getByRole("textbox"));
+    rerender(<Composer {...base} value="w" predictions={null} />);
     expect(container.querySelector(".min-h-12.items-center")).not.toBeNull();
   });
-  it("shows no row without suggestions switched on", () => {
-    const { container } = render(<Composer {...base} value="" />);
+  it("has no row when suggestions are off", () => {
+    const { container } = render(<Composer {...base} value="w" />);
     expect(container.querySelector(".min-h-12.items-center")).toBeNull();
   });
 });
