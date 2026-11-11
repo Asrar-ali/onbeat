@@ -33,7 +33,6 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
   const own = useRef<HTMLTextAreaElement | null>(null);
   // An input method (Japanese, Chinese, a voice dictation) is still building a word: nothing is suggested until it ends.
   const [composing, setComposing] = useState(false);
-  const [focused, setFocused] = useState(false);
   useLayoutEffect(() => {
     if (caretTo && own.current) own.current.setSelectionRange(caretTo.at, caretTo.at);
   }, [caretTo]);
@@ -64,8 +63,6 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
         onCaret?.(e.target.selectionStart, e.target.value);
       }}
       onSelect={(e) => onCaret?.(e.currentTarget.selectionStart, e.currentTarget.value)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
       onCompositionStart={() => setComposing(true)}
       onCompositionEnd={() => setComposing(false)}
       onKeyDown={(e) => {
@@ -119,8 +116,8 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           Type a reply
         </label>
       )}
-      {/* The row is there from the moment the box is used, so the first letter typed does not move it. */}
-      {predictions !== undefined && (focused || value !== "") && <div className="flex min-h-12 items-center">{!composing && predictions}</div>}
+      {/* The row appears with the first letter and then keeps its height while typing (an empty box keeps the tray as small as it was). */}
+      {predictions !== undefined && value !== "" && <div className="flex min-h-12 items-center">{!composing && predictions}</div>}
       {/* One row on phones, so it keeps the height of the "What they said" box that replaces it. */}
       {hand ? (
         // One hand: the box has the full width; the buttons are in the half that hand reaches.
