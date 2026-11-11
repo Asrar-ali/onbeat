@@ -85,16 +85,17 @@ export function ShowToPartner({ line, draft, onDraftChange, onSpeak, onBack }: P
         return p.scrollHeight <= box.clientHeight && p.scrollWidth <= box.clientWidth;
       }),
     );
-  }, [text, typing]);
+  }, [typing]);
 
   useLayoutEffect(() => {
+    // Fitted again whenever the words change.
     fit();
     const box = stage.current;
     if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(fit);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [fit]);
+  }, [fit, text]);
 
   return (
     <dialog
