@@ -18,9 +18,11 @@ interface Props {
   before?: ReactNode;
   /** Shown on the label's row above the box (right-aligned), so on a phone the box keeps the whole row beside Speak. */
   above?: ReactNode;
+  /** Word suggestions, directly above the box. */
+  predictions?: ReactNode;
 }
 
-export function Composer({ value, onChange, onSpeak, onFocusReplies, before, above }: Props) {
+export function Composer({ value, onChange, onSpeak, onFocusReplies, before, above, predictions }: Props) {
   const hand = useCapacity().adaptation.oneHand;
   const tight = useIsTight();
   const { register, size } = useSelectable<HTMLTextAreaElement>({ group: "composer", order: 1 });
@@ -99,6 +101,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           Type a reply
         </label>
       )}
+      {predictions}
       {/* One row on phones, so it keeps the height of the "What they said" box that replaces it. */}
       {hand ? (
         // One hand: the box has the full width; the buttons are in the half that hand reaches.

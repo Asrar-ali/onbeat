@@ -3,6 +3,7 @@ import { agentSessionKey } from "@/harness/client/session-key";
 import { emergencyKey } from "@/harness/emergency/store";
 import { ledgerEventsKey } from "@/harness/ledger/events";
 import { keepWordsKey, ledgerKey } from "@/harness/ledger/ledger";
+import { predictKey } from "@/lib/predict/keys";
 import { scriptsKey } from "@/harness/scripts/keys";
 import { learningKeys } from "@/lib/learning/keys";
 import { clearSessionOf } from "@/lib/conversation/restore";
@@ -107,6 +108,7 @@ export class ProfileRegistry {
     await this.kv.del(abilityKey(id));
     await this.kv.del(firstDayKey(id));
     await this.kv.del(scriptsKey(id));
+    await this.kv.del(predictKey(id));
     // Everything else kept for this person: the emergency card and contacts, the Ask conversation, the record of
     // spoken lines and whether words were kept, the energy answers, and anything a later feature names with their id.
     for (const key of [emergencyKey(id), agentSessionKey(id), ledgerKey(id), keepWordsKey(id), ledgerEventsKey(id)]) await this.kv.del(key);

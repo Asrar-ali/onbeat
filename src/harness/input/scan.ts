@@ -8,7 +8,7 @@
  * (replies, floor lines, a full screen such as Notes, the type row), then the menu. "emergency" is last: it speaks the moment it is
  * pressed, so it is never one step from the start. (While something speaks, Stop goes first: see buildLayout.)
  */
-export const SCAN_GROUPS = ["replies", "floor", "screen", "composer", "top", "emergency", "cards"] as const;
+export const SCAN_GROUPS = ["replies", "floor", "screen", "composer", "predict", "top", "emergency", "cards"] as const;
 export type ScanGroup = (typeof SCAN_GROUPS)[number];
 
 /** Groups that take over scanning while they exist: the "Did you mean?" question and an open panel. */
@@ -22,6 +22,7 @@ export const GROUP_NAMES: Record<AnyGroup, string> = {
   floor: "Floor lines",
   screen: "This screen",
   composer: "Type a reply",
+  predict: "Word suggestions",
   top: "Menu",
   cards: "Questions",
   confirm: "Did you mean",

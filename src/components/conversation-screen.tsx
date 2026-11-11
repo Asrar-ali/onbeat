@@ -81,6 +81,10 @@ import { ScanRegion } from "@/harness/input/selectable";
 import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
+import { PredictionStrip } from "./prediction-strip";
+import { applyPrediction } from "@/lib/predict/model";
+import { usePredict } from "@/lib/predict/use-predict";
+import { usePredictOn } from "@/lib/predict/setting";
 import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
 import { DemoChip } from "./demo-chip";
 import { EmergencyButton } from "./emergency-card";
@@ -369,6 +373,17 @@ function Screen() {
     if (settings.offTheRecord && activeProfileId) void forgetAgentSession(activeProfileId);
   }, [settings.offTheRecord, activeProfileId]);
 
+  const predictOn = usePredictOn();
+  const predicted = usePredict({
+    enabled: predictOn,
+    kv: registry?.keyValue ?? null,
+    profileId: activeProfileId,
+    offTheRecord: settings.offTheRecord,
+    phrases: () => memory?.phrases().map((p) => p.text) ?? [],
+    text: state.typed,
+  });
+  const learnLine = predicted.learnLine;
+
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
   // In a research study, the times the screen changed mode are kept (a time and a mode, nothing else).
@@ -535,6 +550,7 @@ function Screen() {
       // Sentences the AI made from keywords are not the person's own phrases, and would become style examples.
       // Off the record, nothing the person says is kept in their phrases either.
       if (opts?.savePhrase === false || settings.offTheRecord) return true;
+      learnLine(t);
       void memory?.addPhrase(t, { now: new Date(), placeId: state.placeId, partnerId: state.partnerId }).then(() => {
         // A cached result embeds style examples drawn from phrases, so a new
         // phrase makes the cache stale (mirrors R13's reasoning for choosePersona).
@@ -542,7 +558,7 @@ function Screen() {
       });
       return true;
     },
-    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown, recordSpoken, settings.offTheRecord],
+    [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown, recordSpoken, settings.offTheRecord, learnLine],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
   /** A content-free mark for the session summary (Stop pressed, an ask declined). Nothing off the record. */
@@ -1443,6 +1459,7 @@ function Screen() {
                 onChange={(text) => dispatch({ type: "typed", text })}
                 onSpeak={speak}
                 onFocusReplies={focusReplies}
+                predictions={<PredictionStrip chips={predicted.chips} onPick={(word) => dispatch({ type: "typed", text: applyPrediction(state.typed, word) })} />}
                 above={
                   wordsAboveTyping ? (
                     <>
