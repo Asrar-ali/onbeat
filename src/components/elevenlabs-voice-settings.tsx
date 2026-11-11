@@ -35,6 +35,13 @@ function describe(v: ElevenVoiceInfo): string | null {
 export function ElevenLabsVoiceSettings({ choice, onChange, load = loadElevenVoices }: { choice: VoiceChoice; onChange: (c: VoiceChoice) => void; load?: () => Promise<ElevenVoiceInfo[] | null> }) {
   const [voices, setVoices] = useState<ElevenVoiceInfo[] | null>(null);
   const uid = useId();
+  // The pick shows at once; saving the profile takes a moment, and the saved choice replaces it when it arrives.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [seen, setSeen] = useState(choice.custom?.voiceId);
+  if (seen !== choice.custom?.voiceId) {
+    setSeen(choice.custom?.voiceId);
+    setPicked(null);
+  }
   const on = engineOf(choice) === "server";
 
   useEffect(() => {
@@ -47,8 +54,8 @@ export function ElevenLabsVoiceSettings({ choice, onChange, load = loadElevenVoi
   }, [on, load]);
 
   if (!on || !voices) return null;
-  const chosen = choice.custom?.voiceId ?? "";
-  const pick = (v: ElevenVoiceInfo | null) => onChange(withCustomVoice(choice, v ? { provider: "elevenlabs", voiceId: v.id, name: v.name } : null));
+  const chosen = picked ?? choice.custom?.voiceId ?? "";
+  const pick = (v: ElevenVoiceInfo | null) => (setPicked(v?.id ?? ""), onChange(withCustomVoice(choice, v ? { provider: "elevenlabs", voiceId: v.id, name: v.name } : null)));
 
   return (
     <div role="radiogroup" aria-labelledby={`${uid}-legend`} aria-describedby={`${uid}-hint`} className="flex flex-col gap-1">
