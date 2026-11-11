@@ -28,8 +28,12 @@ export function largestFit(max: number, fits: (px: number) => boolean): number {
 interface Props {
   /** The last line that was said and played. */
   line: string | null;
-  /** What is typed but not yet said: shown only when the person turns "Show what I'm typing" on. */
+  /** What is typed in the composer but not yet said: it is in the box only while "Show what I'm typing" is on. */
   draft: string;
+  /** The box and the composer are one draft: this keeps them in step. */
+  onDraftChange: (text: string) => void;
+  /** Says the line through the normal speak path. False when nothing was said. */
+  onSpeak: (text: string) => boolean;
   onBack: () => void;
 }
 
@@ -39,12 +43,13 @@ interface Props {
  * It is a true modal (the page behind is inert, focus stays inside, a switch scans only its controls).
  * Back or Escape leaves.
  */
-export function ShowToPartner({ line, draft, onBack }: Props) {
+export function ShowToPartner({ line, draft, onDraftChange, onSpeak, onBack }: Props) {
   const { adaptation } = useCapacity();
   const size = { minHeight: Math.max(56, adaptation.targetPx) };
   const ref = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const onBackRef = useRef(onBack);
   useEffect(() => {
@@ -55,8 +60,7 @@ export function ShowToPartner({ line, draft, onBack }: Props) {
   const [typing, setTyping] = useState(false);
   const [fontPx, setFontPx] = useState(MIN_FONT_PX);
 
-  const showingDraft = typing && draft.trim() !== "";
-  const text = (showingDraft ? draft : (line ?? "")).trim();
+  const text = (typing ? draft : (line ?? "")).trim();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -72,8 +76,8 @@ export function ShowToPartner({ line, draft, onBack }: Props) {
   /** The biggest size at which all the words are inside the box; up to 20% of the width. */
   const fit = useCallback(() => {
     const box = stage.current;
-    const p = textRef.current;
-    if (!box || !p || !text) return;
+    const p = typing ? boxRef.current : textRef.current;
+    if (!box || !p) return;
     const max = Math.min(window.innerWidth * 0.2, box.clientHeight);
     setFontPx(
       largestFit(Math.floor(max), (px) => {
@@ -81,7 +85,7 @@ export function ShowToPartner({ line, draft, onBack }: Props) {
         return p.scrollHeight <= box.clientHeight && p.scrollWidth <= box.clientWidth;
       }),
     );
-  }, [text]);
+  }, [text, typing]);
 
   useLayoutEffect(() => {
     fit();
@@ -125,18 +129,47 @@ export function ShowToPartner({ line, draft, onBack }: Props) {
         </label>
       </div>
       <div ref={stage} className="flex min-h-0 flex-1 overflow-y-auto" data-testid="partner-stage">
-        <div className={`m-auto flex w-full max-w-full flex-col items-center gap-2 text-center ${flipped ? "rotate-180" : ""}`} data-flipped={flipped ? "true" : "false"}>
-          {showingDraft && <p className="text-label font-bold text-muted">Typing…</p>}
-          <p
-            ref={textRef}
-            aria-live="polite"
-            style={text ? { fontSize: `${fontPx}px` } : undefined}
-            className={`w-full max-w-full font-bold leading-[1.1] break-words text-balance ${text ? "" : "text-body text-muted"}`}
-          >
-            {text || "Nothing has been said yet. A line you say shows here."}
-          </p>
+        <div className={`m-auto flex w-full max-w-full flex-col items-center gap-2 text-center ${typing ? "h-full" : ""} ${flipped ? "rotate-180" : ""}`} data-flipped={flipped ? "true" : "false"}>
+          {typing ? (
+            <>
+              <p key="typing-label" className="shrink-0 text-label font-bold text-muted">Typing…</p>
+              <textarea
+                ref={boxRef}
+                aria-label="What to say"
+                value={draft}
+                onChange={(e) => onDraftChange(e.target.value)}
+                placeholder="Type here"
+                style={{ fontSize: `${fontPx}px` }}
+                className="min-h-0 w-full flex-1 resize-none rounded-control border-2 border-muted bg-raised p-3 text-center font-bold leading-[1.1] text-ink placeholder:text-muted"
+              />
+            </>
+          ) : (
+            <p
+              key="line"
+              ref={textRef}
+              aria-live="polite"
+              style={text ? { fontSize: `${fontPx}px` } : undefined}
+              className={`w-full max-w-full font-bold leading-[1.1] break-words text-balance ${text ? "" : "text-body text-muted"}`}
+            >
+              {text || "Nothing has been said yet. A line you say shows here."}
+            </p>
+          )}
         </div>
       </div>
+      {typing && (
+        <button
+          type="button"
+          className={`${primaryButton} shrink-0 text-label`}
+          style={size}
+          disabled={draft.trim() === ""}
+          onClick={() => {
+            // The normal speak path says it (and records it, or marks it Not played); the spoken line is shown once it was played.
+            if (onSpeak(draft)) setTyping(false);
+          }}
+        >
+          Speak
+        </button>
+      )}
     </dialog>
   );
 }

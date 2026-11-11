@@ -1116,7 +1116,7 @@ function Screen() {
         }
       />
       {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
-      {inConversation && partnerScreenOpen && <ShowToPartner line={lastPlayedLine(state)} draft={state.typed} onBack={() => setPartnerScreenOpen(false)} />}
+      {inConversation && partnerScreenOpen && <ShowToPartner line={lastPlayedLine(state)} draft={state.typed} onDraftChange={(text) => dispatch({ type: "typed", text })} onSpeak={(text) => speak(text)} onBack={() => setPartnerScreenOpen(false)} />}
       {inConversation && gutter && (
         // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
         <div className="fixed top-24 left-4 z-30 flex flex-col gap-3">

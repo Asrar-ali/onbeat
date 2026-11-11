@@ -11,51 +11,69 @@ import { largestFit, MIN_FONT_PX, ShowToPartner } from "./show-to-partner";
 
 describe("ShowToPartner", () => {
   it("shows the last spoken line and follows a new one", () => {
-    const { rerender } = render(<ShowToPartner line="Water, please." draft="" onBack={vi.fn()} />);
+    const { rerender } = render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Water, please." draft="" onBack={vi.fn()} />);
     expect(screen.getByText("Water, please.")).toBeVisible();
-    rerender(<ShowToPartner line="Thank you." draft="" onBack={vi.fn()} />);
+    rerender(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Thank you." draft="" onBack={vi.fn()} />);
     expect(screen.getByText("Thank you.")).toBeVisible();
     expect(screen.queryByText("Water, please.")).toBeNull();
   });
 
-  it("never shows typed text unless 'Show what I'm typing' is on, then labels it Typing", async () => {
-    render(<ShowToPartner line="Hello." draft="I need" onBack={vi.fn()} />);
-    expect(screen.queryByText("I need")).toBeNull();
+  it("never shows typed text unless 'Show what I'm typing' is on, then it is the big box, labelled Typing", async () => {
+    render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hello." draft="I need" onBack={vi.fn()} />);
+    expect(screen.queryByDisplayValue("I need")).toBeNull();
     expect(screen.queryByText("Typing…")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     const toggle = screen.getByRole("checkbox", { name: "Show what I'm typing" });
     expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
-    expect(screen.getByText("I need")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "What to say" })).toHaveValue("I need");
     expect(screen.getByText("Typing…")).toBeVisible();
     expect(screen.queryByText("Hello.")).toBeNull();
     await userEvent.click(toggle);
     expect(screen.getByText("Hello.")).toBeVisible();
-    expect(screen.queryByText("I need")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("with the toggle on and nothing typed, still shows the last line", async () => {
-    render(<ShowToPartner line="Hello." draft="  " onBack={vi.fn()} />);
+  it("typing in the box changes the draft, and Speak says it through the normal path", async () => {
+    const onDraftChange = vi.fn();
+    const onSpeak = vi.fn(() => true);
+    const { rerender } = render(<ShowToPartner line={null} draft="" onDraftChange={onDraftChange} onSpeak={onSpeak} onBack={vi.fn()} />);
     await userEvent.click(screen.getByRole("checkbox", { name: "Show what I'm typing" }));
-    expect(screen.getByText("Hello.")).toBeVisible();
-    expect(screen.queryByText("Typing…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Speak" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "What to say" }), "a");
+    expect(onDraftChange).toHaveBeenCalledWith("a");
+    rerender(<ShowToPartner line={null} draft="Water, please." onDraftChange={onDraftChange} onSpeak={onSpeak} onBack={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+    expect(onSpeak).toHaveBeenCalledWith("Water, please.");
+    // Said: the box goes and the spoken line shows, once it was played.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    rerender(<ShowToPartner line="Water, please." draft="" onDraftChange={onDraftChange} onSpeak={onSpeak} onBack={vi.fn()} />);
+    expect(screen.getByText("Water, please.")).toBeVisible();
+  });
+
+  it("keeps the box when nothing was said", async () => {
+    render(<ShowToPartner line={null} draft="Hi" onDraftChange={vi.fn()} onSpeak={vi.fn(() => false)} onBack={vi.fn()} />);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show what I'm typing" }));
+    await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+    expect(screen.getByRole("textbox", { name: "What to say" })).toBeVisible();
   });
 
   it("is off again each time it opens", async () => {
-    const first = render(<ShowToPartner line="Hello." draft="I need" onBack={vi.fn()} />);
+    const first = render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hello." draft="I need" onBack={vi.fn()} />);
     await userEvent.click(screen.getByRole("checkbox", { name: "Show what I'm typing" }));
     first.unmount();
-    render(<ShowToPartner line="Hello." draft="I need" onBack={vi.fn()} />);
+    render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hello." draft="I need" onBack={vi.fn()} />);
     expect(screen.getByRole("checkbox", { name: "Show what I'm typing" })).not.toBeChecked();
-    expect(screen.queryByText("I need")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("says when there is nothing yet", () => {
-    render(<ShowToPartner line={null} draft="" onBack={vi.fn()} />);
+    render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line={null} draft="" onBack={vi.fn()} />);
     expect(screen.getByText(/Nothing has been said yet/)).toBeVisible();
   });
 
   it("flips 180 degrees and back, leaving the buttons upright", async () => {
-    render(<ShowToPartner line="Hi" draft="" onBack={vi.fn()} />);
+    render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hi" draft="" onBack={vi.fn()} />);
     const box = screen.getByText("Hi").parentElement!;
     const flip = screen.getByRole("button", { name: "Flip" });
     expect(box).toHaveAttribute("data-flipped", "false");
@@ -69,18 +87,18 @@ describe("ShowToPartner", () => {
 
   it("is a modal dialog that leaves with Back or Escape", async () => {
     const onBack = vi.fn();
-    const { rerender } = render(<ShowToPartner line="Hi" draft="" onBack={onBack} />);
+    const { rerender } = render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hi" draft="" onBack={onBack} />);
     expect(document.querySelector("dialog")).toHaveAttribute("open");
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(onBack).toHaveBeenCalledTimes(1);
-    rerender(<ShowToPartner line="Hi" draft="" onBack={onBack} />);
+    rerender(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hi" draft="" onBack={onBack} />);
   });
 
   it("leaves with Escape without the screen behind seeing the key", () => {
     const onBack = vi.fn();
     const behind = vi.fn();
     document.addEventListener("keydown", behind);
-    render(<ShowToPartner line="Hi" draft="" onBack={onBack} />);
+    render(<ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hi" draft="" onBack={onBack} />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Flip" }), { key: "Escape" });
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(behind).not.toHaveBeenCalled();
@@ -113,7 +131,7 @@ describe("a switch user in Show to partner", () => {
       <CapacityProvider value={value}>
         <ScanProvider>
           <FloorBar tone="polite" onSay={vi.fn()} />
-          <ShowToPartner line="Hi" draft="" onBack={vi.fn()} />
+          <ShowToPartner onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} line="Hi" draft="" onBack={vi.fn()} />
         </ScanProvider>
       </CapacityProvider>,
     );
@@ -129,5 +147,27 @@ describe("a switch user in Show to partner", () => {
     expect(names).toContain("Flip");
     expect(names).toMatch(/Show what I'm typing/);
     expect(names).not.toMatch(/Floor|Thanks|Yes|No/);
+  });
+
+  it("with typing on, the box and Speak are scanned too, and nothing behind is", async () => {
+    const value = { profile: DEFAULT_ABILITY, mode: "minimal" as const, adaptation: { ...adaptation("minimal", DEFAULT_ABILITY), scanning: true, confirmAmbiguous: false } };
+    render(
+      <CapacityProvider value={value}>
+        <ScanProvider>
+          <FloorBar tone="polite" onSay={vi.fn()} />
+          <ShowToPartner line="Hi" draft="Water" onDraftChange={vi.fn()} onSpeak={vi.fn(() => true)} onBack={vi.fn()} />
+        </ScanProvider>
+      </CapacityProvider>,
+    );
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show what I'm typing" }));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
+    const seen = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      seen.add(where());
+      key(" ");
+    }
+    const names = [...seen].join(" | ");
+    for (const want of ["Back", "Flip", "Show what I'm typing", "What to say", "Speak"]) expect(names).toContain(want);
+    expect(names).not.toMatch(/Floor|Thanks/);
   });
 });

@@ -109,18 +109,34 @@ test.describe("Show to partner", () => {
     await expect(page.getByRole("button", { name: "Emergency" })).toBeVisible();
   });
 
-  test("shows a typed draft only when asked, labelled Typing", async ({ page }) => {
+  test("shows a typed draft only when asked, as a big box that stays in step with the composer, and Speak says it", async ({ page }) => {
     await prepare(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await startWithMaya(page);
     await page.getByLabel("Type a reply").fill("A half typed thought");
     await openPartner(page);
     const dialog = page.getByRole("dialog", { name: "Show to partner" });
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
     await expect(dialog.getByText("A half typed thought")).toHaveCount(0);
     await dialog.getByRole("checkbox", { name: "Show what I'm typing" }).check();
-    await expect(dialog.getByText("A half typed thought")).toBeVisible();
+    const box = dialog.getByRole("textbox", { name: "What to say" });
+    await expect(box).toHaveValue("A half typed thought");
     await expect(dialog.getByText("Typing…")).toBeVisible();
+    expect(await box.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(48);
+    await box.fill("Water, please.");
     await page.screenshot({ path: `${SHOTS}/partner-typing-390x844.png` });
+    // The box and the composer are one draft.
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByLabel("Type a reply")).toHaveValue("Water, please.");
+    await openPartner(page);
+    await dialog.getByRole("checkbox", { name: "Show what I'm typing" }).check();
+    await dialog.getByRole("button", { name: "Speak" }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken)).toContain("Water, please.");
+    // Said: it shows as the spoken line, and the box and the composer are empty.
+    await expect(dialog.getByText("Water, please.")).toBeVisible();
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByLabel("Type a reply")).toHaveValue("");
   });
 });
 
