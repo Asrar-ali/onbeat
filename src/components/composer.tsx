@@ -1,7 +1,7 @@
 "use client";
 
 import { SpeakerHigh } from "@phosphor-icons/react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
 import { useIsTight } from "@/lib/use-tight-screen";
@@ -18,13 +18,25 @@ interface Props {
   before?: ReactNode;
   /** Shown on the label's row above the box (right-aligned), so on a phone the box keeps the whole row beside Speak. */
   above?: ReactNode;
+  /** Word suggestions, directly above the box. */
+  predictions?: ReactNode;
+  /** Where the caret is, after every change and move, with the text it is in. */
+  onCaret?: (at: number, value: string) => void;
+  /** Puts the caret here once, after the text was changed from outside (a chosen suggestion). A new object moves it again. */
+  caretTo?: { at: number } | null;
 }
 
-export function Composer({ value, onChange, onSpeak, onFocusReplies, before, above }: Props) {
+export function Composer({ value, onChange, onSpeak, onFocusReplies, before, above, predictions, onCaret, caretTo }: Props) {
   const hand = useCapacity().adaptation.oneHand;
   const tight = useIsTight();
   const { register, size } = useSelectable<HTMLTextAreaElement>({ group: "composer", order: 1 });
   const own = useRef<HTMLTextAreaElement | null>(null);
+  // An input method (Japanese, Chinese, a voice dictation) is still building a word: nothing is suggested until it ends.
+  const [composing, setComposing] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useLayoutEffect(() => {
+    if (caretTo && own.current) own.current.setSelectionRange(caretTo.at, caretTo.at);
+  }, [caretTo]);
   // Grows with what is typed, up to three lines, so the start of a sentence is still on screen when the end is typed.
   useLayoutEffect(() => {
     const el = own.current;
@@ -47,7 +59,15 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       // Shorter on a tight screen (larger text, a small phone), where the box is narrow and the longer one was cut to "Type".
       placeholder={tight ? "Type here" : "Type to say it"}
       value={value}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => {
+        onChange(e.target.value);
+        onCaret?.(e.target.selectionStart, e.target.value);
+      }}
+      onSelect={(e) => onCaret?.(e.currentTarget.selectionStart, e.currentTarget.value)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onCompositionStart={() => setComposing(true)}
+      onCompositionEnd={() => setComposing(false)}
       onKeyDown={(e) => {
         // Enter says it (Shift+Enter starts a new line), but not while an input method is still composing a word.
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -99,6 +119,8 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           Type a reply
         </label>
       )}
+      {/* The row is there from the moment the box is used, so the first letter typed does not move it. */}
+      {predictions !== undefined && (focused || value !== "") && <div className="flex min-h-12 items-center">{!composing && predictions}</div>}
       {/* One row on phones, so it keeps the height of the "What they said" box that replaces it. */}
       {hand ? (
         // One hand: the box has the full width; the buttons are in the half that hand reaches.

@@ -16,6 +16,7 @@ import { InputSettings } from "@/harness/input/input-settings";
 import { AbilityFields } from "./ability-setup";
 import { EmergencyEditor } from "./emergency-editor";
 import { holdLine } from "./floor-bar";
+import { PredictSetting } from "./predict-setting";
 import type { MetricsSummary } from "@/lib/metrics/derive";
 import type { EngineChoice } from "@/lib/voice/choices";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
@@ -405,6 +406,7 @@ export function SettingsPanel({
               {holdLine(floorTone)}&quot; once for each turn they take.
             </p>
           </div>
+          <PredictSetting />
           {onBuzz && (
             <div className="flex flex-col gap-1">
               <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
