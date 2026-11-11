@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-export const KEYWORD_MAX_CHARS = 30;
-export const KEYWORDS_MAX = 4;
+import { KEYWORD_MAX_CHARS, KEYWORDS_MAX } from "./limits";
+
+export { KEYWORD_MAX_CHARS, KEYWORDS_MAX };
 
 /** What the keywords route accepts: one to four of the person's own words, and what they may use to say them. */
 export const KeywordsRequestSchema = z.object({

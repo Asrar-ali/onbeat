@@ -1,6 +1,7 @@
 import { fetchWithSession } from "@/lib/session-client";
 import { refusalOf, type Refusal } from "@/lib/limit-messages";
-import { ProposalSchema, type LearnRequest, type Proposal } from "./protocol";
+import { ProposalSchema, type Proposal } from "./proposal";
+import type { LearnRequest } from "./protocol";
 
 export type LearnResult = { ok: true; proposals: Proposal[] } | { ok: false; retry: boolean; reason?: Refusal };
 

@@ -1,5 +1,5 @@
 import type { Note } from "@/lib/types";
-import { KEYWORD_MAX_CHARS } from "./protocol";
+import { KEYWORD_MAX_CHARS } from "./limits";
 
 /** Everyday words a person often needs, offered as chips. "no" and "don't" are here so a negation is always the person's own. */
 const CORE: Record<string, readonly string[]> = {

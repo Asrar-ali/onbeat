@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fromMore, prepare, startWithMaya, theySaid } from "./helpers";
+import { fromMore, prepare, settle, startWithMaya, theySaid } from "./helpers";
 
 /**
  * UX wave 2, U3: the Words picker keeps Make sentences and Speak in reach, the long reading is cut into
@@ -32,6 +32,14 @@ async function fromMenu(page: Page, name: string) {
 }
 
 const bigText = (page: Page, css: string) => page.evaluate((v) => (document.documentElement.style.fontSize = v), css);
+/**
+ * New replies scroll the tray back to its top when they arrive (see ReplyList). Opening Words before they have come
+ * would race that: the picker is brought into view, then the arriving replies take the tray back up. Wait for them first.
+ */
+async function repliesArrived(page: Page) {
+  await expect(page.locator("#replies ol li button").first()).toBeVisible();
+  await settle(page);
+}
 const noSideways = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
 test.describe("Words picker", () => {
@@ -45,6 +53,7 @@ test.describe("Words picker", () => {
           await prepare(page, theme);
           await startWithMaya(page);
           await theySaid(page, "Does your arm hurt at night?");
+          await repliesArrived(page);
           await page.getByRole("button", { name: "Words", exact: true }).click();
           await bigText(page, size.css);
           const group = page.getByRole("group", { name: "Your words" });
@@ -81,6 +90,7 @@ test.describe("Words picker", () => {
     await prepare(page);
     await startWithMaya(page);
     await theySaid(page, "Where does it hurt?");
+    await repliesArrived(page);
     await page.getByRole("button", { name: "Words", exact: true }).click();
     const group = page.getByRole("group", { name: "Your words" });
     const feel = () => group.getByRole("group", { name: "Feel" }).getByRole("button").allTextContents();

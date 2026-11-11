@@ -544,7 +544,7 @@ describe("ConversationScreen", () => {
 
     await user.click(screen.getByRole("button", { name: "Priya" }));
     await user.click(screen.getByRole("button", { name: "Your notes" }));
-    await user.click(screen.getByRole("button", { name: "Delete: Sam" }));
+    await user.click(await screen.findByRole("button", { name: "Delete: Sam" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("option", { name: "Sam" })).toBeNull());
@@ -915,7 +915,7 @@ describe("ConversationScreen learning", () => {
     const toggle = await screen.findByRole("button", { name: "Priya, 1 suggested note" });
     await user.click(toggle);
     await user.click(screen.getByRole("button", { name: "Suggested notes (1)" }));
-    expect(screen.getByText(/The other person said: .Your new carer Ana starts on Monday../)).toBeInTheDocument();
+    expect(await screen.findByText(/The other person said: .Your new carer Ana starts on Monday../)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep: Ana is my new carer. She starts on Monday." }));
     expect(await screen.findByText("Nothing to review. OnBeat suggests notes from your conversations; you choose what to keep.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));

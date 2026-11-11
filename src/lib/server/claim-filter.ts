@@ -1,4 +1,4 @@
-import { createObjectSplitter, parseObject, type ParsedLine } from "@/lib/suggest/protocol";
+import { createObjectSplitter, parseObject, type ParsedLine } from "@/lib/suggest/parse";
 import type { ClaimVerdict } from "./claim-check";
 
 type Queued = { stray: string } | { object: string };

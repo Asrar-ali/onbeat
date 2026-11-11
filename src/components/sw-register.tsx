@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { fetchScreensAhead } from "./lazy-screens";
 
 const WORKER = "/sw.js";
 /** How long after the page is up the worker is asked to keep the pages about OnBeat. */
@@ -42,6 +43,9 @@ export async function setUpOfflineShell(signal?: AbortSignal): Promise<void> {
     };
     if (signal?.aborted) return;
     later(PRECACHE_DELAY_MS, { type: "precache" });
+    // The screens behind menus (Settings, notes, scripts, read and fill) come down now, so they open offline too.
+    const ahead = setTimeout(fetchScreensAhead, PRECACHE_DELAY_MS + 1000);
+    signal?.addEventListener("abort", () => clearTimeout(ahead), { once: true });
     // Ask OnBeat needs the network, so its screen is not stored: offline it says so (see opening-ask).
   } catch {
     // Offline support is a bonus.

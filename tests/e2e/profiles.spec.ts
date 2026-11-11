@@ -101,7 +101,7 @@ test("a file that isn't an export is refused", async ({ page }) => {
   await prepare(page);
   await page.goto("/");
   await page.getByLabel("Have an OnBeat export? Import it").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from("{}") });
-  await expect(page.getByText("That file isn't an OnBeat profile export, so nothing was imported.")).toBeVisible();
+  await expect(page.locator("#main").getByText("That file isn't an OnBeat profile export, so nothing was imported.")).toBeVisible();
   await expect(page.getByLabel("What's your name?")).toBeVisible();
 });
 

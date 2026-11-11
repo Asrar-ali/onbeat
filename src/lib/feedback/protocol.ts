@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-export const FEEDBACK_CATEGORIES = ["problem", "idea", "other"] as const;
-export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
+import { FEEDBACK_CATEGORIES, FEEDBACK_MESSAGE_MAX } from "./limits";
 
-export const FEEDBACK_MESSAGE_MAX = 2000;
+export { FEEDBACK_CATEGORIES, FEEDBACK_MESSAGE_MAX };
+export type { FeedbackCategory } from "./limits";
 
 /**
  * Everything a feedback request carries, and nothing else: no conversation, notes, profile or

@@ -1,8 +1,9 @@
 import { NOTE_MAX } from "@/lib/profiles/notes";
 import type { ChatMessage } from "@/lib/suggest/prompt";
-import { createObjectSplitter } from "@/lib/suggest/protocol";
+import { createObjectSplitter } from "@/lib/suggest/parse";
 import type { FactKind } from "@/lib/types";
-import { PROPOSALS_MAX, type LearnRequest } from "./protocol";
+import { PROPOSALS_MAX } from "./proposal";
+import type { LearnRequest } from "./protocol";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

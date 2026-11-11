@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { FEEDBACK_MESSAGE_MAX, type FeedbackCategory } from "@/lib/feedback/protocol";
+import { FEEDBACK_MESSAGE_MAX, type FeedbackCategory } from "@/lib/feedback/limits";
 import { fetchWithSession } from "@/lib/session-client";
 import { APP_VERSION } from "@/lib/version";
 import { fieldLabel, hint, primaryButton, textArea } from "./ui";
