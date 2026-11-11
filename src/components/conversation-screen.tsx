@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { FileText, QrCode, Sparkle } from "@phosphor-icons/react";
+import { FileText, QrCode, Sparkle, UsersThree } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
@@ -14,12 +14,13 @@ import { usePartnerRoom } from "@/harness/partner/use-partner-room";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { useAbilityState } from "@/harness/ability/use-ability-state";
 import { useStudyCapacityLog } from "@/harness/research/use-study-capacity-log";
-import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
+import { conversationReducer, initialConversation, lastPlayedLine } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { clearSession } from "@/lib/conversation/restore";
 import { useSessionRestore } from "@/lib/conversation/use-session-restore";
 import { NO_INTERNET_NOTICE, useOnline } from "@/lib/conversation/use-online";
 import { ledgerHow, useSpokenLedger } from "@/lib/conversation/use-ledger";
+import { appendLedgerEvent } from "@/harness/ledger/events";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { focusWhenPresent } from "@/lib/focus-when-present";
 import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
@@ -118,6 +119,8 @@ import { VoiceStatus } from "./voice-status";
 const AgentHost = dynamic(() => import("./ask/agent-host").then((m) => m.AgentHost), { ssr: false });
 const AskScreen = dynamic(() => import("./ask/ask-screen").then((m) => m.AskScreen), { ssr: false });
 const LedgerView = dynamic(() => import("./ask/ledger-view").then((m) => m.LedgerView), { ssr: false });
+const SessionSummaryView = dynamic(() => import("./summary/session-summary").then((m) => m.SessionSummaryView), { ssr: false });
+const ShowToPartner = dynamic(() => import("./show-to-partner").then((m) => m.ShowToPartner), { ssr: false });
 
 const subscribeNever = () => () => {};
 // A round icon until 90rem, where there is room for its name: the top bar stays one row. The name is always there for a screen reader.
@@ -139,7 +142,7 @@ export function ConversationScreen() {
 }
 
 /** What fills the page. The conversation stays mounted underneath the others. */
-type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "read-fill" | "scripts" | "conversation";
+type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "summary" | "read-fill" | "scripts" | "conversation";
 
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 /** The "won't be saved" notice is one line that hides itself after this long (UX-25). */
@@ -176,6 +179,8 @@ function Screen() {
   const [theySaidOpen, setTheySaidOpen] = useState(false);
   /** The "Share on their phone" sheet, opened from More (or the phone menu). */
   const [shareOpen, setShareOpen] = useState(false);
+  /** The last spoken line, full screen and very large, for a person sitting opposite. */
+  const [partnerScreenOpen, setPartnerScreenOpen] = useState(false);
   /** The script being said, one step at a time; kept while other screens are open. */
   const [runningScript, setRunningScript] = useState<Script | null>(null);
   /** Bumped on every Run, so a script run again starts at its first step, whatever it was doing. */
@@ -254,6 +259,8 @@ function Screen() {
   // The response gap is a timing like the rest of the measurement log: kept only while that is on.
   /** Words of the replies shown this turn, in memory only and only while logging is on: so an edit can be told from a new line. */
   const [shown] = useState(() => new ShownReplies());
+  /** When the partner's last line ended, until the first reply to it is said (for the session summary: a time, never words). */
+  const partnerEndedAt = useRef<number | null>(null);
   const [gapTimer] = useState(() => new GapTimer((ms) => (metricsActive() ? setGaps(saveGap(ms)) : undefined)));
 
   useEffect(() => {
@@ -320,6 +327,7 @@ function Screen() {
       hearing.on("partial", (text) => dispatch({ type: "partnerPartial", text, startedAt: speechStartedAt, join: getSettings().joinLines })),
       hearing.on("turnEnd", ({ text, startedAt, endedAt }) => {
         speechStartedAt = undefined;
+        partnerEndedAt.current = Date.now();
         dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now(), heard: { startedAt, endedAt }, join: getSettings().joinLines });
         gapTimer.turnEnded(endedAt);
         shown.reset();
@@ -507,7 +515,11 @@ function Screen() {
       // line the words composer or the script runner has already recorded.
       if (!opts?.ledgered) {
         const how = ledgerHow(opts, t, tapped ? [tapped] : state.replies);
-        void said.then(() => recordSpoken(t, how), () => {});
+        // Time from their line to this reply; a line left unanswered for ten minutes is not a reply to it.
+        const waited = partnerEndedAt.current === null ? null : Date.now() - partnerEndedAt.current;
+        partnerEndedAt.current = null;
+        const replyMs = waited !== null && waited >= 0 && waited <= 10 * 60_000 ? waited : undefined;
+        void said.then(() => recordSpoken(t, how, replyMs), () => {});
       } else void said.then(() => opts?.onSaid?.(), () => {});
       // It was said (or stopped by the person): others may see it. If the device could not play it, it says "Not played".
       void said.then(
@@ -533,6 +545,14 @@ function Screen() {
     [voice, memory, client, state.placeId, state.partnerId, state.replies, learning.session, lineContext, shown, recordSpoken, settings.offTheRecord],
   );
   const stop = useCallback(() => voice?.stop(), [voice]);
+  /** A content-free mark for the session summary (Stop pressed, an ask declined). Nothing off the record. */
+  const markEvent = useCallback(
+    (event: "stopped" | "declined") => {
+      if (!activeProfileId || settings.offTheRecord) return;
+      void appendLedgerEvent(activeProfileId, { at: Date.now(), event }).catch(() => {});
+    },
+    [activeProfileId, settings.offTheRecord],
+  );
   useEffect(() => {
     if (state.typed) noteVoiceActivity();
   }, [state.typed]);
@@ -673,6 +693,7 @@ function Screen() {
     onReaction: (i) => speak(reactions[i]?.text ?? "", { isReaction: true }),
     onEscape: () => {
       if (state.speaking) {
+        markEvent("stopped");
         stop();
         return;
       }
@@ -731,6 +752,8 @@ function Screen() {
 
   /** The Stop in the top bar: the voice, the agent's run, and anything waiting for a yes. */
   const stopEverything = () => {
+    // Counted only when something was speaking or running (for the session summary).
+    if (state.speaking || agent?.session.status === "running" || agent?.session.status === "waiting_approval") markEvent("stopped");
     if (state.speaking) stop();
     agent?.session.stop();
   };
@@ -991,6 +1014,7 @@ function Screen() {
     showMenu && !demo && memory && view !== "ask" ? { id: "ask", label: "Ask OnBeat", icon: <Sparkle size={22} />, onSelect: openAsk } : null;
   const moreActions = ([
     showMenu && memory && view !== "read-fill" ? { id: "read", label: "Read a letter or form", icon: <FileText size={22} />, onSelect: openReadFill } : null,
+    inConversation ? { id: "show-partner", label: "Show to partner", icon: <UsersThree size={22} />, onSelect: () => setPartnerScreenOpen(true) } : null,
     inConversation ? { id: "share", label: sharing ? SHARING_LABEL : SHARE_LABEL, icon: <QrCode size={22} weight={sharing ? "fill" : "regular"} />, onSelect: () => setShareOpen(true) } : null,
   ] as (MenuAction | null)[]).filter((a): a is MenuAction => a !== null);
   const listen = (
@@ -1068,6 +1092,7 @@ function Screen() {
                 onSuggestions={() => goTo("suggestions")}
                 onScripts={demo ? undefined : () => goTo("scripts")}
                 onRecord={demo ? undefined : () => goTo("record")}
+                onSummary={demo ? undefined : () => goTo("summary")}
                 compact={!roomy}
                 onSettings={roomy ? undefined : () => setSettingsOpen(true)}
                 onResearch={demo ? undefined : openResearch}
@@ -1093,6 +1118,7 @@ function Screen() {
         }
       />
       {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
+      {inConversation && partnerScreenOpen && <ShowToPartner line={lastPlayedLine(state)} draft={state.typed} onDraftChange={(text) => dispatch({ type: "typed", text })} onSpeak={(text) => speak(text)} onBack={() => setPartnerScreenOpen(false)} />}
       {inConversation && gutter && (
         // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
         <div className="fixed top-[calc(var(--header-h,5rem)+1rem)] left-2 z-30 flex flex-col gap-3">
@@ -1236,6 +1262,19 @@ function Screen() {
         {view === "record" && activeProfileId && (
           <ErrorBoundary leave={backToConversation}>
             <LedgerView
+              key={activeProfileId}
+              profileId={activeProfileId}
+              announce={announce}
+              onDone={() => {
+                setView("conversation");
+                resetFocusToTop();
+              }}
+            />
+          </ErrorBoundary>
+        )}
+        {view === "summary" && activeProfileId && (
+          <ErrorBoundary leave={backToConversation}>
+            <SessionSummaryView
               key={activeProfileId}
               profileId={activeProfileId}
               announce={announce}

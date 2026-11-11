@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversationReducer as r, initialConversation as s0, PAUSED_NOTICE } from "./reducer";
+import { conversationReducer as r, initialConversation as s0, lastPlayedLine, PAUSED_NOTICE } from "./reducer";
 import type { Reply } from "@/lib/types";
 
 const reply = (text: string): Reply => ({ text, noteIds: [], source: "model" });
@@ -343,5 +343,31 @@ describe("stale from the partner's first words, and sets for another line (WP2 f
   it("a smaller set still arriving does not replace stale replies", () => {
     const stale = r(withReplies, { type: "partnerSaid", id: "1", text: "Any allergies?", at: 5 });
     expect(r(stale, { type: "suggestions", replies: [reply("C")], reactions: [], done: false, hold: false })).toBe(stale);
+  });
+});
+
+describe("lastPlayedLine (what Show to partner may show)", () => {
+  const start = (state: typeof s0, id: string, text: string) => r(state, { type: "speakStart", id, text, at: 1 });
+  it("is null before anything was said", () => {
+    expect(lastPlayedLine(s0)).toBeNull();
+  });
+  it("is not a line whose sound has not started or ended yet", () => {
+    expect(lastPlayedLine(start(s0, "a", "Water, please."))).toBeNull();
+  });
+  it("is a line once it was said, and the newest of them", () => {
+    const one = r(start(s0, "a", "Water, please."), { type: "speakConfirmed", text: "Water, please." });
+    expect(lastPlayedLine(one)).toBe("Water, please.");
+    const two = start(one, "b", "Thanks.");
+    expect(lastPlayedLine(two)).toBe("Water, please.");
+    expect(lastPlayedLine(r(two, { type: "speakConfirmed", text: "Thanks." }))).toBe("Thanks.");
+  });
+  it("skips a line that could not be played", () => {
+    const one = r(start(s0, "a", "Water, please."), { type: "speakConfirmed", text: "Water, please." });
+    const failed = r(start(one, "b", "Thanks."), { type: "speakFailed", text: "Thanks." });
+    expect(lastPlayedLine(failed)).toBe("Water, please.");
+  });
+  it("ignores the partner's lines", () => {
+    const said = r(start(s0, "a", "Hello."), { type: "speakConfirmed", text: "Hello." });
+    expect(lastPlayedLine(r(said, { type: "partnerSaid", id: "p", text: "How are you?", at: 2 }))).toBe("Hello.");
   });
 });

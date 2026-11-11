@@ -82,6 +82,12 @@ export type ConversationAction =
   | { type: "restore"; turns: Turn[]; placeId?: string; partnerId?: string }
   | { type: "cancelled" };
 
+/** The newest line of yours whose sound was played: not one still waiting to be said, and not one the device could not play. */
+export function lastPlayedLine(state: Pick<ConversationState, "turns" | "pendingSpeech" | "notPlayed">): string | null {
+  const turn = state.turns.findLast((t) => t.speaker === "user" && !state.pendingSpeech.includes(t.id) && !state.notPlayed[t.id]);
+  return turn?.text ?? null;
+}
+
 export const PAUSED_NOTICE = "Suggestions are paused. Typing and speaking still work.";
 const MAX_TURNS = 50;
 /** Speech that starts this soon after the partner's last heard line ended carries that line on. */
