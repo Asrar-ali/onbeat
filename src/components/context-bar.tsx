@@ -94,7 +94,7 @@ export function SituationChip({ packId, onPack, compact = false }: { packId?: st
   const label = packById(packId)?.label;
   return (
     // Alone in the side gutter (compact) it is outside the top bar, so it is its own landmark.
-    <div role={compact ? "region" : undefined} aria-label={compact ? "Situation picker" : undefined} title={label ? `Situation: ${label}` : "Situation"} className="relative flex shrink-0 items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
+    <div role={compact ? "region" : undefined} aria-label={compact ? "Context shortcuts" : undefined} title={label ? `Situation: ${label}` : "Situation"} className="relative flex shrink-0 items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
       <div
         aria-hidden="true"
         className={`pointer-events-none flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border-2 px-3 text-body font-semibold shadow-lift ${
