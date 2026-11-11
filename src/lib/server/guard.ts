@@ -1,5 +1,5 @@
 import { checkQuota, partnerRoomCode, quotaRoute, type QuotaRoute } from "./quota";
-import { readSessionCookie, refreshSession, sessionCookie, verifySession } from "./session";
+import { accessCodeRequired, hasAccess, readSessionCookie, refreshSession, sessionCookie, verifySession } from "./session";
 
 /**
  * Requests from other sites are refused; a missing Origin (same-origin GET, curl) is allowed.
@@ -76,7 +76,7 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
 
 /**
  * The checks in front of every /api request, except /api/health (the one public route, which has only its per-address limit), in this order: the request comes from this site
- * (403), it carries a valid unexpired session cookie (401), the path is a known route (404),
+ * (403), it carries a valid unexpired session cookie (401; with ACCESS_CODE set, one that entered the code: 401 `access_code`), the path is a known route (404),
  * it is not switched off (503), and the session is within its per-minute and daily quota (429). The proxy runs it, so the routes
  * need no change. A session with under 3.5 days left comes back with a renewed cookie to send.
  */
@@ -100,9 +100,13 @@ export async function guard(request: Request): Promise<GuardResult> {
     return verdict === "ok" ? { ok: true } : { ok: false, response: json({ error: verdict }, 429) };
   }
 
+  // Entering the access code is how a visitor gets a session, so it can't need one. The route limits tries per address and checks the code.
+  if (quotaRoute(new URL(request.url)) === "access") return { ok: true };
+
   const token = readSessionCookie(request.headers.get("cookie"));
   const session = verifySession(token);
-  if (!session) return { ok: false, response: json({ error: "session" }, 401) };
+  // With an access code set, no session or one that never entered the (current) code is asked for the code.
+  if (!session || !hasAccess(session)) return { ok: false, response: json({ error: accessCodeRequired() ? "access_code" : "session" }, 401) };
 
   // A path with no quota is not served: a new route stays closed until it is added to quota.ts.
   const route = quotaRoute(new URL(request.url));

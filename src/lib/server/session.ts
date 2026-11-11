@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { counterStore, type CounterStore } from "./quota";
 
 export const SESSION_COOKIE = "onbeat_s";
@@ -14,8 +14,11 @@ export interface Session {
   id: string;
   /** Epoch milliseconds. */
   expires: number;
+  /** Set when the visitor entered the access code: an HMAC of that code (see `accessTag`), never the code. */
+  access?: string;
 }
 
+const ACCESS_TAG_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const MIN_SECRET_LENGTH = 16;
 const DEV_STATE = Symbol.for("onbeat.devSession");
@@ -49,15 +52,15 @@ function sign(payload: string, secret: string): string {
 }
 
 function encode(session: Session, secret: string): string {
-  const payload = Buffer.from(`${session.id}.${session.expires}`).toString("base64url");
+  const payload = Buffer.from(`${session.id}.${session.expires}${session.access ? `.${session.access}` : ""}`).toString("base64url");
   return `${payload}.${sign(payload, secret)}`;
 }
 
 /** A new session that lasts 7 days from `now`. Throws when there is no secret to sign it with. */
-export function createSession(now: number = Date.now(), id: string = randomBytes(16).toString("base64url")): { token: string; session: Session } {
+export function createSession(now: number = Date.now(), id: string = randomBytes(16).toString("base64url"), accessCode?: string): { token: string; session: Session } {
   const secret = sessionSecret();
   if (!secret) throw new Error("SESSION_SECRET is not set");
-  const session = { id, expires: now + SESSION_TTL_MS };
+  const session: Session = { id, expires: now + SESSION_TTL_MS, ...(accessCode ? { access: accessTag(accessCode, secret) } : {}) };
   return { token: encode(session, secret), session };
 }
 
@@ -72,13 +75,14 @@ export function verifySession(token: string | undefined, now: number = Date.now(
   const expected = Buffer.from(sign(payload, secret));
   const given = Buffer.from(signature);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
-  const decoded = Buffer.from(payload, "base64url").toString();
-  const dot = decoded.lastIndexOf(".");
-  if (dot < 0) return null;
-  const id = decoded.slice(0, dot);
-  const expires = Number(decoded.slice(dot + 1));
+  // id.expires, or id.expires.accessTag (an id and a tag never contain a dot).
+  const fields = Buffer.from(payload, "base64url").toString().split(".");
+  if (fields.length < 2 || fields.length > 3) return null;
+  const [id, expiry, access] = fields;
+  const expires = Number(expiry);
   if (!ID_PATTERN.test(id) || !Number.isSafeInteger(expires) || expires <= now) return null;
-  return { id, expires };
+  if (access !== undefined && !ACCESS_TAG_PATTERN.test(access)) return null;
+  return access ? { id, expires, access } : { id, expires };
 }
 
 /** The same session with a fresh 7 days, or null when the token is invalid or more than 3.5 days remain. */
@@ -87,8 +91,44 @@ export function refreshSession(token: string | undefined, now: number = Date.now
   if (!current || current.expires - now >= REFRESH_BELOW_MS) return null;
   const secret = sessionSecret();
   if (!secret) return null;
-  const session = { id: current.id, expires: now + SESSION_TTL_MS };
+  const session: Session = { ...current, expires: now + SESSION_TTL_MS };
   return { token: encode(session, secret), session };
+}
+
+/** The access code the deployment asks for, or null when it is open (ACCESS_CODE unset or blank). */
+export function accessCodeRequired(env: Record<string, string | undefined> = process.env): string | null {
+  const code = env.ACCESS_CODE?.trim();
+  return code ? code : null;
+}
+
+/** What a session carries to show the code was entered: an HMAC of the code under the session secret, cut to 32 characters. Changing the code or the secret changes it. */
+function accessTag(code: string, secret: string): string {
+  return sign(`access:${code}`, secret).slice(0, 32);
+}
+
+/** True when no code is asked for, or the session was made after the current code was entered. */
+export function hasAccess(session: Session, env: Record<string, string | undefined> = process.env): boolean {
+  const code = accessCodeRequired(env);
+  if (!code) return true;
+  const secret = sessionSecret();
+  if (!secret || !session.access) return false;
+  const expected = Buffer.from(accessTag(code, secret));
+  const given = Buffer.from(session.access);
+  return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
+/** Whether what was typed is the access code, in constant time (both sides are hashed first, so length does not leak). */
+export function accessCodeMatches(entered: string, env: Record<string, string | undefined> = process.env): boolean {
+  const code = accessCodeRequired(env);
+  if (!code) return false;
+  const digest = (v: string) => createHash("sha256").update(v).digest();
+  return timingSafeEqual(digest(entered.trim()), digest(code));
+}
+
+/** The cookie the page reads to know it should show the access card. Holds nothing secret. */
+export const GATE_COOKIE = "onbeat_gate";
+export function gateCookie(on: boolean, opts: { secure: boolean }): string {
+  return `${GATE_COOKIE}=${on ? "1" : ""}; Path=/; Max-Age=${on ? SESSION_TTL_MS / 1000 : 0}; SameSite=Strict${opts.secure ? "; Secure" : ""}`;
 }
 
 /** The Set-Cookie value. Secure is off only for plain-http development. */
@@ -122,4 +162,18 @@ export async function allowNewSession(
   const store = opts.store ?? counterStore(opts.env ?? process.env, opts.fetchImpl);
   const count = await store.incr(`onbeat:mint:${sign(ip, secret)}`, 3600);
   return count <= MINTS_PER_HOUR;
+}
+
+const ACCESS_TRIES = 10;
+const ACCESS_WINDOW_S = 600;
+
+/** At most 10 tries at the access code per address in 10 minutes, wrong or right. Counted like new sessions: under an HMAC of the address. */
+export async function allowAccessAttempt(
+  ip: string,
+  opts: { env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; store?: CounterStore } = {},
+): Promise<boolean> {
+  const secret = sessionSecret();
+  if (!secret) return false;
+  const store = opts.store ?? counterStore(opts.env ?? process.env, opts.fetchImpl);
+  return (await store.incr(`onbeat:access:${sign(ip, secret)}`, ACCESS_WINDOW_S)) <= ACCESS_TRIES;
 }

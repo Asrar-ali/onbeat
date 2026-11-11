@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clientIp, guard } from "@/lib/server/guard";
 import { decodedPath } from "@/lib/server/quota";
-import { allowNewSession, createSession, readSessionCookie, refreshSession, sessionCookie, sessionSecret, verifySession } from "@/lib/server/session";
+import { accessCodeRequired, allowNewSession, createSession, gateCookie, hasAccess, readSessionCookie, refreshSession, sessionCookie, sessionSecret, verifySession } from "@/lib/server/session";
 
 /**
  * A browser asking for a page (not a script, an image or a background fetch). A page the service
@@ -18,16 +18,27 @@ function isPageNavigation(request: NextRequest): boolean {
   return !dest || dest === "document" || dest === "empty";
 }
 
-/** The Set-Cookie value a page visit should send, or null when the visitor's cookie is fine or none can be issued. */
-async function pageCookie(request: NextRequest): Promise<string | null> {
+/**
+ * The Set-Cookie values a page visit should send (none when the visitor's cookie is fine or none can be issued).
+ * With ACCESS_CODE set, no new session is issued here: the page loads, and a plain cookie (onbeat_gate, nothing
+ * secret) tells the page to show the access card. A session that entered the code is renewed as usual.
+ */
+async function pageCookies(request: NextRequest): Promise<string[]> {
   const secure = process.env.NODE_ENV === "production";
-  const token = readSessionCookie(request.headers.get("cookie"));
+  const header = request.headers.get("cookie");
+  const token = readSessionCookie(header);
+  if (accessCodeRequired()) {
+    const session = verifySession(token);
+    if (!session || !hasAccess(session)) return [gateCookie(true, { secure })];
+    const renewed = refreshSession(token);
+    return [...(renewed ? [sessionCookie(renewed.token, { secure })] : []), ...(/(?:^|;\s*)onbeat_gate=1/.test(header ?? "") ? [gateCookie(false, { secure })] : [])];
+  }
   const renewed = refreshSession(token);
-  if (renewed) return sessionCookie(renewed.token, { secure });
-  if (verifySession(token)) return null;
+  if (renewed) return [sessionCookie(renewed.token, { secure })];
+  if (verifySession(token)) return [];
   // Without a secret nothing can be signed; the page still loads and the API refuses.
-  if (!sessionSecret() || !(await allowNewSession(clientIp(request)))) return null;
-  return sessionCookie(createSession().token, { secure });
+  if (!sessionSecret() || !(await allowNewSession(clientIp(request)))) return [];
+  return [sessionCookie(createSession().token, { secure })];
 }
 
 /** An API request, however its path is written: the router reads `/%61pi/suggest` as `/api/suggest`. A path that can't be decoded is treated as one. */
@@ -61,8 +72,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
 
   const response = NextResponse.next();
   if (isPageNavigation(request) && !isPartnerPage(request)) {
-    const cookie = await pageCookie(request);
-    if (cookie) response.headers.append("set-cookie", cookie);
+    for (const cookie of await pageCookies(request)) response.headers.append("set-cookie", cookie);
   }
   return response;
 }
