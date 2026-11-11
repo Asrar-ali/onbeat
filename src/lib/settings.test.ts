@@ -48,6 +48,7 @@ describe("settings", () => {
       dwellMs: 800,
       longPressMs: 1000,
       selectDebounceMs: 250,
+      pictures: false,
       offTheRecord: false,
     });
   });
@@ -77,6 +78,7 @@ describe("settings", () => {
       dwellMs: 800,
       longPressMs: 1000,
       selectDebounceMs: 250,
+      pictures: false,
       offTheRecord: false,
     });
     expect(learningTold()).toBe(true);
