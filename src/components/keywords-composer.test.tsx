@@ -333,7 +333,7 @@ describe("making and speaking sentences", () => {
     expect(await readLedger("p1", kv)).toEqual([]);
   });
 
-  it("keeps focus order chips, then sentences, then speak", async () => {
+  it("keeps focus order chips, then Make sentences and Speak, then the sentences", async () => {
     fetchMock.mockResolvedValue(reply(["My arm hurts.", "I have pain."]));
     const { user } = setup();
     await pick(user, "pain");
@@ -343,9 +343,10 @@ describe("making and speaking sentences", () => {
     const all = within(group).getAllByRole("button");
     const order = (name: string) => all.indexOf(screen.getByRole("button", { name }));
     expect(order("pain")).toBeLessThan(order("My arm hurts."));
+    expect(order("Make sentences")).toBeLessThan(order("Speak my words"));
+    expect(order("Speak my words")).toBeLessThan(order("My arm hurts."));
     expect(order("My arm hurts.")).toBeLessThan(order("I have pain."));
-    expect(order("I have pain.")).toBeLessThan(order("Speak my words"));
-    // Sentences are a named list between the chips and the speak button.
+    // Sentences are a named list after the buttons.
     expect(screen.getByRole("list", { name: "Sentences" })).toBeInTheDocument();
   });
 
@@ -385,21 +386,49 @@ describe("grouped words and the always-there actions (F8)", () => {
     expect(feel()).toEqual(before);
   });
 
-  it("offers names only from pinned notes", async () => {
-    const plain = notes.map((n) => ({ ...n, pinned: false }));
-    const { user } = setup({ notes: plain });
+  it("offers names from every note, newest first, capped at four, never the person's own name", async () => {
+    const mk = (id: string, text: string, entities: string[], updatedAt: number, kind: Note["kind"] = "person"): Note => ({ id, kind, text, entities, updatedAt });
+    const many = [
+      mk("a", "My daughter is Maria.", ["Maria"], 500),
+      mk("b", "Sam is my barista.", ["Sam"], 400),
+      mk("c", "Dr Lee is my doctor.", ["Lee"], 300),
+      mk("d", "Rita visits.", ["Rita"], 200),
+      mk("e", "Old friend Tom.", ["Tom"], 100),
+      mk("me", "I am Dave. I had a stroke.", ["Dave", "Stroke"], 600, "about-me"),
+    ];
+    const { user } = setup({ notes: many });
     await openWords(user);
-    expect(screen.queryByRole("button", { name: "Rita" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Names" })).toBeNull();
+    const names = within(screen.getByRole("group", { name: "Names" })).getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual(["Maria", "Sam", "Lee", "Rita"]);
+  });
+
+  it("offers a name from an unpinned note", async () => {
+    const { user } = setup({ notes: [{ id: "m", kind: "person", text: "My daughter is Maria", entities: ["Maria"], updatedAt: 1 }] });
+    await openWords(user);
+    expect(screen.getByRole("button", { name: "Maria" })).toBeInTheDocument();
+  });
+
+  it("keeps Make sentences and Speak before the sentences in tab order, and says the chosen words to a screen reader", async () => {
+    fetchMock.mockResolvedValue(reply(["My arm hurts."]));
+    const { user } = setup();
+    await openWords(user);
+    await user.click(chip("pain"));
+    await user.click(screen.getByRole("button", { name: "Make sentences" }));
+    await screen.findByRole("button", { name: "My arm hurts." });
+    const all = within(screen.getByRole("group", { name: "Your words" })).getAllByRole("button").map((b) => b.textContent);
+    expect(all.indexOf("Make sentences")).toBeLessThan(all.indexOf("My arm hurts."));
+    expect(all.indexOf("Speak my words")).toBeLessThan(all.indexOf("My arm hurts."));
+    const live = document.querySelector('[aria-live="polite"].sr-only');
+    expect(live).toHaveTextContent("Your words: pain");
   });
 
   it("puts Make sentences and Speak after the words, and says which words are chosen", async () => {
     const { user } = setup();
     await openWords(user);
-    expect(screen.getByText("Pick up to four words.")).toBeInTheDocument();
+    expect(screen.getAllByText("Pick up to four words.")).toHaveLength(2);
     await user.click(chip("pain"));
     await user.click(chip("water"));
-    expect(screen.getByText(/Your words:/)).toHaveTextContent("Your words: pain, water");
+    expect(screen.getAllByText(/Your words:/)[0]).toHaveTextContent("Your words: pain, water");
     const all = within(screen.getByRole("group", { name: "Your words" })).getAllByRole("button");
     const at = (n: string) => all.findIndex((b) => b.textContent === n);
     expect(at("Make sentences")).toBeGreaterThan(at("Add"));

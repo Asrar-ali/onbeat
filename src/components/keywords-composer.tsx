@@ -98,7 +98,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   const hintId = useId();
 
   // Fixed groups keep each word in one place from one conversation to the next. What the other person just said
-  // is its own short row above them, and names come only from notes the person pinned.
+  // is its own short row above them.
   const groups = useMemo(() => {
     const out: { label: string; words: string[] }[] = [];
     const seen: string[] = [];
@@ -114,7 +114,9 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
     seen.push(...fromLine);
     for (const g of core) out.push(g);
     if (fromLine.length) out.unshift({ label: "Their words", words: fromLine });
-    add("Names", wordsFromNotes(notes.filter((n) => n.pinned)));
+    // Names of the people and places in the person's notes, newest first, never their own (the "about me" note holds their name and condition).
+    const own = notes.filter((n) => n.kind === "about-me").flatMap((n) => n.entities);
+    add("Names", wordsFromNotes(notes.filter((n) => n.kind !== "about-me"), 8).filter((w) => !own.some((o) => same(o, w))).slice(0, 4));
     add("Words you typed", typed);
     return out;
   }, [notes, lastPartnerLine, pack, typed]);
@@ -125,7 +127,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   // Opened by a press (not open from the start for someone who reads key words): bring the picker into view in a tray that scrolls.
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (presses > 0 && open) panel.current?.scrollIntoView?.({ block: "nearest" });
+    if (presses > 0 && open) panel.current?.scrollIntoView?.({ block: "start" });
     // Only a new press: the picker coming open by itself must not move the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presses]);
@@ -309,6 +311,31 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                 That is four words. Remove one to add another.
               </p>
             )}
+            {/* Always in reach: the picker's actions stay at the bottom edge of the tray while the words scroll. */}
+            <div ref={strip} style={{ bottom: pinOffset }} className="sticky z-[5] order-last flex flex-col gap-2 border-t-2 border-edge bg-surface pb-2 pt-2 max-lg:shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.18)]">
+              <p aria-live="polite" className="sr-only">
+                {picked.length ? `Your words: ${asIs}` : "Pick up to four words."}
+              </p>
+              <p aria-hidden="true" className="text-label text-muted max-sm:[@media(height<700px)]:hidden">
+                {picked.length ? <>Your words: <span className="font-bold text-ink">{asIs}</span></> : "Pick up to four words."}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden`}>
+                  <Sparkle aria-hidden="true" size={20} weight="bold" />
+                  {status === "loading" ? "Making…" : "Make sentences"}
+                </button>
+                <button
+                  type="button"
+                  disabled={picked.length === 0}
+                  onClick={() => say(asIs, false)}
+                  style={sized}
+                  className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
+                  Speak my words
+                </button>
+              </div>
+            </div>
             {status === "done" && sentences.length === 0 && <p className="text-body text-ink">{NO_SENTENCES}</p>}
             {status === "failed" && <p className="text-body text-ink">{failure}</p>}
             {(sentences.length > 0 || status === "done" || status === "failed") && (
@@ -331,28 +358,6 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                 )}
               </ol>
             )}
-            {/* Always in reach: the picker's actions stay at the bottom edge of the tray while the words scroll. */}
-            <div ref={strip} style={{ bottom: pinOffset }} className="sticky z-[5] max-sm:[@media(height<560px)]:static flex flex-col gap-2 border-t-2 border-edge bg-surface pb-2 pt-2 max-lg:shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.18)]">
-              <p aria-live="polite" className="text-label text-muted max-sm:[@media(height<700px)]:hidden">
-                {picked.length ? <>Your words: <span className="font-bold text-ink">{asIs}</span></> : "Pick up to four words."}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap max-sm:[@media(height<700px)]:px-2 max-sm:[@media(height<700px)]:text-label`}>
-                  <Sparkle aria-hidden="true" size={20} weight="bold" />
-                  {status === "loading" ? "Making…" : "Make sentences"}
-                </button>
-                <button
-                  type="button"
-                  disabled={picked.length === 0}
-                  onClick={() => say(asIs, false)}
-                  style={sized}
-                  className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap max-sm:[@media(height<700px)]:px-2 max-sm:[@media(height<700px)]:text-label rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
-                  Speak my words
-                </button>
-              </div>
-            </div>
           </div>
         )}
       </div>

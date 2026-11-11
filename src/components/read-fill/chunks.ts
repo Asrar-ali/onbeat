@@ -1,11 +1,13 @@
 /** A reading split into short parts for a tired reader: at most two sentences, and never a long run of words, in each. */
-const SENTENCE_END = /(?<=[.!?])\s+/;
+/** Sentence ends, closing quotes and brackets included. No lookbehind: older Safari does not run it. */
+const SENTENCE_END = /([.!?]+["')\]]*)\s+/g;
+const BREAK = "|~|";
 const MAX_WORDS = 36;
 
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 export function chunkPlain(plain: string, perChunk = 2): string[] {
-  const sentences = plain.replace(/\s+/g, " ").trim().split(SENTENCE_END).filter(Boolean);
+  const sentences = plain.replace(/\s+/g, " ").trim().replace(SENTENCE_END, `$1${BREAK}`).split(BREAK).filter(Boolean);
   const out: string[] = [];
   let current: string[] = [];
   for (const sentence of sentences) {

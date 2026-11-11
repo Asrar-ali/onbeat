@@ -52,13 +52,18 @@ test.describe("Words picker", () => {
           const make = group.getByRole("button", { name: "Make sentences" });
           const speak = group.getByRole("button", { name: "Speak my words" });
           await page.screenshot({ path: `${shots}/after-words-${theme}-${view.name}-${size.name}.png` });
-          // With big text or the keyboard up, the tray is taken up by the type row (the conversation screen's own layout):
+          // With big text, the tray is taken up by the type row (the conversation screen's own layout):
           // the actions are then reached by scrolling, not pinned. Otherwise they are always in view.
-          const constrained = size.name !== "100" || view.height < 560;
+          const constrained = size.name !== "100";
           if (!constrained) {
             await expect(make).toBeInViewport();
             await expect(speak).toBeInViewport();
-            await group.getByRole("button", { name: "pain", exact: true }).click();
+            const pain = group.getByRole("button", { name: "pain", exact: true });
+            if (view.height < 560) {
+              // The tray is mostly pinned bars here: focus brings the chip into the clear part (its scroll margin), and Space picks it.
+              await pain.focus();
+              await page.keyboard.press("Space");
+            } else await pain.click();
             await expect(make).toBeEnabled();
             await expect(make).toBeInViewport();
             await expect(speak).toBeInViewport();

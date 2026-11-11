@@ -18,6 +18,10 @@ describe("chunkPlain", () => {
     expect(chunkPlain(`${long("A")} ${long("B")}`)).toHaveLength(2);
   });
 
+  it("splits after closing quotes and brackets, and keeps a final piece with no full stop", () => {
+    expect(chunkPlain('He said "stop." Then he left (quickly). Bring this letter', 1)).toEqual(['He said "stop."', "Then he left (quickly).", "Bring this letter"]);
+  });
+
   it("returns nothing for blank text", () => {
     expect(chunkPlain("   ")).toEqual([]);
   });
