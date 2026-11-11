@@ -22,14 +22,16 @@ export function contentSecurityPolicy({ development = false }: CspOptions = {}):
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     // 'wasm-unsafe-eval' lets the ONNX runtime compile WebAssembly; it does not allow eval().
-    "script-src": ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", ...RUNTIME_HOSTS, ...(development ? ["'unsafe-eval'"] : [])],
+    // blob: the ONNX runtime starts its threads from scripts it builds in the page (seen blocked in a live run without it).
+    "script-src": ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", "blob:", ...RUNTIME_HOSTS, ...(development ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:"],
     "font-src": ["'self'", "data:"],
     // Spoken clips are decoded from blobs and played through Web Audio.
     "media-src": ["'self'", "blob:", "data:"],
     // Same-origin API and SSE, model downloads, the ONNX runtime's wasm.
-    "connect-src": ["'self'", "blob:", "data:", ...MODEL_HOSTS, ...RUNTIME_HOSTS],
+    // In development Next's hot reload uses a websocket.
+    "connect-src": ["'self'", "blob:", "data:", ...MODEL_HOSTS, ...RUNTIME_HOSTS, ...(development ? ["ws:"] : [])],
     // The model workers are same-origin modules; the runtime may start helper workers from blobs.
     "worker-src": ["'self'", "blob:"],
     "manifest-src": ["'self'"],

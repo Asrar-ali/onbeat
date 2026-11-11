@@ -22,6 +22,12 @@ describe("security headers", () => {
     expect(directive(csp(true), "script-src")).toContain("'unsafe-eval'");
   });
 
+  it("lets the model runtime start its threads from blob scripts, and hot reload connect in development only", () => {
+    expect(directive(csp(), "script-src")).toContain("blob:");
+    expect(directive(csp(), "connect-src")).not.toContain("ws:");
+    expect(directive(csp(true), "connect-src")).toContain("ws:");
+  });
+
   it("connects to its own origin and the model hosts only", () => {
     const connect = directive(csp(), "connect-src");
     expect(connect).toEqual(expect.arrayContaining(["'self'", "https://huggingface.co", "https://*.hf.co", "https://cdn.jsdelivr.net"]));
