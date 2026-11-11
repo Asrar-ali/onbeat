@@ -17,7 +17,8 @@ import { AbilityFields } from "./ability-setup";
 import { EmergencyEditor } from "./emergency-editor";
 import { holdLine } from "./floor-bar";
 import type { MetricsSummary } from "@/lib/metrics/derive";
-import type { EngineChoice } from "@/lib/voice/choices";
+import type { EngineChoice, VoiceChoice } from "@/lib/voice/choices";
+import { ElevenLabsVoiceSettings } from "./elevenlabs-voice-settings";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { SiteLinks } from "./site-footer";
 import { secondaryButton } from "./ui";
@@ -166,6 +167,9 @@ interface Props {
   /** Where the voice is made; missing means OnBeat's voice service. */
   voiceEngine?: EngineChoice;
   onVoice?: () => void;
+  /** The open profile's voice and a way to save it from here (for the ElevenLabs voice list). */
+  voiceChoice?: VoiceChoice;
+  onVoiceChoice?: (choice: VoiceChoice) => void;
   onTheme: (theme: ThemeChoice) => void;
   onDigitKeys: (on: boolean) => void;
   onCloudCaptions: (on: boolean) => void;
@@ -204,6 +208,8 @@ export function SettingsPanel({
   voiceBasic,
   voiceEngine = "server",
   onVoice,
+  voiceChoice,
+  onVoiceChoice,
   onTheme,
   onDigitKeys,
   onCloudCaptions,
@@ -273,6 +279,7 @@ export function SettingsPanel({
             </p>
           </div>
         )}
+        {voiceChoice && onVoiceChoice && <ElevenLabsVoiceSettings choice={voiceChoice} onChange={onVoiceChoice} />}
         <div
           role="group"
           aria-labelledby="floor-tone-legend"
@@ -501,7 +508,7 @@ export function SettingsPanel({
               ability={ability}
             />
           )}
-          <WhatLeavesDevice voice={voiceEngine} />
+          <WhatLeavesDevice voice={voiceEngine} elevenlabs={Boolean(voiceChoice?.custom)} />
         </SettingsGroup>
         <SettingsGroup>
           <section

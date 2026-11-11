@@ -15,6 +15,8 @@ interface Props extends PrivacyChoices {
   open: boolean;
   /** Where the voice is made; the sheet says whether it leaves the device. Default: the voice service. */
   voiceEngine?: EngineChoice;
+  /** The voice is one from ElevenLabs. */
+  elevenlabs?: boolean;
   /** The two choices, saved. Nothing has changed before this. */
   onConfirm: (choices: PrivacyChoices) => void;
   /** Closed without saving. */
@@ -26,16 +28,16 @@ interface Props extends PrivacyChoices {
  * elsewhere. They start as they are now (off for someone who never chose); nothing changes, and
  * nothing is heard, until Save and listen.
  */
-export function PrivacySheet({ open, onClose, onConfirm, cloudCaptions, learning, voiceEngine }: Props) {
+export function PrivacySheet({ open, onClose, onConfirm, cloudCaptions, learning, voiceEngine, elevenlabs }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title="Before you listen" closeLabel="Close privacy choices">
       {/* Mounted only while open, so it starts from the saved choices each time. */}
-      <Choices cloudCaptions={cloudCaptions} learning={learning} voiceEngine={voiceEngine} onConfirm={onConfirm} />
+      <Choices cloudCaptions={cloudCaptions} learning={learning} voiceEngine={voiceEngine} elevenlabs={elevenlabs} onConfirm={onConfirm} />
     </Sheet>
   );
 }
 
-function Choices({ cloudCaptions, learning, voiceEngine, onConfirm }: PrivacyChoices & Pick<Props, "onConfirm" | "voiceEngine">) {
+function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, onConfirm }: PrivacyChoices & Pick<Props, "onConfirm" | "voiceEngine" | "elevenlabs">) {
   const [captions, setCaptions] = useState(cloudCaptions);
   const [notes, setNotes] = useState(learning);
   return (
@@ -78,7 +80,7 @@ function Choices({ cloudCaptions, learning, voiceEngine, onConfirm }: PrivacyCho
         </p>
       </div>
       <p className="text-label text-muted">{REPLIES_HINT}</p>
-      <p className="text-label text-muted">{yourVoiceSheetHint(voiceEngine)}</p>
+      <p className="text-label text-muted">{yourVoiceSheetHint(voiceEngine, elevenlabs)}</p>
       <button type="submit" className={primaryButton}>
         Save and listen
       </button>

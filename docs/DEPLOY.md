@@ -72,6 +72,7 @@ At least one of these is required for replies to work: a Groq key, Cloudflare cr
 
 | Variable | Required | Default | Breaks without it |
 |---|---|---|---|
+| `ELEVENLABS_API_KEY` | No | none | The operator's ElevenLabs key (server only, never sent to the browser). With it, Settings lists the account's voices (including a cloned voice) and a person can pick one per profile; lines are streamed from ElevenLabs (`eleven_flash_v2_5`, or `ELEVENLABS_MODEL`), count toward `DAILY_SPEAK_CAP`, and fall back to the person's OnBeat voice if ElevenLabs fails. Never called in private mode. Set it with the voice-clone consent and retention checks in LAUNCH-CHECKLIST.md. |
 | `MODAL_SPEAK_URL` | No | none | The Chatterbox voices. Every line uses the backup voice (Kokoro in the browser, then the device voice). |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | With the URL | none | Same. Make a proxy token in Modal, Settings, Proxy Auth Tokens. |
 
@@ -121,6 +122,7 @@ Set to `1` and redeploy; the endpoint answers 503 `{"error":"paused"}` until rem
 |---|---|
 | `SUGGEST_DISABLED` | Replies, warm-up and keywords (`/api/suggest`, `/api/warm`, `/api/keywords`) |
 | `SPEAK_DISABLED` | Chatterbox voice lines |
+| `ELEVENLABS_DISABLED` | ElevenLabs voices: `/api/voices` answers 503 paused and lines go to the OnBeat voice instead. Other voice lines keep working. |
 | `AGENT_DISABLED` | Agent turns and document reading |
 | `ASSIST_DISABLED` | The chat assistant (`/api/assist`) |
 | `LEARN_DISABLED` | Learning from what you say (`/api/learn`) and notes from a document (`/api/notes-from-document`) |

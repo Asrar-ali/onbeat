@@ -124,7 +124,7 @@ describe("speakViaServer", () => {
     vi.stubGlobal("fetch", fetchMock);
     await browser.speakViaServer({ text: "Hi", voice: "eleven:21m00Tcm4TlvDq8ikWAM", speed: 1 }, new AbortController().signal);
     await browser.speakViaServer(req, new AbortController().signal);
-    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Record<string, unknown>);
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string) as Record<string, unknown>);
     expect(bodies[0].fallback).toBe("m_gb_calm");
     expect("fallback" in bodies[1]).toBe(false);
   });

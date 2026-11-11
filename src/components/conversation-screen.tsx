@@ -70,7 +70,7 @@ import { guardReactions } from "@/lib/suggest/guard";
 import type { Note, Reply } from "@/lib/types";
 import { warmLanguageModel } from "@/lib/llm-warm";
 import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } from "@/lib/voice/browser";
-import { describeVoice, engineOf, speedValue, voiceId, type VoiceChoice } from "@/lib/voice/choices";
+import { describeVoice, engineOf, speakVoice, speedValue, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { VoiceSource } from "@/lib/voice/messages";
 import type { AgentHostState } from "./ask/agent-host";
@@ -387,7 +387,7 @@ function Screen() {
 
   // Every spoken line uses the open profile's (or demo's) voice.
   const currentChoice = demo ? demo.voice : profileVoice(registry?.active());
-  const voiceKey = `${voiceId(currentChoice)}|${speedValue(currentChoice)}`;
+  const voiceKey = `${speakVoice(currentChoice)}|${speedValue(currentChoice)}`;
   useEffect(() => {
     setCurrentVoice(demo ? demo.voice : profileVoice(registry?.active()));
     // `view`: the voice pickers try an engine out as it is picked; leaving one puts the saved choice back.
@@ -982,6 +982,20 @@ function Screen() {
     resetFocusToTop();
   };
 
+  /** Saves the voice from Settings without leaving it (the ElevenLabs list). */
+  const saveVoiceInPlace = async (choice: VoiceChoice) => {
+    if (!registry || !activeProfile) return;
+    try {
+      await registry.setVoice(activeProfile.id, choice);
+    } catch {
+      dispatch({ type: "notice", text: SAVE_FAILED });
+      return;
+    }
+    setCurrentVoice(choice);
+    bumpProfiles();
+    announce("Voice saved");
+  };
+
   const profiles = registry?.list() ?? [];
   const showMenu = view !== "loading" && (profiles.length > 0 || demo !== null);
   /** The Emergency button is on every main screen once a profile (or a demo) is open, never on setup or the demo picker. */
@@ -1247,7 +1261,7 @@ function Screen() {
               readAloud={(text) => {
                 if (!voice) return false;
                 // A rejected sample means nothing was said; the summary is on the screen either way.
-                voice.sample(text, { voice: voiceId(currentChoice), speed: speedValue(currentChoice) }).catch(() => {});
+                voice.sample(text, { voice: speakVoice(currentChoice), speed: speedValue(currentChoice) }).catch(() => {});
                 return true;
               }}
               stopReading={stop}
@@ -1472,6 +1486,7 @@ function Screen() {
         onClose={() => setPrivacyOpen(false)}
         onConfirm={confirmPrivacy}
         voiceEngine={engineOf(currentChoice)}
+        elevenlabs={Boolean(currentChoice.custom) && engineOf(currentChoice) === "server"}
         cloudCaptions={settings.cloudCaptions}
         learning={settings.learning}
       />
@@ -1499,6 +1514,8 @@ function Screen() {
         voiceLabel={settingsVoice ? describeVoice(settingsVoice) : undefined}
         voiceEngine={engineOf(currentChoice)}
         voiceBasic={voiceMode === "basic"}
+        voiceChoice={settingsVoice ?? undefined}
+        onVoiceChoice={settingsVoice ? saveVoiceInPlace : undefined}
         onVoice={
           settingsVoice
             ? () => {

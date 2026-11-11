@@ -18,19 +18,21 @@ export const LEARNING_HINT =
 export const REPLIES_HINT = `Each time replies are asked for, OnBeat's server passes to its AI service what the other person just said, the last ${HISTORY_TURNS} turns of the conversation (both of you), what you have typed, a line about the situation (the day and time of day, the place, and the name of the person you are talking with, when you have set them), the few notes that match, and a few of your saved phrases as style examples. It asks while the other person talks and while you type, and the AI service drafts three replies.`;
 
 /** What happens to each spoken line, by where the person's voice is made (Settings, "What leaves this device"). */
-export function yourVoiceHint(engine: EngineChoice = "server"): string {
+export function yourVoiceHint(engine: EngineChoice = "server", elevenlabs = false): string {
   switch (engine) {
     case "device":
       return "Each line you speak is made by this device's built-in voice. Nothing is sent.";
     case "on-device-ai":
       return "Each line you speak is made on this device by a voice downloaded once. Nothing is sent.";
     default:
-      return "Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.";
+      return elevenlabs
+        ? "Each line you speak is sent through OnBeat's server to ElevenLabs, which makes the audio in the voice you picked. OnBeat doesn't store or log it. ElevenLabs handles it under its own terms and the operator's account. If ElevenLabs can't speak, your OnBeat voice does, through the voice service."
+        : "Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.";
   }
 }
 
 /** The same in one sentence for the first-Listen sheet. */
-export function yourVoiceSheetHint(engine: EngineChoice = "server"): string {
+export function yourVoiceSheetHint(engine: EngineChoice = "server", elevenlabs = false): string {
   const list = "The full list is in Settings, under What leaves this device.";
   switch (engine) {
     case "device":
@@ -38,7 +40,7 @@ export function yourVoiceSheetHint(engine: EngineChoice = "server"): string {
     case "on-device-ai":
       return `Your voice is made on this device, so nothing is sent for it. ${list}`;
     default:
-      return `Your voice also goes through OnBeat's server. ${list}`;
+      return elevenlabs ? `Your voice also goes through OnBeat's server to ElevenLabs. ${list}` : `Your voice also goes through OnBeat's server. ${list}`;
   }
 }
 
@@ -77,10 +79,11 @@ export const SERVICE_FOR_ENV: Record<string, string> = {
   UPSTASH_REDIS_REST_URL: "Upstash",
   UPSTASH_REDIS_REST_TOKEN: "Upstash",
   SENTRY_DSN: "Sentry",
+  ELEVENLABS_API_KEY: "ElevenLabs",
 };
 
 const SERVICES_SENTENCE =
-  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal.";
+  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal. If the operator set up ElevenLabs and you pick one of its voices, that voice is made by ElevenLabs.";
 
 /**
  * Every way words or sound leave the device, in plain sentences: the rows of "What leaves this device" in
@@ -88,18 +91,18 @@ const SERVICES_SENTENCE =
  * Suggested notes and Clearer captions paragraphs; if one of those changes, this does too. A feature that
  * sends something new adds its row here.
  */
-export const leavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true): [feature: string, sentence: string][] =>
-  allLeavesDeviceItems(voice).filter(([feature]) => studyJoinable || feature !== "Research study");
+export const leavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs = false): [feature: string, sentence: string][] =>
+  allLeavesDeviceItems(voice, elevenlabs).filter(([feature]) => studyJoinable || feature !== "Research study");
 
 /** `studyJoinable` false leaves out the Research study row: no study can be joined, so there is nothing to describe. */
-const allLeavesDeviceItems = (voice: EngineChoice): [feature: string, sentence: string][] => [
+const allLeavesDeviceItems = (voice: EngineChoice, elevenlabs: boolean): [feature: string, sentence: string][] => [
   ["Captions", "They are made on this device from the microphone. The sound stays here unless Clearer captions is on."],
   [
     "Clearer captions",
     "Off until you turn it on, and off while a conversation is off the record. When the other person finishes speaking, the audio of that line goes through OnBeat's server to Deepgram, on Cloudflare. It isn't stored or logged.",
   ],
   ["Replies", REPLIES_HINT],
-  ["Your voice", yourVoiceHint(voice)],
+  ["Your voice", yourVoiceHint(voice, elevenlabs)],
   [
     "Words",
     "Only when you use Words. The one to four words you pick or type, the last thing the other person said, a few notes, the situation pack and how short to keep the sentences go through OnBeat's server to the AI service, which writes up to three sentences. You choose which one to say.",
