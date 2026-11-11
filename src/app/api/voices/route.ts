@@ -10,7 +10,8 @@ const limiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
  */
 export async function GET(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return json({ error: "forbidden" }, 403);
-  if (!limiter.check(clientIp(request))) return json({ error: "rate_limited" }, 429);
+  if (!limiter.check(clientIp(request)))
+    return json({ error: "rate_limited" }, 429);
   if (!elevenLabsOn()) return json({ error: "unconfigured" }, 503);
   const voices = await listVoices();
   if (!voices) return json({ error: "unavailable" }, 503);
