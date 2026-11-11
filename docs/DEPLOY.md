@@ -28,7 +28,7 @@ Set them in Vercel under Project Settings, Environment Variables (see section 3)
 | `SESSION_SECRET` | Yes in production | none (a random one per restart in development) | 32 or more random characters: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Same value on every instance. | Every `/api` request is refused and `/api/health` answers 503. Changing it signs everyone out of their session (replies work again after one reload). |
 | `DAILY_SUGGEST_CAP` | No | 1500 | whole number | Nothing; it only sets how many `/api/suggest` requests one session may make per day. |
 | `DAILY_SPEAK_CAP` | No | 600 | whole number | Same, for voice lines (`/api/speak`); voice warm-up calls (`/api/speak?warm=1`) have a per-minute limit only. |
-| `DAILY_AGENT_CAP` | No | 200 | whole number | Same, for `/api/agent` turns only. |
+| `DAILY_AGENT_CAP` | No | 300 | whole number | Same, for `/api/agent` turns only. |
 | `DAILY_KEYWORDS_CAP` | No | 600 | whole number | Same, for `/api/keywords`. |
 | `DAILY_DOCUMENT_CAP` | No | 60 | whole number | Same, for `/api/document` (the assistant reading a document). |
 | `DAILY_ASSIST_CAP` | No | 100 | whole number | Same, for `/api/assist`. |
@@ -36,6 +36,13 @@ Set them in Vercel under Project Settings, Environment Variables (see section 3)
 | `DAILY_NOTES_CAP` | No | 30 | whole number | Same, for `/api/notes-from-document`. |
 | `DAILY_TRANSCRIBE_CAP` | No | 2000 | whole number | Same, for `/api/transcribe` (clearer captions). |
 | `DAILY_FEEDBACK_CAP` | No | 5 | whole number | Same, for feedback messages. |
+| `GLOBAL_DAILY_SUGGEST` | No | 30000 | whole number; `0` = no global limit | Nothing; the deployment-wide total of `/api/suggest` requests per UTC day, shared by every session. When it is reached the route answers 429 `daily_cap` to everyone until 00:00 UTC. |
+| `GLOBAL_DAILY_SPEAK` | No | 12000 | same | Same, for `/api/speak` (not the wake-up). |
+| `GLOBAL_DAILY_AGENT_STEPS` | No | 6000 | same | Same, for `/api/agent`, counted per model step like the session cap. |
+| `GLOBAL_DAILY_DOCUMENT` | No | 1200 | same | Same, for `/api/document`. |
+| `GLOBAL_DAILY_TRANSCRIBE` | No | 40000 | same | Same, for `/api/transcribe`. |
+| `GLOBAL_DAILY_OTHER` | No | 16000 | same | Same, for `/api/keywords`, `/api/assist`, `/api/learn` and `/api/notes-from-document` together. |
+| `ACCESS_CODE` | No | unset (open) | any string you give participants, 8 or more characters, not reused anywhere | Nothing when unset. When set, no session is issued until the visitor enters the code on a full-screen card; the API answers 401 `access_code` until then. Changing it signs everyone out and asks for the new code. `/p/<code>` (the partner view) and `/api/health` stay public. See "Access code" below. |
 | `NEXT_PUBLIC_LEGAL_REVIEWED` | No | unset | `1` or `true` | Nothing. Unset keeps the "Draft — needs legal review" banner on About, Privacy, Terms and Safety. Set it only after a lawyer has reviewed those pages. Build-time. |
 | `PARTNER_RELAY` | No | `upstash` if both Upstash variables are set, else `memory` | `memory` or `upstash` | Nothing. `memory` forces in-memory rooms. |
 
@@ -166,6 +173,10 @@ Function limits and what the code does about them:
 - **Streaming.** Replies and the assistant stream. Nothing in front of the app (a proxy or a CDN rule) may buffer responses.
 - **Service worker.** `public/sw.js` caches the page for offline use; `/api` is never cached. A new deploy is picked up on the next visit.
 
+### Access code (optional gate for a pilot)
+
+Set `ACCESS_CODE` (8 or more characters) on a pilot deployment and give it to the participants. Pages still load, so the app and Emergency work offline and before the code is entered. No session is issued until the code is entered: the browser shows a full-screen "Enter your access code" card (the API answers 401 `{"error":"access_code"}`), and on the right code `POST /api/access` sets the usual signed session cookie with a flag that is bound to an HMAC of the code. The code is entered once per device (the cookie lasts 7 days and renews with use). Tries are limited to 10 per address per 10 minutes, the compare takes constant time, only this site can post to it, and the code is never logged or stored. Changing `ACCESS_CODE` (or `SESSION_SECRET`) signs everyone out; they enter the new code. The partner page (`/p/<code>`, its key is its credential) and `/api/health` stay public. Emergency (device voice and the call link) is on the card, so it works with no code. Unset means open, as before. The try limit is counted in Upstash when set, else per instance (see above).
+
 ### Upstash for the partner view and shared limits
 
 1. Create a free database at upstash.com (Redis, regional, same area as your Vercel region). No card is needed for the free tier.
@@ -219,6 +230,21 @@ The router ranks Groq and Cloudflare first for the quick jobs (cost 0), so with 
 - Upstash: the free tier covers a pilot (every API request makes one or two small Redis calls).
 
 ### How the caps bound the spend
+
+**Two layers.** Each session has its own daily caps (below). On top of them, each group of paid routes has a **deployment-wide daily budget** that every session shares (`GLOBAL_DAILY_*`, see the table above). A request must pass the session cap first; only a request the session accepted spends from the global budget, so a request refused by the minute limit or the session cap costs the budget nothing, and the agent's first step is counted once in each, never twice. When a group's budget is used up, its routes answer 429 `{"error":"daily_cap"}` to everyone (the app already shows its "used up for today" message) until the UTC day rolls over at 00:00 UTC. Emergency, the floor lines and typing-to-speak with the device voice never call these routes. The wake-up (`/api/speak?warm=1`), `/api/voices`, `/api/warm`, partner, report, feedback and health have no global budget (free or tiny).
+
+| Group | Variable | Default | Sized as |
+|---|---|---|---|
+| Replies | `GLOBAL_DAILY_SUGGEST` | 30,000 | 20 x the 1,500 session cap |
+| Voice | `GLOBAL_DAILY_SPEAK` | 12,000 | 20 x 600 |
+| Agent model steps | `GLOBAL_DAILY_AGENT_STEPS` | 6,000 | 20 x 300 |
+| Documents | `GLOBAL_DAILY_DOCUMENT` | 1,200 | 20 x 60 |
+| Captions | `GLOBAL_DAILY_TRANSCRIBE` | 40,000 | 20 x 2,000 |
+| Other (keywords 600, assist 100, learn 100, notes 30) | `GLOBAL_DAILY_OTHER` | 16,000 | 20 x about 830 |
+
+The defaults are for a pilot of about 20 people: every participant could use a whole session allowance and still not hit the total, while a bot network that makes thousands of sessions hits it. Raise them for a bigger group, or set one to `0` to remove that limit. The counts are kept in Upstash when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set (shared by every instance, and the costly groups pause with 503 if Upstash is down); **without Upstash they are kept in each server instance's own memory**, so on Vercel (many instances) the real total can be several times the number, and a restart resets it. Use Upstash for any shared deployment. The budget is per UTC day (an evening in Ontario falls on the next UTC day), so across a midnight boundary a day's worst case can be used twice in 24 hours.
+
+**Worst case with the global budget.** At the assumed prices below, the total is bounded by replies 30,000 x $0.0048 = $144, agent 6,000 steps x $0.0495 = $297, documents 1,200 x $0.075 = $90 and other 16,000 x up to $0.008 = $128: about **$660 per UTC day** for everything priced, whatever the number of sessions or addresses (voice and captions are not priced here, but are bounded the same way). That replaces the per-hour figure of about $880 further down, which grew with every new session; the figures below are per session. Still set a spend limit in each provider console.
 
 Which routes have a daily cap, exactly as the code does today (`src/lib/server/quota.ts`):
 

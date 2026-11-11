@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Atkinson_Hyperlegible_Next } from "next/font/google";
+import { AccessGate } from "@/components/access-gate";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { ErrorReporter } from "@/components/error-reporter";
 import { SwRegister } from "@/components/sw-register";
@@ -41,7 +42,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a href="#replies" className="skip-link">
           Skip to replies
         </a>
-        <ErrorBoundary emergency>{children}</ErrorBoundary>
+        <AccessGate>
+          <ErrorBoundary emergency>{children}</ErrorBoundary>
+        </AccessGate>
         <ErrorReporter />
         <SwRegister />
       </body>

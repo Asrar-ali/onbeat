@@ -24,6 +24,21 @@ describe("openHandoff", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it.each(["javascript:alert(1)", " javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<script>1</script>", "https://evil.example/", "http://evil.example/", "vbscript:x", "file:///etc/passwd", "//evil.example", "sms", ""])(
+    "never opens %j: only sms:, tel: and mailto: links are opened",
+    async (href) => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      for (const kind of ["sms", "email", "call"] as const) expect(await openHandoff({ kind, href, title: "T", text: "Hi" })).toBe("failed");
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens those three schemes however they are capitalised", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    for (const href of ["SMS:0412345678", "Tel:0412345678", "MAILTO:a@b.com"]) expect(await openHandoff({ kind: "sms", href, title: "T", text: "Hi" })).toBe("opened");
+    expect(open).toHaveBeenCalledTimes(3);
+  });
+
   it("uses the share sheet when there is one; closing it is not a failure", async () => {
     const share = vi.fn().mockRejectedValue(new DOMException("closed", "AbortError"));
     Object.defineProperty(navigator, "share", { value: share, configurable: true });

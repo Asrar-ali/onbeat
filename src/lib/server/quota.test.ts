@@ -37,8 +37,8 @@ describe("checkQuota", () => {
     const id = fresh();
     expect(await checkQuota("suggest", id, { env: UPSTASH, fetchImpl: up.fetchImpl })).toBe("ok");
 
-    // One round trip per counter, sent to the REST pipeline with the token.
-    expect(up.calls).toHaveLength(2);
+    // One round trip per counter (minute, session day, deployment day), sent to the REST pipeline with the token.
+    expect(up.calls).toHaveLength(3);
     for (const call of up.calls) {
       expect(call.url).toBe("https://eu1-example-1234.upstash.io/pipeline");
       expect(call.init.method).toBe("POST");
@@ -52,7 +52,7 @@ describe("checkQuota", () => {
     expect(sets.map((s) => s[3] + s[4])).toEqual(expect.arrayContaining(["EX60", "EX86400"]));
     // Counts live in Upstash: the same id sees the same count from a second call.
     expect(await checkQuota("suggest", id, { env: UPSTASH, fetchImpl: up.fetchImpl })).toBe("ok");
-    expect([...up.counts.values()].sort()).toEqual([2, 2]);
+    expect([...up.counts.values()].sort()).toEqual([2, 2, 2]);
   });
 
   it("answers from the Upstash counts: per-minute and daily limits", async () => {

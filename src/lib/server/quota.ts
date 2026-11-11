@@ -5,7 +5,7 @@
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "voices" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip" | "feedback" | "report" | "health";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "voices" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip" | "feedback" | "report" | "health" | "access";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -37,6 +37,8 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   report: 20,
   // The health page is public and cheap, counted per address (an uptime monitor asks every minute or so).
   health: 60,
+  // Entering the access code. The real limit is 10 per 10 minutes per address (see guard.ts); this is the least a route may declare.
+  access: 10,
 };
 
 const DAILY_DEFAULTS = {
@@ -68,6 +70,61 @@ const DAILY_ENV = {
   transcribe: "DAILY_TRANSCRIBE_CAP",
 } as const;
 type CappedRoute = keyof typeof DAILY_DEFAULTS;
+
+/**
+ * The deployment-wide daily budget: one total per group of paid routes, shared by every session. The
+ * defaults are sized for a pilot of about 20 people, roughly 20 times one session's daily cap (so every
+ * participant could use a whole allowance); `0` in the variable removes the limit.
+ *   suggest 30000 (20 x 1500), speak 12000 (20 x 600), agent 6000 model steps (20 x 300),
+ *   document 1200 (20 x 60), transcribe 40000 (20 x 2000),
+ *   other 16000 (keywords 600 + assist 100 + learn 100 + notes 30, about 830, times 20).
+ */
+export type GlobalGroup = "suggest" | "speak" | "agent" | "document" | "transcribe" | "other";
+const GLOBAL_DEFAULTS: Record<GlobalGroup, number> = { suggest: 30_000, speak: 12_000, agent: 6_000, document: 1_200, transcribe: 40_000, other: 16_000 };
+const GLOBAL_ENV: Record<GlobalGroup, string> = {
+  suggest: "GLOBAL_DAILY_SUGGEST",
+  speak: "GLOBAL_DAILY_SPEAK",
+  agent: "GLOBAL_DAILY_AGENT_STEPS",
+  document: "GLOBAL_DAILY_DOCUMENT",
+  transcribe: "GLOBAL_DAILY_TRANSCRIBE",
+  other: "GLOBAL_DAILY_OTHER",
+};
+
+/** The budget group a route spends from, or null when it has none (free or tiny routes). */
+export function globalGroup(route: QuotaRoute): GlobalGroup | null {
+  switch (route) {
+    case "suggest":
+    case "speak":
+    case "agent":
+    case "document":
+    case "transcribe":
+      return route;
+    case "keywords":
+    case "assist":
+    case "learn":
+    case "notes-from-document":
+      return "other";
+    default:
+      return null;
+  }
+}
+
+/** The group's daily total: the variable if it is a whole number (0 = no limit, returned as null), else the default. */
+export function globalDailyCap(group: GlobalGroup, env: Env = process.env): number | null {
+  const value = env[GLOBAL_ENV[group]];
+  const n = value === undefined || value === "" ? NaN : Number(value);
+  if (n === 0) return null;
+  return Number.isInteger(n) && n >= 1 ? n : GLOBAL_DEFAULTS[group];
+}
+
+/** Counts one more use against the group's total for today (UTC); false when the total is already reached. */
+async function withinGlobalBudget(route: QuotaRoute, store: CounterStore, env: Env, now: number): Promise<boolean> {
+  const group = globalGroup(route);
+  const cap = group === null ? null : globalDailyCap(group, env);
+  if (group === null || cap === null) return true;
+  const day = new Date(now).toISOString().slice(0, 10);
+  return (await store.incr(`onbeat:gday:${group}:${day}`, DAY_S)) <= cap;
+}
 
 const MINUTE_S = 60;
 const DAY_S = 86_400;
@@ -226,6 +283,8 @@ export function quotaRoute(url: URL): QuotaRoute | null {
       return "report";
     case "/api/health":
       return "health";
+    case "/api/access":
+      return "access";
     default:
       return path !== null && PARTNER_ROOM_PATH.test(path) ? "partner-room" : null;
   }
@@ -241,7 +300,7 @@ export type QuotaResult = "ok" | "rate_limited" | "daily_cap" | "unavailable";
 export async function checkQuota(
   route: QuotaRoute,
   key: string,
-  opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore } = {},
+  opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore; now?: () => number } = {},
 ): Promise<QuotaResult> {
   const env = opts.env ?? process.env;
   const store = opts.store ?? counterStore(env, opts.fetchImpl, { failClosed: FAIL_CLOSED.has(route) });
@@ -253,6 +312,8 @@ export async function checkQuota(
     ]);
     if (perMinute > MINUTE_LIMITS[route]) return "rate_limited";
     if (cap !== null && today > cap) return "daily_cap";
+    // Only a request the session accepted spends the deployment's budget.
+    if (!(await withinGlobalBudget(route, store, env, (opts.now ?? Date.now)()))) return "daily_cap";
     return "ok";
   } catch (err) {
     if (err instanceof QuotaUnavailable) return "unavailable";
@@ -264,12 +325,13 @@ export async function checkQuota(
  * Charges one more model step to the agent's day. The request itself already paid for its first step
  * (checkQuota counts a request as one), so the runtime calls this before each step after the first.
  */
-export async function chargeAgentStep(key: string, opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore } = {}): Promise<QuotaResult> {
+export async function chargeAgentStep(key: string, opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore; now?: () => number } = {}): Promise<QuotaResult> {
   const env = opts.env ?? process.env;
   const store = opts.store ?? counterStore(env, opts.fetchImpl, { failClosed: true });
   const cap = dailyCap("agent", env)!;
   try {
-    return (await store.incr(`onbeat:day:agent:${key}`, DAY_S)) > cap ? "daily_cap" : "ok";
+    if ((await store.incr(`onbeat:day:agent:${key}`, DAY_S)) > cap) return "daily_cap";
+    return (await withinGlobalBudget("agent", store, env, (opts.now ?? Date.now)())) ? "ok" : "daily_cap";
   } catch (err) {
     if (err instanceof QuotaUnavailable) return "unavailable";
     throw err;

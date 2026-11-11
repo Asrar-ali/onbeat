@@ -22,6 +22,8 @@ export const HANDOFF_OPEN: Record<Handoff["kind"], string> = {
   print: "Print it",
 };
 
+const SAFE_LINK = /^(?:sms|tel|mailto):/i;
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "onbeat";
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -64,7 +66,8 @@ export async function openHandoff(h: Handoff): Promise<HandoffResult> {
       case "sms":
       case "email":
       case "call":
-        if (!h.href) return "failed";
+        // The server builds these from checked values; this is the second check. Anything else (javascript:, data:, a web page) is never opened.
+        if (!h.href || !SAFE_LINK.test(h.href)) return "failed";
         window.open(h.href, "_self");
         return "opened";
       case "share":

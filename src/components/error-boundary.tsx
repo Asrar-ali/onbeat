@@ -19,7 +19,7 @@ interface Leave {
  * cannot be read, whatever the reason), one press to say it, and the call link that asks before it dials.
  * It must never throw itself, so everything that touches storage sits in a try.
  */
-function EmergencyFallback() {
+export function EmergencyFallback({ autoFocus = true }: { autoFocus?: boolean } = {}) {
   const say = useRef<HTMLButtonElement>(null);
   const [message, setMessage] = useState(DEFAULT_EMERGENCY_MESSAGE);
   const [ready, setReady] = useState(false);
@@ -47,8 +47,8 @@ function EmergencyFallback() {
   }, []);
   // Focus goes to the emergency button as soon as it can be pressed, so a switch mapped to Space or Enter reaches it without the scanning provider.
   useEffect(() => {
-    if (ready) say.current?.focus();
-  }, [ready]);
+    if (ready && autoFocus) say.current?.focus();
+  }, [ready, autoFocus]);
   const lang = typeof navigator === "undefined" ? "" : (navigator.language ?? "");
   return (
     <div className="flex flex-col gap-3 border-t-2 border-ink pt-4">

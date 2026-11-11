@@ -13,6 +13,8 @@ Work through this before OnBeat is offered to anyone outside the team. Tick each
 
 - [ ] `SESSION_SECRET` is set in Production and in Preview, and is a different long random value in each.
 - [ ] Vercel Deployment Protection is on for Preview deployments (Project, Settings, Deployment Protection). Otherwise anyone who finds a preview address can use your AI keys.
+- [ ] For the pilot, set `ACCESS_CODE` (8 or more characters) on Production and give it only to participants. It works alongside Deployment Protection (which guards previews; the code guards the live pilot address). Check: a fresh private window shows "Enter your access code", a wrong code shows an error, the right code opens the app, and Emergency works on the code screen.
+- [ ] The deployment-wide daily budgets (`GLOBAL_DAILY_*`) are left at their pilot defaults or set on purpose, and Upstash is configured so they are shared by every instance. Also set a spend limit in each provider console.
 - [ ] If previews must stay public, give Preview its own provider keys with low spend limits, never the Production keys.
 - [ ] The daily caps and `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` are set, so the caps are shared by every server instance.
 
