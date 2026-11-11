@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Selectable, useSelectable } from "@/harness/input/selectable";
 
 /** Opens the box for typing what the other person said. `compact` is a square + button, so the type box keeps its width on phones. */
@@ -32,6 +32,11 @@ export function TheySaidButton({ onOpen, compact = false, dense = false }: { onO
 export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) => void; onClose: (added?: boolean) => void }) {
   const [value, setValue] = useState("");
   const { register, size } = useSelectable<HTMLInputElement>({ group: "composer", order: 0 });
+  const own = useRef<HTMLInputElement | null>(null);
+  // Focus without scrolling: the box is in the pinned type row, always on screen, and the tray would otherwise scroll its replies away to "reveal" it.
+  useEffect(() => {
+    own.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <form
       className="flex flex-col gap-2 border-l-4 border-partner pl-3"
@@ -50,18 +55,23 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
       }}
     >
       {/* typing-quiet: on short screens this label and the type box's are not shown (globals.css), so swapping them moves nothing. */}
-      <label htmlFor="partner-input" className="typing-quiet text-label font-bold text-partner">
-        What they said
-      </label>
+      {/* As tall as the type row's button row, so swapping this form for the type row moves nothing: not the replies above, not a pixel (the tray would otherwise scroll to keep the focused box clear). */}
+      <div className="flex min-h-12 items-center">
+        <label htmlFor="partner-input" className="typing-quiet text-label font-bold text-partner">
+          What they said
+        </label>
+      </div>
       <div className="flex flex-wrap gap-3">
         <input
-          ref={register}
+          ref={(node) => {
+            own.current = node;
+            register(node);
+          }}
           style={size}
           id="partner-input"
           name="partner"
           type="text"
           autoComplete="off"
-          autoFocus
           placeholder="Type what the other person said…"
           value={value}
           onChange={(e) => setValue(e.target.value)}
