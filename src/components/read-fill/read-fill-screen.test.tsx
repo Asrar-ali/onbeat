@@ -97,6 +97,24 @@ describe("ReadFillScreen: reading", () => {
     expect(readAloud).toHaveBeenCalledTimes(2);
   });
 
+  it("clears 'Working out' once the reading is there, and shows main points before the long text in short parts", async () => {
+    const LONG = "You were in hospital for four days. You had a stroke on the left side. You take 500 mg of one medicine each morning. Your clinic visit is next month. Bring this letter with you.";
+    replies = [() => ndjson([
+      { t: "tool_call", id: "c1", tool: "document.read", args: {} },
+      { t: "tool_result", id: "c1", ok: true, result: { plain: LONG, keyPoints: ["Take your medicine each morning"], deadlines: ["Clinic visit next month"] } },
+      { t: "stop", reason: "done" },
+    ])];
+    const { choose } = await setup();
+    await choose();
+    await screen.findByText("Take your medicine each morning");
+    expect(screen.queryByText("Working out what it says…")).toBeNull();
+    const points = screen.getByRole("heading", { name: "Main points" });
+    const part = screen.getByRole("heading", { name: "Part 1 of 3" });
+    expect(points.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Check any medicine and doses against the original letter.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show the original" })).toBeInTheDocument();
+  });
+
   it("sends the document as untrusted text, after the person's own request", async () => {
     replies = [() => ndjson(READ)];
     const { choose } = await setup();
@@ -140,7 +158,7 @@ describe("ReadFillScreen: private mode and silence", () => {
     await quiet.choose();
     await screen.findByText(PLAIN);
     expect(quiet.readAloud).toHaveBeenCalledWith(PLAIN);
-    expect(quiet.announce).not.toHaveBeenCalledWith("Reading it to you now.");
+    expect(quiet.announce).not.toHaveBeenCalledWith("Done. Reading it to you now.");
   });
 
   it("announces the reading when it is spoken", async () => {
@@ -148,7 +166,7 @@ describe("ReadFillScreen: private mode and silence", () => {
     const loud = await setup();
     await loud.choose();
     await screen.findByText(PLAIN);
-    expect(loud.announce).toHaveBeenCalledWith("Reading it to you now.");
+    expect(loud.announce).toHaveBeenCalledWith("Done. Reading it to you now.");
   });
 });
 

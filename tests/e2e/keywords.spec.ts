@@ -32,10 +32,10 @@ test("pick a few words, make sentences, tap one to say it", async ({ page }) => 
   const audit = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(audit.violations).toEqual([]);
 
-  // Chips, then sentences, then Speak, in the order the page is read and tabbed.
+  // Chips, then Make sentences and Speak (pinned, so before the sentences for keyboard and scanning), then the sentences.
   const names = await group.getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? e.textContent?.trim()));
   expect(names.indexOf("tea")).toBeLessThan(names.indexOf("I would like some tea."));
-  expect(names.indexOf("Tea, please.")).toBeLessThan(names.indexOf("Speak my words"));
+  expect(names.indexOf("Speak my words")).toBeLessThan(names.indexOf("I would like some tea."));
 
   await expectTappable(sentence);
   await sentence.click();

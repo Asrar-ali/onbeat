@@ -7,7 +7,7 @@ import type { AbilityProfile } from "@/harness/ability/types";
 import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
 import { KEYWORD_MAX_CHARS, KEYWORDS_MAX, type KeywordsRequest } from "@/harness/keywords/protocol";
-import { chipWords } from "@/harness/keywords/vocabulary";
+import { coreGroups, wordsFromLine, wordsFromNotes } from "@/harness/keywords/vocabulary";
 import { LIMIT_MESSAGES, refusalOf } from "@/lib/limit-messages";
 import type { KeyValue } from "@/lib/profiles/kv";
 import type { Note } from "@/lib/types";
@@ -97,17 +97,37 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   const request = useRef<AbortController | null>(null);
   const hintId = useId();
 
-  const chips = useMemo(() => {
-    const base = chipWords({ notes, lastPartnerLine, pack });
-    return [...base, ...typed.filter((t) => !base.some((b) => same(b, t)))];
+  // Fixed groups keep each word in one place from one conversation to the next. What the other person just said
+  // is its own short row above them.
+  const groups = useMemo(() => {
+    const out: { label: string; words: string[] }[] = [];
+    const seen: string[] = [];
+    const fresh = (words: string[]) => words.filter((w) => w.toLowerCase() !== "words" && !seen.some((x) => same(x, w)));
+    const add = (label: string, words: string[]) => {
+      const list = fresh(words);
+      seen.push(...list);
+      if (list.length) out.push({ label, words: list });
+    };
+    const core = coreGroups(pack);
+    seen.push(...core.flatMap((g) => g.words));
+    const fromLine = fresh(wordsFromLine(lastPartnerLine));
+    seen.push(...fromLine);
+    for (const g of core) out.push(g);
+    if (fromLine.length) out.unshift({ label: "Their words", words: fromLine });
+    // Names of the people and places in the person's notes, newest first, never their own (the "about me" note holds their name and condition).
+    const own = notes.filter((n) => n.kind === "about-me").flatMap((n) => n.entities);
+    add("Names", wordsFromNotes(notes.filter((n) => n.kind !== "about-me"), 8).filter((w) => !own.some((o) => same(o, w))).slice(0, 4));
+    add("Words you typed", typed);
+    return out;
   }, [notes, lastPartnerLine, pack, typed]);
+  const chips = useMemo(() => groups.flatMap((g) => g.words), [groups]);
 
   useEffect(() => () => request.current?.abort(), []);
 
   // Opened by a press (not open from the start for someone who reads key words): bring the picker into view in a tray that scrolls.
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (presses > 0 && open) panel.current?.scrollIntoView?.({ block: "nearest" });
+    if (presses > 0 && open) panel.current?.scrollIntoView?.({ block: "start" });
     // Only a new press: the picker coming open by itself must not move the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presses]);
@@ -116,6 +136,27 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   useEffect(() => {
     if (status === "done" || status === "failed") sentenceList.current?.scrollIntoView?.({ block: "nearest" });
   }, [status, sentences]);
+
+  // The strip of actions sticks to the bottom of the tray. On a phone the type row is pinned there too, so it sits just above it.
+  const strip = useRef<HTMLDivElement>(null);
+  const [pinOffset, setPinOffset] = useState(0);
+  // How much of the tray's bottom edge is covered by pinned bars: a chip scrolled into view (or focused) stops above them.
+  const [covered, setCovered] = useState(0);
+  useEffect(() => {
+    if (!open || typeof ResizeObserver === "undefined") return;
+    const bar = panel.current?.closest(".tray")?.querySelector<HTMLElement>("[data-tray-composer]");
+    const measure = () => {
+      let offset = 0;
+      if (bar && panel.current && panel.current.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING && getComputedStyle(bar).position === "sticky") offset = bar.offsetHeight;
+      setPinOffset(offset);
+      setCovered(strip.current && getComputedStyle(strip.current).position === "sticky" ? offset + strip.current.offsetHeight + 8 : 0);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    if (bar) watch.observe(bar);
+    if (strip.current) watch.observe(strip.current);
+    return () => watch.disconnect();
+  }, [open]);
 
   const full = picked.length >= KEYWORDS_MAX;
   const targetPx = adaptation.targetPx;
@@ -206,7 +247,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
   };
 
   const chipClass = (on: boolean) =>
-    `flex items-center gap-2 rounded-control border-2 px-4 text-body font-bold transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+    `flex scroll-mb-[var(--covered)] items-center gap-2 rounded-control border-2 px-4 text-body font-bold transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
       on ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink hover:border-ink"
     }`;
   const lineClass = "flex w-full items-center gap-3 rounded-card border-2 border-edge bg-raised px-4 py-3 text-left text-reply font-semibold text-ink shadow-lift hover:border-ink/50 max-sm:text-body";
@@ -221,18 +262,25 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
           </div>
         )}
         {open && (
-          <div ref={panel} role="group" aria-label="Your words" className="flex flex-col gap-3 border-l-4 border-ink pl-3 max-lg:scroll-mb-40">
-            <div className="flex flex-wrap gap-2">
-              {chips.map((word) => {
-                const on = picked.some((w) => same(w, word));
-                return (
-                  <button key={word} type="button" aria-pressed={on} disabled={full && !on} onClick={() => toggle(word)} style={sized} className={chipClass(on)}>
-                    {on && <Check aria-hidden="true" size={18} weight="bold" />}
-                    {word}
-                  </button>
-                );
-              })}
-            </div>
+          <div ref={panel} role="group" aria-label="Your words" style={{ "--covered": `${covered}px` } as React.CSSProperties} className="flex flex-col gap-3 border-l-4 border-ink pl-3">
+            {groups.map((g) => (
+              <div key={g.label} role="group" aria-labelledby={`${hintId}-${g.label.replace(/\W+/g, "-")}`} className="flex flex-col gap-1.5">
+                <p id={`${hintId}-${g.label.replace(/\W+/g, "-")}`} className="text-label font-bold text-muted">
+                  {g.label}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {g.words.map((word) => {
+                    const on = picked.some((w) => same(w, word));
+                    return (
+                      <button key={word} type="button" aria-pressed={on} disabled={full && !on} onClick={() => toggle(word)} style={sized} className={chipClass(on)}>
+                        {on && <Check aria-hidden="true" size={18} weight="bold" />}
+                        {word}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
             <form
               className="flex gap-2"
               onSubmit={(e) => {
@@ -263,20 +311,35 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                 That is four words. Remove one to add another.
               </p>
             )}
-            <button
-              type="button"
-              disabled={picked.length === 0 || status === "loading"}
-              onClick={() => void makeSentences()}
-              style={sized}
-              className={`${chipClass(false)} self-start`}
-            >
-              <Sparkle aria-hidden="true" size={20} weight="bold" />
-              {status === "loading" ? "Making…" : "Make sentences"}
-            </button>
+            {/* Always in reach: the picker's actions stay at the bottom edge of the tray while the words scroll. */}
+            <div ref={strip} style={{ bottom: pinOffset }} className="sticky z-[5] order-last flex flex-col gap-2 border-t-2 border-edge bg-surface pb-2 pt-2 max-lg:shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.18)]">
+              <p aria-live="polite" className="sr-only">
+                {picked.length ? `Your words: ${asIs}` : "Pick up to four words."}
+              </p>
+              <p aria-hidden="true" className="text-label text-muted max-sm:[@media(height<700px)]:hidden">
+                {picked.length ? <>Your words: <span className="font-bold text-ink">{asIs}</span></> : "Pick up to four words."}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden`}>
+                  <Sparkle aria-hidden="true" size={20} weight="bold" />
+                  {status === "loading" ? "Making…" : "Make sentences"}
+                </button>
+                <button
+                  type="button"
+                  disabled={picked.length === 0}
+                  onClick={() => say(asIs, false)}
+                  style={sized}
+                  className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
+                  Speak my words
+                </button>
+              </div>
+            </div>
             {status === "done" && sentences.length === 0 && <p className="text-body text-ink">{NO_SENTENCES}</p>}
             {status === "failed" && <p className="text-body text-ink">{failure}</p>}
             {(sentences.length > 0 || status === "done" || status === "failed") && (
-              <ol ref={sentenceList} aria-label="Sentences" className="flex flex-col gap-3 max-lg:scroll-mb-40">
+              <ol ref={sentenceList} aria-label="Sentences" className="flex scroll-mb-[var(--covered)] flex-col gap-3">
                 {sentences.length > 0 ? (
                   sentences.map((s) => (
                     <li key={s}>
@@ -295,16 +358,6 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                 )}
               </ol>
             )}
-            <button
-              type="button"
-              disabled={picked.length === 0}
-              onClick={() => say(asIs, false)}
-              style={sized}
-              className="flex items-center justify-center gap-2 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
-              Speak my words
-            </button>
           </div>
         )}
       </div>

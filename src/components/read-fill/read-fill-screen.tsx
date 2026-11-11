@@ -9,6 +9,7 @@ import { ApprovalCard } from "@/components/ask/approval-card";
 import { FieldReview, type FieldAnswer } from "./field-review";
 import { ScanRegion } from "@/harness/input/selectable";
 import { FilledPrint } from "./filled-print";
+import { chunkPlain, MENTIONS_DOSE } from "./chunks";
 import { readResults } from "./results";
 import { READ_ACCEPT, uploadDocument, type UploadResult } from "./upload";
 
@@ -54,6 +55,9 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
   const [answers, setAnswers] = useState<FieldAnswer[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
   const spoken = useRef<string | null>(null);
+  // The text that was read, kept for "Show the original" only while this screen is open.
+  const [original, setOriginal] = useState("");
+  const [showOriginal, setShowOriginal] = useState(false);
 
   useEffect(() => {
     heading.current?.focus();
@@ -65,7 +69,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
     if (!plain || spoken.current === plain) return;
     spoken.current = plain;
     // Only say so when something is being said.
-    if (readAloud(plain) !== false) announce?.("Reading it to you now.");
+    announce?.(readAloud(plain) !== false ? "Done. Reading it to you now." : "Done. Here is what it says.");
   }, [plain, readAloud, announce]);
 
   const choose = async (file: File | undefined) => {
@@ -84,6 +88,8 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
     setAnswers([]);
     setStage("review");
     setStarted(true);
+    setOriginal(result.text);
+    setShowOriginal(false);
     session.send(result.truncated ? `${result.text}\n[Only the first part of the document was read.]` : result.text, { untrusted: true, instruction: READ_FILL_REQUEST });
   };
 
@@ -92,6 +98,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
     session.clear();
     spoken.current = null;
     setStarted(false);
+    setOriginal("");
     setStage("review");
     setAnswers([]);
     setError(null);
@@ -146,7 +153,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
         )}
 
         <div role="status" className="text-body">
-          {reading ? "Reading your document…" : started && working ? "Working out what it says…" : null}
+          {reading ? "Reading your document…" : started && working && !results.read ? "Working out what it says…" : null}
         </div>
         {error && (
           <p role="alert" className="text-body font-semibold">
@@ -157,27 +164,8 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
         {started && stage === "review" && (
           <>
             {results.read && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-5">
                 <h3 className="text-reply font-bold">What it says</h3>
-                <p className="max-w-[60ch] text-reply">{results.read.plain}</p>
-                {results.read.leftOut && <p className="max-w-[60ch] text-body text-muted">Some details weren&apos;t shown because I couldn&apos;t find them in the letter.</p>}
-                {results.read.keyPoints.length > 0 && (
-                  <ul className="flex list-disc flex-col gap-1 pl-6 text-body">
-                    {results.read.keyPoints.map((p, i) => (
-                      <li key={i}>{p}</li>
-                    ))}
-                  </ul>
-                )}
-                {results.read.deadlines.length > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <h3 className="text-body font-bold">Dates to know</h3>
-                    <ul className="flex list-disc flex-col gap-1 pl-6 text-body">
-                      {results.read.deadlines.map((d, i) => (
-                        <li key={i}>{d}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
                 <div className="flex flex-wrap gap-3">
                   <button type="button" onClick={() => readAloud(results.read!.plain)} className={secondaryButton}>
                     Read it again
@@ -188,6 +176,39 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
                     </button>
                   )}
                 </div>
+                {results.read.keyPoints.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <h4 className="text-body font-bold">Main points</h4>
+                    <ul className="flex max-w-[60ch] list-disc flex-col gap-2 pl-6 text-reply leading-relaxed">
+                      {results.read.keyPoints.map((p, i) => (
+                        <li key={i}>{p}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {results.read.deadlines.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <h4 className="text-body font-bold">Dates to know</h4>
+                    <ul className="flex max-w-[60ch] list-disc flex-col gap-2 pl-6 text-reply font-bold leading-relaxed">
+                      {results.read.deadlines.map((d, i) => (
+                        <li key={i}>{d}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <ReadingParts plain={results.read.plain} />
+                {[results.read.plain, ...results.read.keyPoints].some((t) => MENTIONS_DOSE.test(t)) && (
+                  <p className="max-w-[60ch] text-label font-bold">Check any medicine and doses against the original letter.</p>
+                )}
+                {results.read.leftOut && <p className="max-w-[60ch] text-label text-muted">Some details weren&apos;t shown because I couldn&apos;t find them in the letter.</p>}
+                {original && (
+                  <div className="flex max-w-[60ch] flex-col gap-2">
+                    <button type="button" aria-expanded={showOriginal} onClick={() => setShowOriginal((v) => !v)} className={`${secondaryButton} self-start`}>
+                      {showOriginal ? "Hide the original" : "Show the original"}
+                    </button>
+                    {showOriginal && <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-control border-2 border-edge bg-raised px-4 py-3 font-sans text-label">{original}</pre>}
+                  </div>
+                )}
               </div>
             )}
 
@@ -267,5 +288,20 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
         {started && stage === "print" && <FilledPrint answers={answers} onBack={() => setStage("fields")} onDone={again} />}
       </section>
     </ScanRegion>
+  );
+}
+
+/** The full reading, a few sentences at a time, so no part is a wall of words. */
+function ReadingParts({ plain }: { plain: string }) {
+  const parts = chunkPlain(plain);
+  return (
+    <div className="flex max-w-[60ch] flex-col gap-4">
+      {parts.map((part, i) => (
+        <div key={i} className="flex flex-col gap-1">
+          {parts.length > 1 && <h4 className="text-label font-bold text-muted">{`Part ${i + 1} of ${parts.length}`}</h4>}
+          <p className="text-reply leading-relaxed">{part}</p>
+        </div>
+      ))}
+    </div>
   );
 }
