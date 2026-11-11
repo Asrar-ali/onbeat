@@ -47,7 +47,7 @@ function ChipSelect({ label, name, icon, children }: { label: string; name: stri
     >
       <span aria-hidden="true" className="pointer-events-none flex min-h-12 w-full min-w-0 items-center gap-2 rounded-full border-2 border-edge bg-raised px-3 text-label font-semibold text-ink shadow-lift">
         <span className="shrink-0 text-muted">{icon}</span>
-        <span data-chip-name className="line-clamp-2 min-w-0 flex-1 leading-5 [overflow-wrap:anywhere]">
+        <span data-chip-name className="line-clamp-2 min-w-min flex-1 leading-5 [overflow-wrap:break-word]">
           {name}
         </span>
         <CaretDown size={16} className="shrink-0 text-muted" />
@@ -90,19 +90,23 @@ function PersonSelect({ people, placeId, partnerId, onChange, className, ariaLab
  * (the icon alone when `compact`, in a gutter too narrow for the name; it is filled once one is picked, and its title names it).
  * The select itself is laid over it, unseen, so a tap, a key or a switch all work as on any select.
  */
-export function SituationChip({ packId, onPack, compact = false }: { packId?: string; onPack: (id: string | undefined) => void; compact?: boolean }) {
+export function SituationChip({ packId, onPack, compact = false, stacked = false }: { packId?: string; onPack: (id: string | undefined) => void; compact?: boolean; stacked?: boolean }) {
   const label = packById(packId)?.label;
   return (
     // Alone in the side gutter (compact) it is outside the top bar, so it is its own landmark.
     <div role={compact ? "region" : undefined} aria-label={compact ? "Context shortcuts" : undefined} title={label ? `Situation: ${label}` : "Situation"} className="relative flex shrink-0 items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue">
       <div
         aria-hidden="true"
-        className={`pointer-events-none flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border-2 px-3 text-body font-semibold shadow-lift ${
-          label ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink"
-        }`}
+        className={`pointer-events-none flex items-center justify-center border-2 font-semibold shadow-lift ${
+          stacked ? "min-h-12 w-24 flex-col gap-0.5 rounded-card px-1 py-1.5 text-label leading-5" : "min-h-12 min-w-12 gap-2 rounded-full px-3 text-body"
+        } ${label ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink"}`}
       >
         <Stethoscope size={22} />
-        {label && !compact && <span className="max-w-[8rem] truncate">{label}</span>}
+        {stacked ? (
+          <span className="max-w-full text-center [overflow-wrap:anywhere]">{label ?? "Situation"}</span>
+        ) : (
+          label && !compact && <span className="max-w-[8rem] truncate">{label}</span>
+        )}
       </div>
       <PackSelect value={packId} onChange={onPack} className="absolute inset-0 size-full cursor-pointer opacity-0" />
     </div>
@@ -121,7 +125,7 @@ export function ContextChips(props: Props) {
         <PersonSelect {...props} className={overSelect} ariaLabel="Talking with" />
       </ChipSelect>
       {props.onPack && <SituationChip packId={props.packId} onPack={props.onPack} />}
-      {/* An icon, so the top bar stays one row; while it is on, OffTheRecordStrip says so in words. */}
+      {/* Icon and words: this bar is only shown where there is room (from 72rem), and a bare eye-slash is a guess. While it is on, OffTheRecordStrip says so too. */}
       <button
         type="button"
         aria-pressed={props.offTheRecord}
@@ -129,11 +133,12 @@ export function ContextChips(props: Props) {
         title="Off the record"
         aria-describedby="off-the-record-hint"
         onClick={() => props.onOffTheRecord(!props.offTheRecord)}
-        className={`grid size-12 shrink-0 place-items-center rounded-full border-2 shadow-lift transition-[border-color] duration-150 ${
+        className={`flex min-h-12 shrink-0 items-center gap-2 rounded-full border-2 px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 ${
           props.offTheRecord ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink hover:border-ink"
         }`}
       >
         <EyeSlash aria-hidden="true" size={22} weight={props.offTheRecord ? "fill" : "regular"} />
+        <span>Off the record</span>
       </button>
       <span id="off-the-record-hint" className="sr-only">
         {OFF_THE_RECORD_HINT}
@@ -164,21 +169,26 @@ export function ContextButton(props: Props) {
         type="button"
         aria-label={`Where and who: ${placeName}, ${personName}${packLabel ? `, ${packLabel}` : ""}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full items-center gap-x-3 max-[24rem]:flex-col max-[24rem]:items-start max-[24rem]:gap-y-1 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body"
+        className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body [html[data-large-text]_&]:px-2 [html[data-xlarge-text]_&]:text-[0.875rem]"
       >
         {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
-        <span className="flex min-w-0 items-start gap-1.5">
+        <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
           <MapPin aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
-          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{placeName}</span>
+          <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{placeName}</span>
         </span>
-        <span className="flex min-w-0 items-start gap-1.5">
+        <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
           <User aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
-          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{personName}</span>
+          <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{personName}</span>
+        </span>
+        {/* On a short screen (or with larger text) the two names give way to one short line, so the bar stays at one row of height and the replies keep the room. The sheet, and this button's name, still say who and where. */}
+        <span className="hidden items-center gap-2 whitespace-nowrap [html[data-large-text]_&]:whitespace-normal [html[data-tight]_&]:flex">
+          <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted [html[data-xlarge-text]_&]:hidden" />
+          <span>Where and who</span>
         </span>
         {packLabel && (
-          <span className="flex min-w-0 items-start gap-1.5">
+          <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
             <Stethoscope aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
-            <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{packLabel}</span>
+            <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{packLabel}</span>
           </span>
         )}
       </button>

@@ -23,6 +23,7 @@ import { ledgerHow, useSpokenLedger } from "@/lib/conversation/use-ledger";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { focusWhenPresent } from "@/lib/focus-when-present";
 import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
+import { useTightScreen } from "@/lib/use-tight-screen";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
 import { currentLine, OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
 import { getBrowserHearing } from "@/lib/hearing/browser";
@@ -164,6 +165,8 @@ function Screen() {
   /** On while a line waits for its clip in the chosen voice. */
   const [voiceWaiting, setVoiceWaiting] = useState(false);
   const [state, dispatch] = useReducer(conversationReducer, initialConversation);
+  // Short for its text size (a small phone, a phone with the keyboard up, larger text): lets the layout give the replies the room.
+  useTightScreen();
   const wide = useMedia(WIDE);
   const online = useOnline();
   /** Room at each side of the conversation column: the emergency button and the situation sit there. */
@@ -363,10 +366,10 @@ function Screen() {
   // In a research study, the times the screen changed mode are kept (a time and a mode, nothing else).
   useStudyCapacityLog(capacity.mode, capacity.ready && activeProfileId !== null);
   const words = useWordsOpen(capacity.profile.reading);
-  // Beside the type box when there is room; on phones, and with one hand, a row of its own (a third button would crowd Speak).
-  const wordsBesideTyping = wide && !capacity.adaptation.oneHand;
-  /** A phone: They said and Words sit on the type box's label row, so the box keeps the whole row with Speak and Words stays in the tray's pinned bottom. */
-  const wordsAboveTyping = !wide && !capacity.adaptation.oneHand;
+  // Words is never beside the type box now: the box keeps the whole row with Speak at every width, and with one hand the buttons have a row of their own (UX2-F5).
+  const wordsBesideTyping = false;
+  /** They said and Words sit on the type box's label row, so the box keeps the whole row with Speak and Words stays in the tray's pinned bottom. */
+  const wordsAboveTyping = !capacity.adaptation.oneHand;
   const capacityValue = useMemo(() => ({ profile: capacity.profile, mode: capacity.mode, adaptation: capacity.adaptation }), [capacity.profile, capacity.mode, capacity.adaptation]);
   const emergency = useEmergencyCard(activeProfileId, registry?.keyValue);
   const replies = useMemo(() => state.replies.slice(0, capacity.adaptation.options), [state.replies, capacity.adaptation.options]);
@@ -788,7 +791,6 @@ function Screen() {
     setDemo(null);
     bumpProfiles();
     showMemory(store, profileId);
-    dispatch({ type: "notice", text: "You can add or change notes any time from your profile menu." });
   };
 
   const switchTo = async (id: string) => {
@@ -961,7 +963,7 @@ function Screen() {
   const showMenu = view !== "loading" && (profiles.length > 0 || demo !== null);
   /** The Emergency button is on every main screen once a profile (or a demo) is open, never on setup or the demo picker. */
   const showEmergency = memory !== null && view !== "loading" && view !== "setup" && view !== "demo-picker";
-  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2" labelled /> : null;
+  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2 [html[data-large-text]_&]:px-1" labelled="always" /> : null;
   // Setup and the demo picker can go back only to something that is open.
   const back = memory ? () => setView("conversation") : undefined;
 
@@ -1042,10 +1044,10 @@ function Screen() {
             {roomy && askAction && (
               <button type="button" onClick={openAsk} title="Ask OnBeat" className={askButton}>
                 <Sparkle aria-hidden="true" size={22} className="shrink-0" />
-                <span className="sr-only min-[90rem]:not-sr-only">Ask OnBeat</span>
+                <span>Ask OnBeat</span>
               </button>
             )}
-            {roomy && <MoreMenu actions={moreActions} note={sharing ? "sharing on their phone" : undefined} />}
+            {roomy && <MoreMenu actions={moreActions} note={sharing ? "sharing on their phone" : undefined} labelled />}
             {demo && inConversation && roomy && <DemoChip onSetup={() => leaveConversation("setup")} />}
             {showMenu && (
               <ProfileMenu
@@ -1079,7 +1081,7 @@ function Screen() {
         }
         below={
           inConversation && !roomy ? (
-            <div className="typing-hide flex items-start gap-2 px-4 pb-3">
+            <div className="typing-hide flex items-start gap-2 px-4 pb-3 [html[data-tight]_&]:pb-2 [html[data-large-text]_&]:px-2">
               <div className="min-w-0 flex-1">
                 <ContextButton {...contextProps} />
               </div>
@@ -1093,9 +1095,10 @@ function Screen() {
       {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
       {inConversation && gutter && (
         // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
-        <div className="fixed top-24 left-4 z-30 flex flex-col gap-3">
-          <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} />
-          <SituationChip packId={packId} onPack={contextProps.onPack} compact />
+        <div className="fixed top-[calc(var(--header-h,5rem)+1rem)] left-2 z-30 flex flex-col gap-3">
+          {/* Icon over its word: the same Emergency as on a phone, not a bare siren (UX2-F6). */}
+          <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="h-auto! min-h-12 w-24 min-w-0! flex-col gap-0.5! rounded-card! px-1! py-1.5" labelled="always" />
+          <SituationChip packId={packId} onPack={contextProps.onPack} stacked />
         </div>
       )}
       {/* While a room is live, sharing is always in sight, with Pause (the off-the-record switch) and Stop. */}
@@ -1334,7 +1337,7 @@ function Screen() {
           </div>
         )}
         {/* From 1024 px two columns: the thread on the left (about 60%), the reply tray on the right (40%, at most 520 px). Below, one column with the tray docked to the bottom. */}
-        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:max-w-[80rem] lg:flex-row lg:gap-6 lg:pb-4 min-[72rem]:max-w-[min(80rem,calc(100%-9rem))]" hidden={conversationHidden || (runningScript !== null && scriptStepping)}>
+        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:max-w-[80rem] lg:flex-row lg:gap-6 lg:pb-4 min-[72rem]:max-w-[min(80rem,calc(100%-13rem))]" hidden={conversationHidden || (runningScript !== null && scriptStepping)}>
           <Thread
             turns={state.turns}
             partnerName={partnerName}
@@ -1373,7 +1376,7 @@ function Screen() {
                 </>
               }
             />
-            <FloorBar tone={settings.floorTone} onSay={sayFloorLine} />
+            <FloorBar tone={settings.floorTone} onSay={sayFloorLine} duplicatesOf={reactions.map((r) => r.text)} />
             {/* On a phone the open picker is above the type row, which stays pinned at the tray's bottom edge. */}
             {wordsAboveTyping && keywordsPicker}
             {wordsAboveTyping && voiceStatus}

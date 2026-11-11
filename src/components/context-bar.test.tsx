@@ -27,12 +27,12 @@ describe("ContextChips", () => {
     expect(onOffTheRecord).toHaveBeenLastCalledWith(false);
   });
 
-  it("is a 48 px button that fits the top bar: an icon, named and described for everyone", () => {
+  it("is a 48 px button that says what it is in words, named and described for everyone", () => {
     render(<ContextChips {...props()} />);
     const toggle = screen.getByRole("button", { name: "Off the record" });
-    expect(toggle).toHaveClass("size-12");
+    expect(toggle).toHaveClass("min-h-12");
     expect(toggle).toHaveAttribute("title", "Off the record");
-    expect(toggle).toHaveTextContent("");
+    expect(toggle).toHaveTextContent("Off the record");
   });
 });
 

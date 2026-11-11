@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -84,6 +84,36 @@ describe("Composer", () => {
   it("shows what comes before the box", () => {
     render(<Composer value="" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={vi.fn()} before={<button type="button">They said</button>} />);
     expect(screen.getByRole("button", { name: "They said" })).toBeInTheDocument();
+  });
+
+  it("is a text area, so what is typed can run to a few lines; Shift+Enter breaks a line and does not speak", async () => {
+    const onSpeak = vi.fn();
+    render(<Composer value="hello" onChange={vi.fn()} onSpeak={onSpeak} onFocusReplies={vi.fn()} />);
+    const box = screen.getByLabelText("Type a reply");
+    expect(box.tagName).toBe("TEXTAREA");
+    await userEvent.type(box, "{Shift>}{Enter}{/Shift}");
+    expect(onSpeak).not.toHaveBeenCalled();
+    await userEvent.type(box, "{Enter}");
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith("hello");
+  });
+
+  it("keeps the up arrow for moving inside a text that has a line break", async () => {
+    const onFocusReplies = vi.fn();
+    render(<Composer value="one&#10;two" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={onFocusReplies} />);
+    await userEvent.type(screen.getByLabelText("Type a reply"), "{ArrowUp}");
+    expect(onFocusReplies).not.toHaveBeenCalled();
+  });
+
+  it("has a shorter placeholder while the screen is tight, so it is not cut to one word", async () => {
+    render(<Composer value="" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={vi.fn()} />);
+    const box = screen.getByLabelText("Type a reply");
+    expect(box).toHaveAttribute("placeholder", "Type to say it");
+    document.documentElement.setAttribute("data-tight", "");
+    try {
+      await waitFor(() => expect(box).toHaveAttribute("placeholder", "Type here"));
+    } finally {
+      document.documentElement.removeAttribute("data-tight");
+    }
   });
 
   it("gives the box an outline that meets 3:1", () => {

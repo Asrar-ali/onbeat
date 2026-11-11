@@ -19,7 +19,8 @@ export function TheySaidButton({ onOpen, compact = false, dense = false }: { onO
       }`}
     >
       <Plus aria-hidden="true" size={compact ? 22 : 18} weight="bold" />
-      <span className={compact ? "sr-only" : undefined}>They said</span>
+      {/* Larger text: the plus alone (the button's name is unchanged), so Words and the type row still fit one beside the other. */}
+      <span className={compact ? "sr-only" : "[html[data-large-text]_&]:sr-only"}>They said</span>
     </Selectable>
   );
 }

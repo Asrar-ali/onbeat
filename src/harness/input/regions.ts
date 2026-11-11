@@ -8,9 +8,20 @@ const TEXT_ENTRY = 'input:not([type="checkbox"], [type="radio"], [type="button"]
 
 export const isTextEntry = (el: Element | null): boolean => !!el && el.matches(TEXT_ENTRY);
 
-/** Not on the screen right now, or not something that can be pressed. */
+/**
+ * Not on the screen right now, or not something that can be pressed. Besides the hidden, inert and aria-hidden attributes,
+ * what a stylesheet takes off the screen (display none on it or an ancestor, visibility hidden) is not a target either:
+ * a switch must never land on, or select, something nobody can see. Asked each time, since layout changes.
+ * (Computed style, not client rects, so a document without layout, as in the unit tests, behaves the same.)
+ */
 export function isInactive(el: HTMLElement): boolean {
-  return !el.isConnected || el.closest("[hidden], [inert], [aria-hidden='true']") !== null || (el as HTMLButtonElement).disabled === true;
+  if (!el.isConnected || el.closest("[hidden], [inert], [aria-hidden='true']") !== null || (el as HTMLButtonElement).disabled === true) return true;
+  const view = el.ownerDocument.defaultView;
+  if (!view) return false;
+  const own = view.getComputedStyle(el).visibility;
+  if (own === "hidden" || own === "collapse") return true;
+  for (let n: HTMLElement | null = el; n; n = n.parentElement) if (view.getComputedStyle(n).display === "none") return true;
+  return false;
 }
 
 /** The text a person would read, without icons and badges that are hidden from assistive technology. */

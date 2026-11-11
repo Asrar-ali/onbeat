@@ -59,7 +59,7 @@ describe("ReplyList capacity sizes", () => {
   it("reserves room for the options shown before any reply comes", () => {
     render(<ReplyList replies={[]} reserve slots={2} targetPx={72} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
     // Two 92 px rows and the 12 px gap between them.
-    expect(screen.getByText(/Replies show up here/)).toHaveStyle({ minHeight: "196px" });
+    expect(screen.getByText(/Replies show up here/).parentElement).toHaveStyle({ minHeight: "196px" });
   });
 });
 
@@ -101,5 +101,20 @@ describe("ReplyList stale details (fix round 1)", () => {
   it("labels replies worded from the notes", () => {
     render(<ReplyList replies={[{ text: "My date of birth is March 2nd, 1960.", noteIds: ["n"], source: "notes" }]} speaking={null} status="ready" onSpeak={vi.fn()} onStop={vi.fn()} />);
     expect(screen.getByText("From your notes")).toBeInTheDocument();
+  });
+});
+
+describe("ReplyList thinking", () => {
+  it("shows three still rows and one plain line while replies are on their way, not the instruction", () => {
+    const { container } = render(<ReplyList replies={[]} reserve speaking={null} status="thinking" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Thinking of replies…");
+    expect(screen.queryByText(/Replies show up here/)).toBeNull();
+    expect(container.querySelectorAll("[data-thinking] li")).toHaveLength(3);
+  });
+
+  it("says the instruction, and where notes live, only when nothing is on its way", () => {
+    render(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.getByText(/Replies show up here/)).toBeInTheDocument();
+    expect(screen.getByText(/any time from the profile menu/)).toBeInTheDocument();
   });
 });

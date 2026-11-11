@@ -59,13 +59,15 @@ for (const [width, height] of [
   [320, 640],
   [390, 844],
 ] as const) {
-  test(`UX-18: Speak and every floor line are on screen at ${width}x${height}`, async ({ page }) => {
+  test(`UX-18: Speak and every floor line are reachable at ${width}x${height}`, async ({ page }) => {
     await prepare(page);
     await page.setViewportSize({ width, height });
     await startWithMaya(page);
     await theySaid(page, "What size would you like?");
     await expect(page.getByRole("button", { name: "Speak", exact: true })).toBeInViewport({ ratio: 1 });
-    for (const name of ["Ha!", "Mm-hmm.", "Wait, I have more.", "Please wait, I'm typing.", "Going back to what you said."]) {
+    // One row: the hold line and More. More opens the others in place (Mm-hmm is a reaction too, so it is not twice).
+    await page.getByRole("button", { name: "More phrases" }).click();
+    for (const name of ["Ha!", "Wait, I have more.", "Please wait, I'm typing.", "Going back to what you said."]) {
       const chip = page.getByRole("group", { name: "Say right away" }).getByRole("button", { name });
       // The tray scrolls inside itself on a short phone, with the type row kept at its bottom edge.
       await chip.scrollIntoViewIfNeeded();
