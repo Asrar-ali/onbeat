@@ -140,6 +140,14 @@ Every route that calls a model or a paid service has a daily cap (table in secti
 
 `AGENT_MOCK=1` replaces the assistant's model with a scripted one for tests (ignored when `NODE_ENV` is `production`). `E2E_PORT`, `PERF_PORT`, `PERF_RUNS`, `PERF_SKIP_BUILD`, `PERF_API_DELAY_MS` and `CI` belong to the test tools.
 
+### Security headers
+
+Every response carries the headers from `src/lib/security-headers.ts` (applied in `next.config.ts`): a Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, a Permissions-Policy (microphone for this site only; camera, location, payment and USB off), `X-Frame-Options: DENY` with CSP `frame-ancestors 'none'`, and Strict-Transport-Security in production. They sit next to the cross-origin isolation headers the in-browser models need.
+
+The policy is static, not per-request nonces, because nonces force every page to render on each request and the offline worker replays prerendered pages. So scripts allow `'unsafe-inline'` (Next's bootstrap scripts, the theme script). Everything else is limited: scripts and fetches go to this site, Hugging Face (`huggingface.co`, `*.huggingface.co`, `hf.co`, `*.hf.co`, the model downloads) and `cdn.jsdelivr.net` (the ONNX runtime's loader and `.wasm`); `'wasm-unsafe-eval'` lets that runtime compile WebAssembly; workers may be `blob:`.
+
+Adding a client-side provider (the browser itself calls a new host, such as a new model CDN or an analytics beacon): add its origin to the matching list in `src/lib/security-headers.ts` (`MODEL_HOSTS`/`RUNTIME_HOSTS` for `connect-src`, and `script-src` if it loads code), update `security-headers.test.ts`, and run `tests/e2e/csp.spec.ts`, which fails on any violation. Server-side calls (every AI provider, Sentry, the feedback webhook, Modal, ElevenLabs) go through `/api/*` and need no change. Code that uses zod in the browser must import `@/lib/zod-client` first, or zod's `new Function` probe is reported as a violation.
+
 ## 3. Deploying to Vercel, step by step
 
 1. Put the code in a GitHub repository you control. The CI workflow in `.github/workflows` runs lint, typecheck, tests, build and the browser tests.

@@ -17,4 +17,15 @@ describe("response headers", () => {
     expect(all?.headers).toContainEqual({ key: "Cross-Origin-Opener-Policy", value: "same-origin" });
     expect(all?.headers).toContainEqual({ key: "Cross-Origin-Embedder-Policy", value: "credentialless" });
   });
+
+  it("sends the security headers on every response, with a policy that frames nothing", async () => {
+    const rules = (await nextConfig.headers!()) as Rule[];
+    const all = rules.find((r) => r.source === "/(.*)")!;
+    const value = (key: string) => all.headers.find((h) => h.key === key)?.value;
+    expect(value("Content-Security-Policy")).toMatch(/frame-ancestors 'none'/);
+    expect(value("X-Content-Type-Options")).toBe("nosniff");
+    expect(value("X-Frame-Options")).toBe("DENY");
+    expect(value("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    expect(value("Permissions-Policy")).toContain("microphone=(self)");
+  });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import "@/lib/zod-client";
 import { Check, ListChecks, SpeakerHigh, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useCapacity } from "@/harness/ability/capacity-context";

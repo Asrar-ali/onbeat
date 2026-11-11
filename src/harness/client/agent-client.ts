@@ -1,5 +1,6 @@
 "use client";
 
+import "@/lib/zod-client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { readEvents } from "@/harness/agent/events";
 import { AGENT_LIMITS, CUT_NOTE, FAILED_MESSAGE, MESSAGE_MAX_CHARS, type AgentEvent, type AgentMessage, type AgentTurnRequest, type ApprovalGrant, type ProposedAction, type StandingPolicy, type ToolRecord } from "@/harness/agent/types";
