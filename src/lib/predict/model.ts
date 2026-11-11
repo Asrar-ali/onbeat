@@ -79,6 +79,8 @@ export function learn(m: Model, text: string): Model {
 
 /** Up to three words for what is typed so far: finishes the word being typed, or says what may come next. */
 export function predict(m: Model, seed: readonly string[], starters: Readonly<Record<string, string[]>>, text: string): Prediction[] {
+  // An empty box shows nothing: suggestions start once something is typed, so the tray keeps its size until then.
+  if (text.trim() === "") return [];
   if (/[.!?]$/.test(text.trimEnd()) && !/\s$/.test(text)) return [];
   const partial = /[\p{L}'’]+$/u.exec(text)?.[0] ?? "";
   const before = partial ? text.slice(0, text.length - partial.length) : text;

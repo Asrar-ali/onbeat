@@ -35,8 +35,9 @@ describe("next word", () => {
   it("uses built-in pairs before anything is learned", () => {
     expect(predict(emptyModel(), SEED, STARTERS, "I ").map((p) => p.word)).toEqual(["want", "need"]);
   });
-  it("suggests starts for an empty box, capitalised", () => {
-    expect(predict(emptyModel(), SEED, STARTERS, "").map((p) => p.word)).toEqual(["I", "Can"]);
+  it("suggests nothing for an empty box, and capitalised starts after a full stop", () => {
+    expect(predict(emptyModel(), SEED, STARTERS, "")).toEqual([]);
+    expect(predict(emptyModel(), SEED, STARTERS, "Hello. ").map((p) => p.word)).toEqual(["I", "Can"]);
   });
   it("nothing right after a full stop with no space", () => {
     expect(predict(emptyModel(), SEED, STARTERS, "Hello.")).toEqual([]);

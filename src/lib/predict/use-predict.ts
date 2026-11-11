@@ -29,14 +29,16 @@ export function usePredict({ enabled, kv, profileId, offTheRecord, phrases, text
     phrasesRef.current = phrases;
   });
 
+  const typing = text !== "";
   useEffect(() => {
-    if (!enabled) return;
+    // The word list is fetched when typing starts, not before the first interaction.
+    if (!enabled || !typing) return;
     let alive = true;
     void loadSeed().then((s) => alive && setSeed(s)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [enabled]);
+  }, [enabled, typing]);
 
   useEffect(() => {
     if (!enabled || !kv || !profileId) return;
