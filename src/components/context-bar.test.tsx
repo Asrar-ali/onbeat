@@ -12,6 +12,23 @@ const props = (over: Partial<Parameters<typeof ContextChips>[0]> = {}) => ({
   ...over,
 });
 
+describe("ContextChips with a long name", () => {
+  const note = (id: string, name: string) => ({ id, kind: "person", text: name + ": my key worker", entities: [name] }) as never;
+
+  it("keeps the chip its room and lets the chips wrap, so the name is not shrunk until it is cut", () => {
+    const { container } = render(<ContextChips {...props({ people: [note("p1", "Riverside Community Rehab Centre")], partnerId: "p1" })} />);
+    const chip = screen.getByTitle("Talking with: Riverside Community Rehab Centre");
+    expect(chip).toHaveClass("shrink-0");
+    expect(container.firstElementChild).toHaveClass("flex-wrap");
+  });
+
+  it("lets a short name shrink with the bar, as before", () => {
+    const { container } = render(<ContextChips {...props({ people: [note("p1", "Sam")], partnerId: "p1" })} />);
+    expect(screen.getByTitle("Talking with: Sam")).toHaveClass("min-w-0");
+    expect(container.firstElementChild).not.toHaveClass("flex-wrap");
+  });
+});
+
 describe("ContextChips", () => {
   it("has an Off the record switch that says whether it is on", async () => {
     const onOffTheRecord = vi.fn();

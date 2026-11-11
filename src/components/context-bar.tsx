@@ -34,16 +34,21 @@ const nameOfPerson = (p: Props) => {
 };
 const field = "min-h-12 w-full rounded-control border-2 border-muted bg-raised px-3 text-body text-ink";
 
+/** A name this long needs two lines of the chip's full width: the chip then keeps it (the chips wrap onto a second row of the bar) instead of shrinking until the name is cut. */
+const LONG_NAME = 16;
+
 /**
  * A place or person chip in the wide top bar. A select cannot wrap its text, so the name is drawn as text (at most two lines,
  * never cut to "N...") and the real select is laid over it, unseen: a tap, a key or a switch all work as on any select.
  * The full name is in the chip's title and in the select's own name.
  */
+const isLong = (name: string) => name.length > LONG_NAME;
+
 function ChipSelect({ label, name, icon, children }: { label: string; name: string; icon: ReactNode; children: ReactNode }) {
   return (
     <label
       title={`${label}: ${name}`}
-      className="relative flex min-w-0 max-w-chip items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue"
+      className={`relative flex max-w-chip items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue ${isLong(name) ? "shrink-0" : "min-w-0"}`}
     >
       <span aria-hidden="true" className="pointer-events-none flex min-h-12 w-full min-w-0 items-center gap-2 rounded-full border-2 border-edge bg-raised px-3 text-label font-semibold text-ink shadow-lift">
         <span className="shrink-0 text-muted">{icon}</span>
@@ -117,7 +122,7 @@ export function SituationChip({ packId, onPack, compact = false, stacked = false
 export function ContextChips(props: Props) {
   return (
     // One row that gives way before the bar wraps (Stop appears, a long name): the chips shrink and cut a name short.
-    <div className="flex min-w-0 items-center gap-2">
+    <div className={`flex min-w-0 items-center gap-2 ${isLong(nameOfPlace(props)) || isLong(nameOfPerson(props)) ? "flex-wrap" : ""}`}>
       <ChipSelect label="Place" name={nameOfPlace(props)} icon={<MapPin aria-hidden="true" size={20} />}>
         <PlaceSelect {...props} className={overSelect} ariaLabel="Place" />
       </ChipSelect>

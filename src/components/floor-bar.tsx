@@ -50,6 +50,8 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
           order={lines.length}
           onSelect={() => setOpen((v) => !v)}
           aria-expanded={open}
+          // Focus stays where it is (the type box) until the click lands: leaving it brings the reactions back above and moves this button between mouse down and up, as with "They said".
+          onMouseDown={(e) => e.preventDefault()}
           aria-label={open ? "Fewer phrases" : "More phrases"}
           className="flex min-h-12 min-w-11 items-center gap-1.5 rounded-full border-2 border-edge bg-ground px-4 text-label font-bold text-muted transition-[border-color] duration-150 hover:border-ink max-sm:px-3"
         >

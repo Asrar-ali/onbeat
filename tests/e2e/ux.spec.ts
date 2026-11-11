@@ -9,6 +9,8 @@ const CASUAL = ["Hold on, typing.", "Mm-hmm.", "Ha!", "Wait, more coming.", "Bac
 
 const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
 const bar = (page: Page) => page.getByRole("group", { name: "Say right away" });
+/** One row of the hold line and More; More opens the rest in place (UX2-F21). */
+const more = (page: Page) => bar(page).getByRole("button", { name: /^(More|Fewer) phrases$/ });
 
 for (const theme of THEMES) {
   test(`floor bar items are keyboard reachable, at least 48 px, and axe-clean (${theme ?? "light"})`, async ({ page }) => {
@@ -20,26 +22,45 @@ for (const theme of THEMES) {
     await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
 
     const buttons = bar(page).getByRole("button");
-    await expect(buttons).toHaveText(POLITE);
+    // Closed: the hold line and More, nothing else to tab through or to scan.
+    await expect(buttons).toHaveText([POLITE[0], "More"]);
     for (const button of await buttons.all()) {
       const box = (await button.boundingBox())!;
       expect(box.height, await button.innerText()).toBeGreaterThanOrEqual(48);
     }
-
-    // From the last reply, Tab goes through the five items in order, then to "They said".
+    // From the last reply, Tab goes to the hold line, then More, then "They said".
     await page.getByRole("button", { name: "What sizes do you have?" }).focus();
-    for (const line of POLITE) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: POLITE[0], exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(more(page)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "They said", exact: true })).toBeFocused();
+
+    // Open: all five lines, in order, each at least 48 px and reachable by Tab, with Fewer last.
+    await more(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(more(page)).toHaveAttribute("aria-expanded", "true");
+    // "Mm-hmm." is also a quick reaction once replies are in, so it is not shown twice.
+    const opened = POLITE.filter((line) => line !== "Mm-hmm.");
+    await expect(buttons).toHaveText([...opened, "Fewer"]);
+    for (const button of await buttons.all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.height, await button.innerText()).toBeGreaterThanOrEqual(48);
+    }
+    await page.getByRole("button", { name: "What sizes do you have?" }).focus();
+    for (const line of opened) {
       await page.keyboard.press("Tab");
       await expect(page.getByRole("button", { name: line, exact: true })).toBeFocused();
     }
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "They said", exact: true })).toBeFocused();
+    await expect(more(page)).toBeFocused();
 
     // Enter on one says it at once and adds it to the thread as the user's line.
-    await page.getByRole("button", { name: "Mm-hmm.", exact: true }).focus();
+    await page.getByRole("button", { name: "Ha!", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await expect.poll(() => spoken(page)).toContain("Mm-hmm.");
-    await expect(page.getByRole("list", { name: "Conversation lines" }).getByRole("listitem").last()).toContainText("Mm-hmm.");
+    await expect.poll(() => spoken(page)).toContain("Ha!");
+    await expect(page.getByRole("list", { name: "Conversation lines" }).getByRole("listitem").last()).toContainText("Ha!");
 
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
@@ -49,21 +70,26 @@ for (const theme of THEMES) {
 test("the floor bar is on screen before anyone has spoken, and Settings changes its tone", async ({ page }) => {
   await prepare(page);
   await startWithMaya(page);
-  await expect(bar(page).getByRole("button")).toHaveText(POLITE);
+  await expect(bar(page).getByRole("button")).toHaveText([POLITE[0], "More"]);
+  await more(page).click();
+  await expect(bar(page).getByRole("button")).toHaveText([...POLITE, "Fewer"]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("radio", { name: "Casual" }).check();
   await page.getByRole("button", { name: "Close settings" }).click();
-  await expect(bar(page).getByRole("button")).toHaveText(CASUAL);
+  await expect(bar(page).getByRole("button")).toHaveText([...CASUAL, "Fewer"]);
   await bar(page).getByRole("button", { name: "Hold on, typing." }).click();
   await expect.poll(() => spoken(page)).toEqual(["Hold on, typing."]);
   // Kept after a reload.
   await page.reload();
   await page.getByRole("button", { name: "Try a demo first" }).click();
   await page.getByRole("button", { name: /^Maya/ }).click();
-  await expect(bar(page).getByRole("button")).toHaveText(CASUAL);
+  // Closed again after a reload: the hold line (in the chosen tone) and More.
+  await expect(bar(page).getByRole("button")).toHaveText([CASUAL[0], "More"]);
+  await more(page).click();
+  await expect(bar(page).getByRole("button")).toHaveText([...CASUAL, "Fewer"]);
 });
 
-test("on a phone the floor bar wraps to at most two rows that stay while typing, with every item on screen and reachable by keyboard", async ({ page }) => {
+test("on a phone the floor bar is one row that stays while typing, and opened it wraps inside the width with every item reachable by keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await prepare(page);
   await startWithMaya(page);
@@ -71,9 +97,13 @@ test("on a phone the floor bar wraps to at most two rows that stay while typing,
   await page.getByLabel("Type a reply").focus();
   // The reactions and phrases step aside while typing; the floor bar is what you need then.
   await expect(bar(page)).toBeVisible();
+  const closed = await Promise.all((await bar(page).getByRole("button").all()).map((b) => b.boundingBox()));
+  expect(new Set(closed.map((b) => Math.round(b!.y))).size, "one row when closed").toBe(1);
+  for (const b of closed) expect(b!.x >= 0 && b!.x + b!.width <= 390).toBe(true);
+  await more(page).click();
   const boxes = await Promise.all((await bar(page).getByRole("button").all()).map((b) => b.boundingBox()));
-  // Wrapped (UX-18), never a row that scrolls sideways: at most two rows, all inside the width.
-  expect(new Set(boxes.map((b) => Math.round(b!.y))).size, "two rows at most").toBeLessThanOrEqual(2);
+  // Wrapped (UX-18), never a row that scrolls sideways: all inside the width.
+  expect(new Set(boxes.map((b) => Math.round(b!.y))).size, "three rows at most").toBeLessThanOrEqual(3);
   for (const b of boxes) expect(b!.x >= 0 && b!.x + b!.width <= 390).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   // The last item scrolls into view when it takes focus.
