@@ -1,5 +1,5 @@
 /**
- * The built-in English list, loaded only when word suggestions are on (it is not part of the first page).
+ * The built-in English list (seed-words.ts), fetched only once typing starts (it is not part of the first page).
  *
  * Source: the 4,000 words here are about 330 everyday words written for OnBeat, then the most frequent words of the
  * npm package `popular-english-words` 1.0.2 (word counts from Wikipedia, ISC licence, which allows commercial use),
@@ -32,11 +32,3 @@ export const STARTERS: Readonly<Record<string, string[]>> = {
   good: ["morning", "night", "afternoon", "evening"],
   see: ["you", "the", "my"],
 };
-
-let cached: Promise<readonly string[]> | null = null;
-
-/** The list, most common first. Loaded once. */
-export function loadSeed(): Promise<readonly string[]> {
-  cached ??= import("./seed-words").then((m) => m.SEED_WORDS);
-  return cached;
-}

@@ -74,14 +74,38 @@ describe("learning", () => {
 
 describe("applyPrediction never alters typed text", () => {
   it("keeps the typed letters and adds the rest and a space", () => {
-    expect(applyPrediction("I wa", "water")).toBe("I water ");
-    expect(applyPrediction("I Wa", "water")).toBe("I Water ");
+    expect(applyPrediction("I wa", "water").text).toBe("I water ");
+    expect(applyPrediction("I Wa", "water").text).toBe("I Water ");
   });
   it("adds a next word after a space", () => {
-    expect(applyPrediction("I want ", "water")).toBe("I want water ");
-    expect(applyPrediction("", "I")).toBe("I ");
+    expect(applyPrediction("I want ", "water").text).toBe("I want water ");
+    expect(applyPrediction("", "I").text).toBe("I ");
   });
   it("always starts with the text as typed", () => {
-    for (const t of ["", "a", "Hi th", "Hi there ", "two\nlines wa", "ok. "]) expect(applyPrediction(t, "thanks").startsWith(t)).toBe(true);
+    for (const t of ["", "a", "Hi th", "Hi there ", "two\nlines wa", "ok. "]) expect(applyPrediction(t, "thanks").text.startsWith(t)).toBe(true);
+  });
+});
+
+describe("at the caret", () => {
+  it("predicts from the text before the caret only", () => {
+    expect(predict(emptyModel(), SEED, STARTERS, "I wa and then", 4).map((p) => p.word)).toEqual(["want", "water"]);
+    expect(predict(emptyModel(), SEED, STARTERS, "I  and then", 2).map((p) => p.word)).toEqual(["want", "need"]);
+  });
+  it("offers nothing with the caret inside a word", () => {
+    expect(predict(emptyModel(), SEED, STARTERS, "I want", 4)).toEqual([]);
+    expect(predict(emptyModel(), SEED, STARTERS, "I want", 3)).toEqual([]);
+  });
+  it("inserts in the middle, keeps the tail, and puts the caret after the word and its space", () => {
+    expect(applyPrediction("I wa then", "water", 4)).toEqual({ text: "I water then", caret: 8 });
+    expect(applyPrediction("I wa then", "water", 4).text.endsWith(" then")).toBe(true);
+    expect(applyPrediction("I wa, ok", "water", 4)).toEqual({ text: "I water, ok", caret: 7 });
+  });
+  it("puts the caret at the end when it was at the end", () => {
+    expect(applyPrediction("I wa", "water", 4)).toEqual({ text: "I water ", caret: 8 });
+  });
+  it("is quiet after a digit or a hyphen", () => {
+    expect(predict(emptyModel(), SEED, STARTERS, "room 12")).toEqual([]);
+    expect(predict(emptyModel(), SEED, STARTERS, "well-")).toEqual([]);
+    expect(predict(emptyModel(), SEED, STARTERS, "I wa1")).toEqual([]);
   });
 });

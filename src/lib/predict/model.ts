@@ -78,9 +78,14 @@ export function learn(m: Model, text: string): Model {
 }
 
 /** Up to three words for what is typed so far: finishes the word being typed, or says what may come next. */
-export function predict(m: Model, seed: readonly string[], starters: Readonly<Record<string, string[]>>, text: string): Prediction[] {
-  // An empty box shows nothing: suggestions start once something is typed, so the tray keeps its size until then.
+export function predict(m: Model, seed: readonly string[], starters: Readonly<Record<string, string[]>>, fullText: string, caret: number = fullText.length): Prediction[] {
+  const text = fullText.slice(0, Math.max(0, Math.min(caret, fullText.length)));
+  // The caret is inside a word: nothing is offered, so nothing the person typed after the caret is in the way.
+  if (/^[\p{L}'’]/u.test(fullText.slice(text.length))) return [];
+  // An empty box shows nothing: suggestions start once something is typed.
   if (text.trim() === "") return [];
+  // After a number or a hyphen the person is typing something that is not a word from the list.
+  if (/[\d-]$/.test(/\S+$/.exec(text)?.[0] ?? "")) return [];
   if (/[.!?]$/.test(text.trimEnd()) && !/\s$/.test(text)) return [];
   const partial = /[\p{L}'’]+$/u.exec(text)?.[0] ?? "";
   const before = partial ? text.slice(0, text.length - partial.length) : text;
@@ -123,10 +128,21 @@ function withCase(partial: string, word: string): string {
   return first !== first.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w;
 }
 
-/** The text after choosing a word: the typed letters are kept exactly, the rest of the word and a space follow. */
-export function applyPrediction(text: string, word: string): string {
-  const partial = /[\p{L}'’]+$/u.exec(text)?.[0] ?? "";
-  if (partial && word.toLowerCase().startsWith(partial.toLowerCase())) return text + word.slice(partial.length) + " ";
-  const gap = text === "" || /\s$/.test(text) ? "" : " ";
-  return text + gap + word + " ";
+/**
+ * The text after choosing a word at the caret, and where the caret goes (after the word and its space). The typed
+ * letters and everything after the caret are kept exactly; only the rest of the word and a space are added.
+ */
+export function applyPrediction(text: string, word: string, caret: number = text.length): { text: string; caret: number } {
+  const at = Math.max(0, Math.min(caret, text.length));
+  const before = text.slice(0, at);
+  const tail = text.slice(at);
+  const partial = /[\p{L}'’]+$/u.exec(before)?.[0] ?? "";
+  const head =
+    partial && word.toLowerCase().startsWith(partial.toLowerCase())
+      ? before + word.slice(partial.length)
+      : before + (before === "" || /\s$/.test(before) ? "" : " ") + word;
+  // A space is added unless one (or a full stop, comma and so on) already follows.
+  if (/^\s/.test(tail)) return { text: head + tail, caret: head.length + 1 };
+  if (/^[.,!?;:]/.test(tail)) return { text: head + tail, caret: head.length };
+  return { text: head + " " + tail, caret: head.length + 1 };
 }

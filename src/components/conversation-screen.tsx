@@ -81,8 +81,6 @@ import { ScanRegion } from "@/harness/input/selectable";
 import { StopButton } from "./ask/stop-button";
 import { AnnouncerProvider, useAnnounce } from "./announcer";
 import { Composer } from "./composer";
-import { PredictionStrip } from "./prediction-strip";
-import { applyPrediction } from "@/lib/predict/model";
 import { usePredict } from "@/lib/predict/use-predict";
 import { usePredictOn } from "@/lib/predict/setting";
 import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
@@ -118,6 +116,9 @@ import { ScriptEditor } from "./scripts/script-editor";
 import { ScriptRunner } from "./scripts/script-runner";
 import { Tray, TrayComposer } from "./tray";
 import { VoiceStatus } from "./voice-status";
+
+// Loaded when the first suggestion is shown, not with the first page.
+const PredictionStrip = dynamic(() => import("./prediction-strip").then((m) => m.PredictionStrip), { ssr: false });
 
 // Ask OnBeat is only loaded when someone opens it, so it adds nothing to a first visit.
 const AgentHost = dynamic(() => import("./ask/agent-host").then((m) => m.AgentHost), { ssr: false });
@@ -374,13 +375,19 @@ function Screen() {
   }, [settings.offTheRecord, activeProfileId]);
 
   const predictOn = usePredictOn();
+  const [caretAt, setCaretAt] = useState<{ at: number; value: string }>({ at: 0, value: "" });
+  const [caretTo, setCaretTo] = useState<{ at: number } | null>(null);
+  // The caret as last reported by the box, if the text is still what it was then; otherwise the end.
+  const caret = caretAt.value === state.typed ? Math.min(caretAt.at, state.typed.length) : state.typed.length;
   const predicted = usePredict({
     enabled: predictOn,
     kv: registry?.keyValue ?? null,
     profileId: activeProfileId,
     offTheRecord: settings.offTheRecord,
+    ready: memory !== null,
     phrases: () => memory?.phrases().map((p) => p.text) ?? [],
     text: state.typed,
+    caret,
   });
   const learnLine = predicted.learnLine;
 
@@ -550,7 +557,7 @@ function Screen() {
       // Sentences the AI made from keywords are not the person's own phrases, and would become style examples.
       // Off the record, nothing the person says is kept in their phrases either.
       if (opts?.savePhrase === false || settings.offTheRecord) return true;
-      learnLine(t);
+      void said.then(() => learnLine(t), () => {});
       void memory?.addPhrase(t, { now: new Date(), placeId: state.placeId, partnerId: state.partnerId }).then(() => {
         // A cached result embeds style examples drawn from phrases, so a new
         // phrase makes the cache stale (mirrors R13's reasoning for choosePersona).
@@ -1459,7 +1466,24 @@ function Screen() {
                 onChange={(text) => dispatch({ type: "typed", text })}
                 onSpeak={speak}
                 onFocusReplies={focusReplies}
-                predictions={<PredictionStrip chips={predicted.chips} onPick={(word) => dispatch({ type: "typed", text: applyPrediction(state.typed, word) })} />}
+                                predictions={
+                  predictOn ? (
+                    predicted.chips.length ? (
+                      <PredictionStrip
+                        chips={predicted.chips}
+                        onPick={(word) => {
+                          const next = predicted.accept(word, state.typed, caret);
+                          if (!next) return;
+                          dispatch({ type: "typed", text: next.text });
+                          setCaretAt({ at: next.caret, value: next.text });
+                          setCaretTo({ at: next.caret });
+                        }}
+                      />
+                    ) : null
+                  ) : undefined
+                }
+                onCaret={(at, value) => setCaretAt({ at, value })}
+                caretTo={caretTo}
                 above={
                   wordsAboveTyping ? (
                     <>

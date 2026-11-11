@@ -55,3 +55,21 @@ test("the setting turns suggestions off and the choice is kept", async ({ page }
   await expect(page.getByRole("group", { name: "Word suggestions" })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("onbeat:predict"))).toBe("off");
 });
+
+test("a suggestion goes in at the caret, keeps the text after it, and the caret lands after the word", async ({ page }) => {
+  await prepare(page);
+  await startWithMaya(page);
+  const box = page.getByRole("textbox", { name: /Type a reply/ });
+  await box.click();
+  await box.pressSequentially("I Pl then");
+  // Caret after "Pl": five characters from the end.
+  await page.keyboard.press("ArrowLeft", { delay: 0 });
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
+  const chip = page.getByRole("group", { name: "Word suggestions" }).getByRole("button").first();
+  await expect(chip).toBeVisible();
+  const word = (await chip.textContent())!;
+  await chip.click();
+  await expect(box).toHaveValue(`I ${word} then`);
+  const caret = await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart);
+  expect(caret).toBe(`I ${word} `.length);
+});

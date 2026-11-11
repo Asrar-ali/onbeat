@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyValue } from "@/lib/profiles/kv";
-import { predict, type Prediction } from "./model";
-import { Predictor } from "./predictor";
-import { loadSeed, STARTERS } from "./seed";
+import type { Prediction } from "./model";
+import type { Predictor } from "./predictor";
+
+type Engine = typeof import("./engine");
 
 interface Options {
   enabled: boolean;
@@ -12,14 +13,20 @@ interface Options {
   profileId: string | null;
   /** Learn nothing while true. */
   offTheRecord: boolean;
-  /** The saved phrases, a start the first time. Read once, when this profile is opened. */
+  /** The saved phrases are known (memory has loaded): a start the first time. */
+  ready: boolean;
   phrases?: () => string[];
   text: string;
+  /** Where the caret is in `text`. */
+  caret: number;
 }
 
-/** Up to three word suggestions for what is typed, from this device only, and a way to teach it a spoken line. */
-export function usePredict({ enabled, kv, profileId, offTheRecord, phrases, text }: Options) {
-  const [seed, setSeed] = useState<readonly string[] | null>(null);
+/**
+ * Up to three word suggestions for what is typed, from this device only. The engine (model, word list, saved counts)
+ * is fetched in one piece when typing starts, so none of it is in the first page.
+ */
+export function usePredict({ enabled, kv, profileId, offTheRecord, ready, phrases, text, caret }: Options) {
+  const [engine, setEngine] = useState<Engine | null>(null);
   const [opened, setOpened] = useState<{ id: string; predictor: Predictor } | null>(null);
   const [version, setVersion] = useState(0);
   const record = useRef(!offTheRecord);
@@ -31,34 +38,41 @@ export function usePredict({ enabled, kv, profileId, offTheRecord, phrases, text
 
   const typing = text !== "";
   useEffect(() => {
-    // The word list is fetched when typing starts, not before the first interaction.
-    if (!enabled || !typing) return;
+    if (!enabled || !typing || engine) return;
     let alive = true;
-    void loadSeed().then((s) => alive && setSeed(s)).catch(() => {});
+    void import("./engine").then((e) => alive && setEngine(e)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [enabled, typing]);
+  }, [enabled, typing, engine]);
 
   useEffect(() => {
-    if (!enabled || !kv || !profileId) return;
+    if (!enabled || !engine || !kv || !profileId || !ready) return;
     let alive = true;
-    void Predictor.open(kv, profileId, () => record.current, phrasesRef.current?.() ?? [])
-      .then((predictor) => alive && setOpened({ id: profileId, predictor }))
+    let made: Predictor | null = null;
+    void engine.Predictor.open(kv, profileId, () => record.current, phrasesRef.current?.() ?? [])
+      .then((predictor) => {
+        made = predictor;
+        if (alive) setOpened({ id: profileId, predictor });
+        else predictor.close();
+      })
       .catch(() => {});
     return () => {
       alive = false;
+      made?.close();
     };
-  }, [enabled, kv, profileId]);
+  }, [enabled, engine, kv, profileId, ready]);
 
   const predictor = opened && opened.id === profileId ? opened.predictor : null;
 
   const chips = useMemo<Prediction[]>(() => {
-    if (!enabled || !seed) return [];
+    if (!enabled || !engine) return [];
     // `version` changes when the model learns, so the next chips use it.
     void version;
-    return predict(predictor?.model ?? { version: 1, uni: {}, bi: {} }, seed, STARTERS, text);
-  }, [enabled, seed, predictor, text, version]);
+    return engine.predict(predictor?.model ?? { version: 1, uni: {}, bi: {} }, engine.SEED_WORDS, engine.STARTERS, text, caret);
+  }, [enabled, engine, predictor, text, caret, version]);
+
+  const accept = useCallback((word: string, at: string, atCaret: number) => engine?.applyPrediction(at, word, atCaret) ?? null, [engine]);
 
   const learnLine = useCallback(
     (line: string) => {
@@ -68,5 +82,5 @@ export function usePredict({ enabled, kv, profileId, offTheRecord, phrases, text
     [enabled, predictor],
   );
 
-  return { chips, learnLine };
+  return { chips, accept, learnLine };
 }
