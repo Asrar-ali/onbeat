@@ -294,6 +294,17 @@ describe("guard: private mode and a quota store that is down (final review)", ()
     }
   });
 
+  it("the ElevenLabs voice list is paused by ELEVENLABS_DISABLED and by private mode, and open otherwise", async () => {
+    expect((await guard(req({ path: "/api/voices" }))).ok).toBe(true);
+    vi.stubEnv("ELEVENLABS_DISABLED", "1");
+    expect((await denied(guard(req({ path: "/api/voices" })))).body).toEqual({ error: "paused" });
+    // Spoken lines are not stopped by it: they fall back to the OnBeat voice.
+    expect((await guard(req({ path: "/api/speak" }))).ok).toBe(true);
+    vi.unstubAllEnvs();
+    vi.stubEnv("ROUTER_PRIVATE_MODE", "1");
+    expect((await denied(guard(req({ path: "/api/voices" })))).status).toBe(503);
+  });
+
   it("is unchanged when private mode is off", async () => {
     vi.stubEnv("MODAL_SPEAK_URL", "https://x--onbeat-voice-voice-web.modal.run");
     expect((await guard(req({ path: "/api/speak" }))).ok).toBe(true);

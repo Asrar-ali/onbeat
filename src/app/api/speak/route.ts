@@ -1,3 +1,4 @@
+import { elevenLabsOn, elevenVoiceId, streamSpeech } from "@/lib/server/elevenlabs";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { VOICE_IDS } from "@/lib/voice/choices";
@@ -13,15 +14,23 @@ const TIMEOUT_MS = 25_000;
 // out marks the voice down for a minute, so it gets more room than a line.
 const WAKE_TIMEOUT_MS = 55_000;
 export const maxDuration = 60;
+/** The OnBeat voice that speaks when an ElevenLabs line cannot and the app sent none. */
+const DEFAULT_FALLBACK = "f_us_bright";
 // Three replies per turn of the other person plus what the user says.
 const lines = createRateLimiter({ limit: 90, windowMs: 60_000 });
 const wakes = createRateLimiter({ limit: 10, windowMs: 60_000 });
+
+function modalHeaders(id: string, secret: string) {
+  return { "Modal-Key": id, "Modal-Secret": secret, "content-type": "application/json" };
+}
 
 /**
  * Spoken lines: text to the Chatterbox voice server on Modal, which returns a clip in the format
  * asked for (`format`: opus, mp3 or wav; WAV when not asked, and from a server that doesn't know the
  * option yet). The Modal token stays on the server, so only OnBeat can spend the voice credit.
- * Nothing is stored or logged.
+ * A `voice` of "eleven:<id>" is the person's ElevenLabs voice: it streams from ElevenLabs when that is on
+ * (key set, not switched off, not private mode), otherwise, or if it fails, the line is spoken in the
+ * OnBeat voice named by `fallback`. Nothing is stored or logged.
  */
 export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return json({ error: "forbidden" }, 403);
@@ -31,13 +40,14 @@ export async function POST(request: Request): Promise<Response> {
   const base = process.env.MODAL_SPEAK_URL;
   const id = process.env.MODAL_TOKEN_ID;
   const secret = process.env.MODAL_TOKEN_SECRET;
-  // Not set up: the app tells this apart from a failing service (error "unconfigured"), so no backup voice is downloaded for it.
-  if (!base || !id || !secret) return json({ error: "unconfigured" }, 503);
-  const headers = { "Modal-Key": id, "Modal-Secret": secret, "content-type": "application/json" };
+  const modalSet = Boolean(base && id && secret);
 
   if (warm) {
+    // Not set up: the app tells this apart from a failing service (error "unconfigured"), so no backup voice is downloaded for it.
+    // With only ElevenLabs set up there is nothing to wake, and lines go on.
+    if (!modalSet) return elevenLabsOn() ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : json({ error: "unconfigured" }, 503);
     try {
-      const res = await fetch(`${base}/warm`, { method: "POST", headers, signal: AbortSignal.timeout(WAKE_TIMEOUT_MS) });
+      const res = await fetch(`${base}/warm`, { method: "POST", headers: modalHeaders(id!, secret!), signal: AbortSignal.timeout(WAKE_TIMEOUT_MS) });
       return res.ok ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : json({ error: "unavailable" }, 503);
     } catch {
       return json({ error: "unavailable" }, 503);
@@ -48,18 +58,28 @@ export async function POST(request: Request): Promise<Response> {
   try {
     body = await request.json();
   } catch {
-    return json({ error: "invalid_request" }, 400);
+    return modalSet || elevenLabsOn() ? json({ error: "invalid_request" }, 400) : json({ error: "unconfigured" }, 503);
   }
-  const { text, voice, speed, format } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const { text, voice, speed, format, fallback } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const line = typeof text === "string" ? text.trim() : "";
-  if (!line || line.length > MAX_TEXT || typeof voice !== "string" || !VOICE_IDS.includes(voice) || typeof speed !== "number" || !SPEEDS.has(speed))
+  const eleven = elevenVoiceId(voice);
+  if (!line || line.length > MAX_TEXT || typeof voice !== "string" || !(eleven || VOICE_IDS.includes(voice)) || typeof speed !== "number" || !SPEEDS.has(speed))
     return json({ error: "invalid_request" }, 400);
   if (format !== undefined && (typeof format !== "string" || !FORMATS.has(format))) return json({ error: "invalid_request" }, 400);
+  if (fallback !== undefined && (typeof fallback !== "string" || !VOICE_IDS.includes(fallback))) return json({ error: "invalid_request" }, 400);
+
+  // The person's ElevenLabs voice. This request is already counted against the speak quota and daily cap.
+  if (eleven) {
+    const clip = await streamSpeech({ voiceId: eleven, text: line, speed, signal: request.signal });
+    if (clip) return clip;
+  }
+  if (!modalSet) return json({ error: eleven && elevenLabsOn() ? "unavailable" : "unconfigured" }, 503);
+  const spoken = eleven ? ((fallback as string | undefined) ?? DEFAULT_FALLBACK) : voice;
 
   try {
     // The browser gives up on a line after its own wait; stop waiting for it here too.
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
-    const res = await fetch(`${base}/speak`, { method: "POST", headers, body: JSON.stringify({ text: line, voice, speed, ...(format ? { format } : {}) }), signal });
+    const res = await fetch(`${base}/speak`, { method: "POST", headers: modalHeaders(id!, secret!), body: JSON.stringify({ text: line, voice: spoken, speed, ...(format ? { format } : {}) }), signal });
     if (!res.ok) return json({ error: "unavailable" }, 503);
     // What the voice server made, named by its own Content-Type (a server from before formats sends WAV).
     const made = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";

@@ -62,6 +62,8 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
   // Warming the local model and building sentences from keywords are part of making replies, so the replies' switch stops them too.
   if (route === "suggest" || route === "warm" || route === "keywords") return env.SUGGEST_DISABLED === "1";
   if (route === "speak" || route === "speak-warm") return env.SPEAK_DISABLED === "1";
+  // ElevenLabs is a cloud voice: its list is off in private mode (the speak route also refuses to call it there) and by its own switch.
+  if (route === "voices") return env.ELEVENLABS_DISABLED === "1" || env.ROUTER_PRIVATE_MODE === "1";
   // Reading a letter is the agent's job, so its switch stops it too.
   if (route === "agent" || route === "document") return env.AGENT_DISABLED === "1";
   if (route === "assist") return env.ASSIST_DISABLED === "1";

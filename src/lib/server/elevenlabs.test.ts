@@ -1,0 +1,85 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+import { elevenLabsOn, elevenVoiceId, listVoices, resetVoiceCache, streamSpeech } from "./elevenlabs";
+
+const KEY = "test-key-not-real";
+const on = { ELEVENLABS_API_KEY: KEY };
+const asFetch = (f: unknown) => f as typeof fetch;
+
+describe("elevenLabsOn", () => {
+  it("needs the key, and the switch and private mode keep it off", () => {
+    expect(elevenLabsOn({})).toBe(false);
+    expect(elevenLabsOn(on)).toBe(true);
+    expect(elevenLabsOn({ ...on, ELEVENLABS_DISABLED: "1" })).toBe(false);
+    expect(elevenLabsOn({ ...on, ROUTER_PRIVATE_MODE: "1" })).toBe(false);
+  });
+});
+
+describe("elevenVoiceId", () => {
+  it("reads an eleven: voice and refuses anything that could change the path", () => {
+    expect(elevenVoiceId("eleven:21m00Tcm4TlvDq8ikWAM")).toBe("21m00Tcm4TlvDq8ikWAM");
+    expect(elevenVoiceId("f_us_bright")).toBeNull();
+    expect(elevenVoiceId("eleven:../x")).toBeNull();
+    expect(elevenVoiceId("eleven:")).toBeNull();
+  });
+});
+
+describe("streamSpeech", () => {
+  it("posts to the stream endpoint with the key in a header and the low-latency model", async () => {
+    const fetchImpl = vi.fn(async () => new Response("audio", { status: 200 }));
+    const res = await streamSpeech({ voiceId: "abcdefgh12345678", text: "Hi", speed: 1.15, env: on, fetchImpl: asFetch(fetchImpl) });
+    expect(res?.headers.get("content-type")).toBe("audio/mpeg");
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.elevenlabs.io/v1/text-to-speech/abcdefgh12345678/stream?output_format=mp3_44100_64");
+    expect((init.headers as Record<string, string>)["xi-api-key"]).toBe(KEY);
+    expect(url).not.toContain(KEY);
+    expect(JSON.parse(init.body as string)).toEqual({ text: "Hi", model_id: "eleven_flash_v2_5", voice_settings: { speed: 1.15 } });
+  });
+
+  it("returns null on an error status, a network error or when it is off", async () => {
+    const bad = async () => new Response("no", { status: 401 });
+    const down = async () => {
+      throw new Error("down");
+    };
+    expect(await streamSpeech({ voiceId: "abcdefgh12345678", text: "Hi", speed: 1, env: on, fetchImpl: asFetch(bad) })).toBeNull();
+    expect(await streamSpeech({ voiceId: "abcdefgh12345678", text: "Hi", speed: 1, env: on, fetchImpl: asFetch(down) })).toBeNull();
+    const never = vi.fn();
+    expect(await streamSpeech({ voiceId: "abcdefgh12345678", text: "Hi", speed: 1, env: {}, fetchImpl: asFetch(never) })).toBeNull();
+    expect(never).not.toHaveBeenCalled();
+  });
+});
+
+describe("listVoices", () => {
+  const body = {
+    voices: [
+      { voice_id: "v1abcdefgh", name: "Sam", category: "cloned", extra: "x" },
+      { voice_id: "v2abcdefgh", name: "Rachel", category: "premade" },
+      { name: "bad" },
+    ],
+    has_more: false,
+  };
+
+  it("lists name, id and category, and caches the answer", async () => {
+    resetVoiceCache();
+    const fetchImpl = vi.fn(async () => Response.json(body));
+    const f = asFetch(fetchImpl);
+    const first = await listVoices({ env: on, fetchImpl: f, now: () => 1000 });
+    expect(first).toEqual([
+      { id: "v1abcdefgh", name: "Sam", category: "cloned" },
+      { id: "v2abcdefgh", name: "Rachel", category: "premade" },
+    ]);
+    await listVoices({ env: on, fetchImpl: f, now: () => 2000 });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain("https://api.elevenlabs.io/v2/voices");
+    expect((init.headers as Record<string, string>)["xi-api-key"]).toBe(KEY);
+    await listVoices({ env: on, fetchImpl: f, now: () => 1000 + 11 * 60_000 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns null when off or failing", async () => {
+    resetVoiceCache();
+    expect(await listVoices({ env: {}, fetchImpl: asFetch(vi.fn()) })).toBeNull();
+    expect(await listVoices({ env: on, fetchImpl: asFetch(async () => new Response("", { status: 500 })) })).toBeNull();
+  });
+});
