@@ -3,6 +3,7 @@
 import { CaretDown } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { Selectable } from "@/harness/input/selectable";
+import { PictureCue } from "@/lib/pictures/picture-cue";
 import type { FloorTone } from "@/lib/settings";
 
 /**
@@ -41,7 +42,10 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
           hidden={i > 0 && !open}
           className={`min-h-12 min-w-11 rounded-full border-2 border-edge bg-raised px-4 max-sm:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px`}
         >
-          {line}
+          <span className="inline-flex items-center gap-2">
+            <PictureCue text={line} line />
+            {line}
+          </span>
         </Selectable>
       ))}
       {lines.length > 1 && (

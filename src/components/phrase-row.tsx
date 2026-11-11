@@ -1,3 +1,4 @@
+import { PictureCue } from "@/lib/pictures/picture-cue";
 import type { Phrase } from "@/lib/types";
 
 /** Quick phrases for who the user is talking with or where, one tap to say. */
@@ -15,7 +16,10 @@ export function PhraseRow({ phrases, onSpeak }: { phrases: Phrase[]; onSpeak: (t
           onClick={() => onSpeak(p.text)}
           className="min-h-12 rounded-full border-2 border-edge bg-raised shadow-lift px-5 text-left text-body font-semibold transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
         >
-          {p.text}
+          <span className="inline-flex items-center gap-2">
+            <PictureCue text={p.text} line />
+            {p.text}
+          </span>
         </button>
       ))}
     </div>

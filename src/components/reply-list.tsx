@@ -7,6 +7,7 @@ import { useScanHolding } from "@/harness/input/scan-context";
 import { ScanRegion, Selectable } from "@/harness/input/selectable";
 import type { SuggestStatus } from "@/lib/conversation/reducer";
 import type { Reply } from "@/lib/types";
+import { PictureCue } from "@/lib/pictures/picture-cue";
 import { CueLight } from "./cue-light";
 
 /** Room kept for this many replies, so the list doesn't change height as they come and go. */
@@ -165,7 +166,11 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                     {isSpeaking ? <Stop weight="fill" size={16} /> : i + 1}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-card font-semibold break-words">{reply.text}</span>
+                    <span className="text-card font-semibold break-words">
+                      {/* No picture while the replies are out of date: nothing there is to be chosen. */}
+                      {!stale && <PictureCue text={reply.text} line className="mr-2 inline-block" />}
+                      {reply.text}
+                    </span>
                     {reply.source === "phrase" && <span className="text-label text-muted">From your phrases</span>}
                     {reply.source === "notes" && <span className="text-label text-muted">From your notes</span>}
                   </span>

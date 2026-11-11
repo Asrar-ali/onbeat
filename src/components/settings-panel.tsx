@@ -23,6 +23,7 @@ import { SiteLinks } from "./site-footer";
 import { secondaryButton } from "./ui";
 import { ResearchSection } from "./research/research-section";
 import type { KeyValue } from "@/lib/profiles/kv";
+import { PicturesSetting } from "./pictures-setting";
 import { WhatLeavesDevice } from "./what-leaves-device";
 import { YourNumbers } from "./your-numbers";
 
@@ -389,6 +390,7 @@ export function SettingsPanel({
           )}
         </SettingsGroup>
         <SettingsGroup title="Replies and keys">
+          <PicturesSetting />
           <div className="flex flex-col gap-1">
             <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
               <input

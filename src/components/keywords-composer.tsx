@@ -11,6 +11,7 @@ import { coreGroups, wordsFromLine, wordsFromNotes } from "@/harness/keywords/vo
 import { LIMIT_MESSAGES, refusalOf } from "@/lib/limit-messages";
 import type { KeyValue } from "@/lib/profiles/kv";
 import type { Note } from "@/lib/types";
+import { PictureCue } from "@/lib/pictures/picture-cue";
 import { useAnnounce } from "./announcer";
 
 interface Props {
@@ -274,6 +275,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                     return (
                       <button key={word} type="button" aria-pressed={on} disabled={full && !on} onClick={() => toggle(word)} style={sized} className={chipClass(on)}>
                         {on && <Check aria-hidden="true" size={18} weight="bold" />}
+                        <PictureCue text={word} />
                         {word}
                       </button>
                     );
@@ -344,6 +346,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                   sentences.map((s) => (
                     <li key={s}>
                       <button type="button" onClick={() => say(s, true)} style={sized} className={lineClass}>
+                        <PictureCue text={s} line />
                         {s}
                       </button>
                     </li>
