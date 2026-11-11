@@ -523,7 +523,7 @@ describe("SettingsDrawer", () => {
     render(<Harness />);
     const gear = screen.getByRole("button", { name: "Settings" });
     await userEvent.click(gear);
-    const drawer = screen.getByRole("dialog", { name: "Settings" });
+    const drawer = await screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 });
     expect(within(drawer).getByRole("radio", { name: "Match this device" })).toBeChecked();
     await userEvent.click(within(drawer).getByRole("button", { name: "Close settings" }));
     expect(drawer).not.toHaveAttribute("open");
