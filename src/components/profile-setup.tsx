@@ -377,7 +377,8 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
       )}
       <div className="flex flex-col gap-1 border-t-2 border-edge pt-4">
         {startNowButton}
-        <p className={hint}>Skip the rest. You can finish setup later from your profile menu.</p>
+        {!clean && <p className={hint}>With no name, your profile is called &quot;Me&quot;. You can rename it from your profile menu.</p>}
+        <p className={hint}>Skip the rest. You can change these later: abilities in Settings, notes in your profile menu.</p>
       </div>
     </section>
   );
