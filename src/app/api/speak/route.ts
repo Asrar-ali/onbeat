@@ -70,7 +70,7 @@ export async function POST(request: Request): Promise<Response> {
 
   // The person's ElevenLabs voice. This request is already counted against the speak quota and daily cap.
   if (eleven) {
-    const clip = await streamSpeech({ voiceId: eleven, text: line, speed, signal: request.signal });
+    const clip = await streamSpeech({ voiceId: eleven, text: line, speed, format: typeof format === "string" ? format : undefined, signal: request.signal });
     if (clip) return clip;
   }
   if (!modalSet) return json({ error: eleven && elevenLabsOn() ? "unavailable" : "unconfigured" }, 503);

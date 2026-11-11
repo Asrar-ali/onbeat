@@ -36,6 +36,15 @@ describe("streamSpeech", () => {
     expect(JSON.parse(init.body as string)).toEqual({ text: "Hi", model_id: "eleven_flash_v2_5", voice_settings: { speed: 1.15 } });
   });
 
+  it("asks for Opus (Ogg) when the browser did, and MP3 for MP3 and WAV", async () => {
+    for (const [format, param, type] of [["opus", "opus_48000_32", "audio/ogg"], ["mp3", "mp3_44100_64", "audio/mpeg"], ["wav", "mp3_44100_64", "audio/mpeg"], [undefined, "mp3_44100_64", "audio/mpeg"]] as const) {
+      const fetchImpl = vi.fn(async () => new Response("audio", { status: 200 }));
+      const res = await streamSpeech({ voiceId: "abcdefgh12345678", text: "Hi", speed: 1, format, env: on, fetchImpl: asFetch(fetchImpl) });
+      expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toContain(`output_format=${param}`);
+      expect(res?.headers.get("content-type")).toBe(type);
+    }
+  });
+
   it("returns null on an error status, a network error or when it is off", async () => {
     const bad = async () => new Response("no", { status: 401 });
     const down = async () => {

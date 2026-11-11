@@ -183,7 +183,21 @@ describe("speakViaServer", () => {
     expect(asked(fetchMock)).toEqual(["opus", "mp3", "wav", "wav"]);
   });
 
-  it("doesn't try again once the line has been given up on", async () => {
+  it("plays an ElevenLabs line the route answers as MP3 though Opus was asked for, with no second request", async () => {
+    const speakViaServer = await fresh("probably");
+    vi.stubGlobal("OfflineAudioContext", class {
+      async decodeAudioData() {
+        return { length: 4, numberOfChannels: 1, sampleRate: 44100, getChannelData: () => new Float32Array(4) };
+      }
+    });
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([73, 68, 51]), { status: 200, headers: { "content-type": "audio/mpeg" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const clip = await speakViaServer({ text: "Hi", voice: "eleven:21m00Tcm4TlvDq8ikWAM", speed: 1 }, new AbortController().signal);
+    expect(clip).toMatchObject({ sampleRate: 44100 });
+    expect(asked(fetchMock)).toEqual(["opus"]);
+  });
+
+    it("doesn't try again once the line has been given up on", async () => {
     const speakViaServer = await fresh("probably");
     vi.stubGlobal("OfflineAudioContext", class { async decodeAudioData(): Promise<never> { throw new Error("no"); } });
     const ctrl = new AbortController();

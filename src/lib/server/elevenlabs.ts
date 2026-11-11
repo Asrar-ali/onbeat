@@ -7,8 +7,8 @@ type Env = Record<string, string | undefined>;
 const BASE = "https://api.elevenlabs.io";
 /** The low-latency model (Flash v2.5). ELEVENLABS_MODEL overrides it. */
 const DEFAULT_MODEL = "eleven_flash_v2_5";
-/** Small MP3: the browser decodes it like the other compressed clips. */
-const OUTPUT_FORMAT = "mp3_44100_64";
+/** Small clips: Opus (Ogg) when the browser asked for Opus, else MP3. The browser decodes both like the voice server's clips. */
+const OUTPUT_FORMATS = { opus: { param: "opus_48000_32", type: "audio/ogg" }, mp3: { param: "mp3_44100_64", type: "audio/mpeg" } } as const;
 const TIMEOUT_MS = 25_000;
 const LIST_TIMEOUT_MS = 8000;
 const CACHE_MS = 10 * 60_000;
@@ -28,20 +28,21 @@ export function elevenVoiceId(voice: unknown): string | null {
 }
 
 /** A streamed MP3 for one line, or null when ElevenLabs is off, errors or does not answer. */
-export async function streamSpeech(opts: { voiceId: string; text: string; speed: number; signal?: AbortSignal; env?: Env; fetchImpl?: typeof fetch }): Promise<Response | null> {
+export async function streamSpeech(opts: { voiceId: string; text: string; speed: number; /** What the browser asked for; only "opus" changes the output. */ format?: string; signal?: AbortSignal; env?: Env; fetchImpl?: typeof fetch }): Promise<Response | null> {
   const env = opts.env ?? process.env;
   if (!elevenLabsOn(env)) return null;
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const out = OUTPUT_FORMATS[opts.format === "opus" ? "opus" : "mp3"];
   try {
     const signal = AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(TIMEOUT_MS)]);
-    const res = await fetchImpl(`${BASE}/v1/text-to-speech/${opts.voiceId}/stream?output_format=${OUTPUT_FORMAT}`, {
+    const res = await fetchImpl(`${BASE}/v1/text-to-speech/${opts.voiceId}/stream?output_format=${out.param}`, {
       method: "POST",
-      headers: { "xi-api-key": env.ELEVENLABS_API_KEY!, "content-type": "application/json", accept: "audio/mpeg" },
+      headers: { "xi-api-key": env.ELEVENLABS_API_KEY!, "content-type": "application/json", accept: out.type },
       body: JSON.stringify({ text: opts.text, model_id: env.ELEVENLABS_MODEL || DEFAULT_MODEL, voice_settings: { speed: opts.speed } }),
       signal,
     });
     if (!res.ok || !res.body) return null;
-    return new Response(res.body, { status: 200, headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
+    return new Response(res.body, { status: 200, headers: { "content-type": out.type, "cache-control": "no-store" } });
   } catch {
     return null;
   }

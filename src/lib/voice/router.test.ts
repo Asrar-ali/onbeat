@@ -903,3 +903,35 @@ describe("VoiceRouter and the person's choice of engine", () => {
     expect(loads(t)).toHaveLength(0);
   });
 });
+
+describe("an ElevenLabs voice", () => {
+  const ELEVEN = "eleven:21m00Tcm4TlvDq8ikWAM";
+  const say = (t: ReturnType<typeof setUp>, id: number, urgent = false) => t.router.postMessage({ type: "generate", id, text: "Hello", voice: ELEVEN, speed: 1, urgent });
+
+  it("goes to /api/speak at once, whether the OnBeat voice server is still waking or is down", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "load" });
+    say(t, 1);
+    say(t, 2, true);
+    await vi.waitFor(() => expect(t.speak).toHaveBeenCalledTimes(2));
+    expect(t.speak.mock.calls.map((c) => c[0].voice)).toEqual([ELEVEN, ELEVEN]);
+    t.wake(false);
+    await vi.waitFor(() => expect(t.got).toContainEqual({ type: "source", source: "down" }));
+    say(t, 3);
+    await vi.waitFor(() => expect(t.speak).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(t.got.filter((m) => m.type === "audio")).toHaveLength(3));
+    expect(t.kokoro.gens()).toHaveLength(0);
+  });
+
+  it("falls back to the backup voice only when /api/speak fails, and does not count that as the OnBeat voice being down", async () => {
+    const t = setUp({ speak: vi.fn(async () => { throw new SpeakError(503, "unavailable"); }) });
+    t.kokoro.up(true);
+    t.router.postMessage({ type: "load" });
+    t.wake(true);
+    await vi.waitFor(() => expect(t.got).toContainEqual({ type: "source", source: "awake" }));
+    say(t, 1, true);
+    say(t, 2, true);
+    await vi.waitFor(() => expect(t.kokoro.gens()).toHaveLength(2));
+    expect(t.got).not.toContainEqual({ type: "source", source: "down" });
+  });
+});
