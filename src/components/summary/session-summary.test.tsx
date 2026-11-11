@@ -25,8 +25,15 @@ describe("SessionSummaryView", () => {
     expect(await screen.findByText("Lines spoken")).toBeVisible();
     expect(screen.getByText("Length of session").nextSibling).toHaveTextContent("2 minutes");
     expect(screen.getByText("Times Stop was pressed").nextSibling).toHaveTextContent("1");
-    expect(screen.getByText(/Median time from their line/).nextSibling).toHaveTextContent("4.0 seconds");
+    expect(screen.getByText(/Median time from when their speech was heard/).nextSibling).toHaveTextContent("4.0 seconds");
     expect(document.body.textContent).not.toMatch(/secret words|more private/);
+  });
+
+  it("says quick phrases, and has no screen-setting row", async () => {
+    render(<SessionSummaryView profileId="p1" kv={await seed()} onDone={vi.fn()} />);
+    expect(await screen.findByText("Quick phrases")).toBeVisible();
+    expect(screen.queryByText(/Screen setting/)).toBeNull();
+    expect(screen.queryByText(/Floor lines/)).toBeNull();
   });
 
   it("prints and downloads a CSV", async () => {

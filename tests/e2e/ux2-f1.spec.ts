@@ -46,18 +46,22 @@ test.describe("Show to partner", () => {
           const dialog = page.getByRole("dialog", { name: "Show to partner" });
           await expect(dialog).toBeVisible();
           const line = dialog.getByText("Large, please.");
+          const box = line.locator("xpath=..");
           await expect(line).toBeVisible();
           await expect(line).toBeInViewport({ ratio: 1 });
           // Very large: well above the normal text.
-          expect(await line.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(48);
+          const px = await line.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+          expect(px).toBeGreaterThanOrEqual(48);
+          // Fitted: all the words are inside the box, and a short line is at most a fifth of the width.
+          expect(px).toBeLessThanOrEqual(size.width * 0.2 + 1);
           await noSideScroll(page);
           await page.screenshot({ path: `${SHOTS}/partner-${size.name}-${theme}-${text.replace("%", "")}.png` });
           if (size.name === "390x844" && text === "100%") {
             await dialog.getByRole("button", { name: "Flip" }).click();
-            await expect(line).toHaveAttribute("data-flipped", "true");
+            await expect(box).toHaveAttribute("data-flipped", "true");
             await page.screenshot({ path: `${SHOTS}/partner-flipped-${theme}.png` });
             await dialog.getByRole("button", { name: "Flip" }).click();
-            await expect(line).toHaveAttribute("data-flipped", "false");
+            await expect(box).toHaveAttribute("data-flipped", "false");
             await settle(page);
             expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
           }
@@ -66,7 +70,7 @@ test.describe("Show to partner", () => {
     }
   }
 
-  test("follows a new line while open, leaves with Escape, and needs no network", async ({ page, context }) => {
+  test("shows the newest line each time it opens, offline", async ({ page, context }) => {
     await prepare(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await startWithMaya(page);
@@ -76,11 +80,13 @@ test.describe("Show to partner", () => {
     const dialog = page.getByRole("dialog", { name: "Show to partner" });
     await expect(dialog.getByText("Large, please.")).toBeVisible();
     await context.setOffline(true);
-    await page.keyboard.press("2");
-    await expect(dialog.getByText("Hi Sam, my usual please.")).toBeVisible();
-    await expect(dialog.getByText("Large, please.")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+    await page.keyboard.press("2");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken.length)).toBe(2);
+    await openPartner(page);
+    await expect(dialog.getByText("Hi Sam, my usual please.")).toBeVisible();
+    await expect(dialog.getByText("Large, please.")).toHaveCount(0);
     await context.setOffline(false);
   });
 
@@ -91,8 +97,30 @@ test.describe("Show to partner", () => {
     const dialog = page.getByRole("dialog", { name: "Show to partner" });
     await expect(dialog.getByText(/Nothing has been said yet/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Back" })).toBeFocused();
+    // The screen behind is inert and focus stays inside: Tab never leaves the dialog.
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("dialog[open]"))).toBe(true);
+    }
+    // What is typed is private until the person turns the toggle on.
+    await expect(dialog.getByRole("checkbox", { name: "Show what I'm typing" })).not.toBeChecked();
     await dialog.getByRole("button", { name: "Back" }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Emergency" })).toBeVisible();
+  });
+
+  test("shows a typed draft only when asked, labelled Typing", async ({ page }) => {
+    await prepare(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await startWithMaya(page);
+    await page.getByLabel("Type a reply").fill("A half typed thought");
+    await openPartner(page);
+    const dialog = page.getByRole("dialog", { name: "Show to partner" });
+    await expect(dialog.getByText("A half typed thought")).toHaveCount(0);
+    await dialog.getByRole("checkbox", { name: "Show what I'm typing" }).check();
+    await expect(dialog.getByText("A half typed thought")).toBeVisible();
+    await expect(dialog.getByText("Typing…")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/partner-typing-390x844.png` });
   });
 });
 

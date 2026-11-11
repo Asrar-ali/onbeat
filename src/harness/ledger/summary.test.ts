@@ -82,7 +82,7 @@ describe("sessionsCsv", () => {
     const rows = csv.trim().split("\r\n");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain("Lines spoken");
-    expect(rows[0]).toContain("Median time to reply (seconds)");
+    expect(rows[0]).toContain("Median time from when their speech was heard to your reply (seconds)");
     expect(rows[0]).toContain("Input method");
     expect(rows[1]).toContain(",2,");
     expect(rows[1]).toContain("3.0");

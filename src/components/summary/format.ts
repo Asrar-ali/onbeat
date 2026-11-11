@@ -1,4 +1,4 @@
-import type { CapacityMode, AbilityProfile } from "@/harness/ability/types";
+import type { AbilityProfile } from "@/harness/ability/types";
 
 /** "Under 1 minute", "12 minutes", "1 hour 5 minutes": a length of time for someone reading a printout. */
 export function durationText(ms: number): string {
@@ -21,10 +21,4 @@ export const INPUT_NAME: Record<AbilityProfile["input"], string> = {
   switch: "Switch scanning",
   dwell: "Hold still on a button",
   voice: "Voice",
-};
-
-export const MODE_NAME: Record<CapacityMode, string> = {
-  full: "Full screen",
-  simple: "Simpler screen",
-  minimal: "Simplest screen",
 };

@@ -14,7 +14,7 @@ import { usePartnerRoom } from "@/harness/partner/use-partner-room";
 import type { AbilityProfile } from "@/harness/ability/types";
 import { useAbilityState } from "@/harness/ability/use-ability-state";
 import { useStudyCapacityLog } from "@/harness/research/use-study-capacity-log";
-import { conversationReducer, initialConversation } from "@/lib/conversation/reducer";
+import { conversationReducer, initialConversation, lastPlayedLine } from "@/lib/conversation/reducer";
 import { clearGaps, GapTimer, loadGaps, saveGap } from "@/lib/conversation/response-gap";
 import { clearSession } from "@/lib/conversation/restore";
 import { useSessionRestore } from "@/lib/conversation/use-session-restore";
@@ -749,7 +749,8 @@ function Screen() {
 
   /** The Stop in the top bar: the voice, the agent's run, and anything waiting for a yes. */
   const stopEverything = () => {
-    markEvent("stopped");
+    // Counted only when something was speaking or running (for the session summary).
+    if (state.speaking || agent?.session.status === "running" || agent?.session.status === "waiting_approval") markEvent("stopped");
     if (state.speaking) stop();
     agent?.session.stop();
   };
@@ -1115,7 +1116,7 @@ function Screen() {
         }
       />
       {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
-      {inConversation && partnerScreenOpen && <ShowToPartner line={state.lastSpoken} draft={state.typed} onBack={() => setPartnerScreenOpen(false)} />}
+      {inConversation && partnerScreenOpen && <ShowToPartner line={lastPlayedLine(state)} draft={state.typed} onBack={() => setPartnerScreenOpen(false)} />}
       {inConversation && gutter && (
         // Always on the screen, beside the conversation column and out of the top bar, which stays one row.
         <div className="fixed top-24 left-4 z-30 flex flex-col gap-3">

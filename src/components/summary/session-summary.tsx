@@ -8,7 +8,7 @@ import { readLedger } from "@/harness/ledger/ledger";
 import { sessionsCsv, summarizeSessions, type SessionSummary } from "@/harness/ledger/summary";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { hint, primaryButton, screenCard, secondaryButton } from "../ui";
-import { durationText, INPUT_NAME, MODE_NAME, replyText } from "./format";
+import { durationText, INPUT_NAME, replyText } from "./format";
 
 /** Set on <html> while the summary is on screen, so printing shows only the summary (see globals.css). */
 export const PRINTING_SUMMARY_CLASS = "printing-summary";
@@ -47,7 +47,7 @@ export function SessionSummaryView(props: Props) {
 }
 
 function SummaryBody({ profileId, kv, onDone, announce }: Props) {
-  const { adaptation, profile, mode } = useCapacity();
+  const { adaptation, profile } = useCapacity();
   const size = { minHeight: adaptation.targetPx };
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -92,16 +92,15 @@ function SummaryBody({ profileId, kv, onDone, announce }: Props) {
         ["Lines spoken", String(s.linesSpoken)],
         ["Said from a reply on screen", String(s.how.reply)],
         ["Typed", String(s.how.typed)],
-        ["Floor lines and quick phrases", String(s.how.quick)],
+        ["Quick phrases", String(s.how.quick)],
         ["Built from key words", String(s.how.words)],
         ["Said from a script", String(s.how.script)],
         ["Lines OnBeat drafted", String(s.aiDraftedLines)],
-        ["Median time from their line to a spoken reply", s.medianReplyMs === null ? "Not measured" : `${replyText(s.medianReplyMs)} (${s.replySamples} ${s.replySamples === 1 ? "reply" : "replies"})`],
+        ["Median time from when their speech was heard to your spoken reply", s.medianReplyMs === null ? "Not measured" : `${replyText(s.medianReplyMs)} (${s.replySamples} ${s.replySamples === 1 ? "reply" : "replies"})`],
         ["Times Stop was pressed", String(s.stops)],
         ["Asks to OnBeat approved", String(s.asksApproved)],
         ["Asks to OnBeat declined", String(s.asksDeclined)],
         ["Input method (current setting)", inputName],
-        ["Screen setting today", MODE_NAME[mode]],
       ]
     : [];
 
