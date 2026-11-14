@@ -12,6 +12,8 @@ export const themes = {
     bubble: "#15233B",
     onBubble: "#F3F6FA",
     edgeStrong: "#6B7A90",
+    danger: "#B42318",
+    onDanger: "#FFFFFF",
   },
   dark: {
     ground: "#101826",
@@ -25,6 +27,8 @@ export const themes = {
     bubble: "#E8EDF4",
     onBubble: "#101826",
     edgeStrong: "#7D8FA9",
+    danger: "#FF8F87",
+    onDanger: "#101826",
   },
   contrast: {
     ground: "#000000",
@@ -38,6 +42,8 @@ export const themes = {
     bubble: "#FFFFFF",
     onBubble: "#000000",
     edgeStrong: "#FFFFFF",
+    danger: "#FF7B7B",
+    onDanger: "#000000",
   },
 } as const;
 

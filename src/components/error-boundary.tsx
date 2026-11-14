@@ -7,7 +7,7 @@ import { DEFAULT_EMERGENCY_MESSAGE, loadEmergency } from "@/harness/emergency/st
 import { openBrowserRegistry } from "@/lib/profiles/registry";
 import { reportError } from "@/lib/monitoring/report-client";
 import { CallEmergency } from "./emergency-card";
-import { primaryButton, screenCard, secondaryButton } from "./ui";
+import { dangerButton, primaryButton, screenCard, secondaryButton } from "./ui";
 
 interface Leave {
   label: string;
@@ -51,10 +51,11 @@ export function EmergencyFallback({ autoFocus = true }: { autoFocus?: boolean } 
   }, [ready, autoFocus]);
   const lang = typeof navigator === "undefined" ? "" : (navigator.language ?? "");
   return (
-    <div className="flex flex-col gap-3 border-t-2 border-ink pt-4">
-      <p className="text-caption font-bold break-words">{message}</p>
+    <div className="flex flex-col gap-3 rounded-card border-2 border-ink bg-raised p-4">
+      <p className="text-note font-bold text-muted">In an emergency</p>
+      <p className="text-reply font-bold break-words">{message}</p>
       {canSpeak() && (
-        <button ref={say} type="button" disabled={!ready} onClick={() => speakEmergency(message, lang)} className={`${primaryButton} min-h-16 text-reply`}>
+        <button ref={say} type="button" disabled={!ready} onClick={() => speakEmergency(message, lang)} className={`${dangerButton} min-h-16 text-reply`}>
           Say emergency message
         </button>
       )}
@@ -64,17 +65,28 @@ export function EmergencyFallback({ autoFocus = true }: { autoFocus?: boolean } 
 }
 
 /** The card that takes the place of a part of the app that stopped working. Focus goes to Try again, because what had it is gone. */
-function Failed({ onRetry, leave, emergency }: { onRetry: () => void; leave?: Leave; emergency?: boolean }) {
+function Failed({ onRetry, leave, emergency, stale }: { onRetry: () => void; leave?: Leave; emergency?: boolean; stale?: boolean }) {
   const retry = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!emergency) retry.current?.focus();
   }, [emergency]);
-  return (
-    <section role="alert" className={`${screenCard} flex max-w-3xl flex-col gap-4`}>
+  // The root one has nothing around it to give it side room, so it brings its own; a part of a screen sits inside the screen's padding.
+  const card = emergency
+    ? "mx-auto w-full rounded-card border border-edge bg-surface p-5 shadow-tray sm:p-8"
+    : screenCard;
+  const section = (
+    <section role="alert" className={`${card} flex max-w-3xl flex-col gap-4`}>
+      {emergency && (
+        <p className="flex items-center gap-2 text-section font-bold tracking-tight" translate="no">
+          <span aria-hidden="true" className="size-3 rounded-full bg-cue" />
+          OnBeat
+        </p>
+      )}
       <p className="text-body font-bold">Something went wrong. Your conversation is safe.</p>
+      {stale && <p className="text-note text-muted">The screen could not load. Check your connection, then reload.</p>}
       <div className="flex flex-wrap gap-3">
         <button ref={retry} type="button" onClick={onRetry} className={primaryButton}>
-          Try again
+          {stale ? "Reload" : "Try again"}
         </button>
         {leave && (
           <button type="button" onClick={leave.onLeave} className={secondaryButton}>
@@ -85,6 +97,7 @@ function Failed({ onRetry, leave, emergency }: { onRetry: () => void; leave?: Le
       {emergency && <EmergencyFallback />}
     </section>
   );
+  return emergency ? <div className="p-4 sm:p-6">{section}</div> : section;
 }
 
 /** A screen's code that could not be fetched (a deploy replaced it, or the network dropped). The loader remembers the failure, so only a reload gets it again. */
@@ -119,6 +132,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode; leave?: Leav
   };
 
   render() {
-    return this.state.failed ? <Failed onRetry={this.retry} leave={this.props.leave} emergency={this.props.emergency} /> : this.props.children;
+    return this.state.failed ? <Failed onRetry={this.retry} leave={this.props.leave} emergency={this.props.emergency} stale={this.state.stale} /> : this.props.children;
   }
 }

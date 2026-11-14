@@ -26,11 +26,11 @@ export function TopBar({ start, end, below, stop }: { start?: ReactNode; end?: R
     };
   }, [region]);
   return (
-    <header ref={region} className="border-b border-edge bg-surface">
+    <header ref={region} className="border-b border-edge bg-surface pt-[env(safe-area-inset-top)]">
       <div className="group/row mx-auto flex w-full max-w-[90rem] flex-wrap items-center gap-2 px-4 py-3 sm:gap-3 lg:px-8 max-sm:[html[data-tight]_&]:py-2 [html[data-large-text]_&]:gap-1 [html[data-large-text]_&]:px-2">
-        <p className="flex shrink-0 items-center gap-2 [html[data-large-text]_&]:hidden text-xl font-extrabold tracking-tight sm:mr-2 sm:text-2xl" translate="no">
-          <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)]" />
-          {/* While Stop shows on a phone only the dot is left of the mark, so the first row never wraps. */}
+        <p className="flex shrink-0 items-center gap-2 [html[data-large-text]_&]:hidden text-section font-bold tracking-tight sm:mr-2 sm:text-title" translate="no">
+          {/* While Stop shows on a phone (or Emergency is labelled at 320 px) the whole mark steps aside, dot and word, so no lone dot is left looking like a badge. */}
+          <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)] max-sm:group-has-[[data-scan-priority=stop]]/row:hidden max-[24rem]:group-has-[[data-emergency-word]]/row:hidden" />
           <span className="max-sm:group-has-[[data-scan-priority=stop]]/row:sr-only max-[24rem]:group-has-[[data-emergency-word]]/row:sr-only [html[data-large-text]_&]:sr-only">OnBeat</span>
         </p>
         {stop}

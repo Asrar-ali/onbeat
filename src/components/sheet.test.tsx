@@ -74,18 +74,14 @@ describe("Sheet", () => {
     expect(dialog).toHaveAttribute("open");
   });
 
-  it("has a grab handle on a bottom sheet but not on a side panel", () => {
-    const { rerender } = render(
+  it("has no drag handle (it did nothing), keeps the title row sticky, and starts focus on the title, not the X", () => {
+    render(
       <Sheet open onClose={() => {}} title="T" closeLabel="Close">
         <p>Inside</p>
       </Sheet>,
     );
-    expect(document.querySelector("[data-handle]")).not.toBeNull();
-    rerender(
-      <Sheet open onClose={() => {}} title="T" side="right" closeLabel="Close">
-        <p>Inside</p>
-      </Sheet>,
-    );
     expect(document.querySelector("[data-handle]")).toBeNull();
+    expect(screen.getByRole("heading", { name: "T" }).parentElement).toHaveClass("sheet-head");
+    expect(screen.getByRole("button", { name: "Close" })).not.toHaveFocus();
   });
 });

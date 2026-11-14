@@ -4,6 +4,7 @@ import { AccessGate } from "@/components/access-gate";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { ErrorReporter } from "@/components/error-reporter";
 import { SwRegister } from "@/components/sw-register";
+import { APP_DESCRIPTION } from "@/lib/app-description";
 import "./globals.css";
 
 const atkinson = Atkinson_Hyperlegible_Next({
@@ -14,12 +15,19 @@ const atkinson = Atkinson_Hyperlegible_Next({
 
 export const metadata: Metadata = {
   title: "OnBeat",
-  description: "Suggested spoken replies for people who communicate by typing.",
+  description: APP_DESCRIPTION,
   // iOS ignores the manifest icons; it wants a PNG (180 x 180, square: iOS rounds the corners itself).
-  icons: { apple: { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" } },
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+  },
+  // Added to the home screen on iOS: its own name, and the status bar that follows the page.
+  appleWebApp: { capable: true, title: "OnBeat", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
+  // Lets the page use the whole screen, so the safe-area padding (notch, home bar) in globals.css has something to do.
+  viewportFit: "cover",
   // An open on-screen keyboard shrinks the page, so the reply tray stays above it.
   interactiveWidget: "resizes-content",
   themeColor: [

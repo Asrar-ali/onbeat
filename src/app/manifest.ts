@@ -1,15 +1,17 @@
 import type { MetadataRoute } from "next";
+import { APP_DESCRIPTION } from "@/lib/app-description";
 
-// The light theme's --ground (globals.css), the colour the page starts in. A manifest can't switch
-// with the colour scheme, so dark-mode phones see this for the moment before the page paints.
-const GROUND = "#eef1f4";
+// The dark theme's --ground (globals.css). A manifest can't switch with the colour scheme, and a bright
+// splash screen hurts a dark-mode user far more than a dark one does a light-mode user, so the splash is dark.
+// (The page's own <meta name="theme-color"> follows the scheme once it has loaded.)
+const GROUND = "#101826";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
     name: "OnBeat",
     short_name: "OnBeat",
-    description: "Suggested spoken replies for people who communicate by typing.",
+    description: APP_DESCRIPTION,
     start_url: "/",
     scope: "/",
     display: "standalone",

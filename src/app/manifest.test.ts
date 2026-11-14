@@ -18,9 +18,9 @@ describe("web manifest", () => {
     expect(m.scope).toBe("/");
   });
 
-  it("takes its colours from the light theme", () => {
+  it("starts dark: a bright splash is the harder one on a dark-mode user", () => {
     const css = read("src/app/globals.css");
-    const ground = /:root,\s*\[data-theme="light"\]\s*\{[^}]*--ground:\s*(#[0-9a-f]{6})/i.exec(css)![1].toLowerCase();
+    const ground = /\[data-theme="dark"\]\s*\{[^}]*--ground:\s*(#[0-9a-f]{6})/i.exec(css)![1].toLowerCase();
     expect(m.theme_color?.toLowerCase()).toBe(ground);
     expect(m.background_color?.toLowerCase()).toBe(ground);
   });

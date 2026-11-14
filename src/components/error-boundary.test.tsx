@@ -137,7 +137,7 @@ describe("ErrorBoundary", () => {
         <Lazy />
       </ErrorBoundary>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledTimes(1);
     // Still the card: nothing was drawn again in place.
     expect(screen.getByRole("alert")).toBeVisible();

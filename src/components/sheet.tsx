@@ -37,6 +37,8 @@ export function Sheet({ open, onClose, title, side = "bottom", closeLabel, close
     onCloseRef.current = onClose;
   });
   const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -45,6 +47,9 @@ export function Sheet({ open, onClose, title, side = "bottom", closeLabel, close
       const active = document.activeElement;
       opener.current = active instanceof HTMLElement && active !== document.body ? active : lastClicked;
       dialog.showModal();
+      // The browser puts focus on the first button, the X, which then shows a ring nobody asked for. If that is all
+      // that happened, the title takes focus instead (it has no ring); a field that asked for focus keeps it.
+      if (document.activeElement === closeButton.current) heading.current?.focus();
     } else if (!open && dialog.open) dialog.close();
   }, [open]);
 
@@ -77,26 +82,26 @@ export function Sheet({ open, onClose, title, side = "bottom", closeLabel, close
       }}
     >
       {open && (
-        <div className="flex flex-col gap-4 p-5">
-          {side === "bottom" && <div aria-hidden="true" data-handle className="mx-auto -mt-2 h-1.5 w-10 rounded-full bg-muted/40" />}
-          <div className="flex items-center justify-between gap-3">
-            <h2 id={titleId} className="text-reply font-bold">
+        <>
+          <div className="sheet-head flex items-center justify-between gap-3">
+            <h2 id={titleId} ref={heading} tabIndex={-1} className="text-reply font-bold">
               {title}
             </h2>
             {headerClose && (
             <button
+              ref={closeButton}
               type="button"
               aria-label={closeLabel}
               data-scan-order={closeScansLast ? 100 : undefined}
               onClick={() => ref.current?.close()}
-              className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-edge-strong bg-raised transition-[border-color] duration-150 hover:border-ink"
+              className="press grid size-12 shrink-0 place-items-center rounded-full border-2 border-edge-strong bg-raised hover:border-ink"
             >
-              <X aria-hidden="true" size={22} weight="bold" />
+              <X aria-hidden="true" size={24} weight="bold" />
             </button>
             )}
           </div>
-          {children}
-        </div>
+          <div className="sheet-body flex flex-col gap-4">{children}</div>
+        </>
       )}
     </dialog>
   );
