@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
+import { useId, useRef, useState } from "react";
 import { FEEDBACK_MESSAGE_MAX, type FeedbackCategory } from "@/lib/feedback/limits";
 import { fetchWithSession } from "@/lib/session-client";
 import { APP_VERSION } from "@/lib/version";
@@ -61,11 +62,14 @@ export function Feedback({ fetchImpl, openMail = (href) => window.location.assig
   const [category, setCategory] = useState<FeedbackCategory>("problem");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
 
   async function send() {
     const text = message.trim();
+    if (sending) return;
     if (!text) {
       setNotice({ kind: "alert", text: "Write a message first." });
+      box.current?.focus();
       return;
     }
     setSending(true);
@@ -87,10 +91,10 @@ export function Feedback({ fetchImpl, openMail = (href) => window.location.assig
           openMail(`mailto:${address}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${body}\n\n--\nOnBeat ${appVersion}`)}`);
           setNotice({
             kind: "status",
-            text: `Your email app should open with your message ready. Press send there. OnBeat has not sent anything.${long ? " Your message is long, so the email has only the first part. Paste the rest in before you send." : ""}`,
+            text: `Your email app should open. Press send there. OnBeat has sent nothing.${long ? " The email has only the first part. Paste the rest in." : ""}`,
           });
         } else {
-          setNotice({ kind: "alert", text: "This copy of OnBeat has no feedback address set up yet. Your message is still here." });
+          setNotice({ kind: "alert", text: "No feedback address is set up yet. Your message is still here." });
         }
       } else if (res.status === 429) {
         const reason = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error;
@@ -141,6 +145,8 @@ export function Feedback({ fetchImpl, openMail = (href) => window.location.assig
         </label>
         <textarea
           id={`${id}-message`}
+          ref={box}
+          aria-invalid={notice?.kind === "alert" && !message.trim() ? true : undefined}
           value={message}
           maxLength={FEEDBACK_MESSAGE_MAX}
           onChange={(e) => setMessage(e.target.value)}
@@ -151,15 +157,26 @@ export function Feedback({ fetchImpl, openMail = (href) => window.location.assig
           Only this message, the kind you picked and the OnBeat version are sent. Nothing from your conversations or notes is attached.
         </p>
       </div>
-      <button type="submit" disabled={sending} className={`${primaryButton} self-start`}>
-        Send feedback
+      {/* aria-disabled, not disabled, so focus stays on the button while it sends. */}
+      <button type="submit" aria-disabled={sending || undefined} className={`${primaryButton} self-start ${sending ? "cursor-wait opacity-60" : ""}`}>
+        {sending ? "Sending..." : "Send feedback"}
       </button>
       {/* Both regions exist before they have text, so a screen reader announces the change. */}
-      <p role="status" className="text-body empty:hidden">
-        {notice?.kind === "status" ? notice.text : ""}
+      <p role="status" className={notice?.kind === "status" ? "flex items-start gap-3 rounded-card border-2 border-ink p-3 text-body" : "sr-only"}>
+        {notice?.kind === "status" && (
+          <>
+            <CheckCircle aria-hidden="true" size={24} weight="fill" className="mt-0.5 shrink-0" />
+            <span>{notice.text}</span>
+          </>
+        )}
       </p>
-      <p role="alert" className="text-body font-bold empty:hidden">
-        {notice?.kind === "alert" ? notice.text : ""}
+      <p role="alert" className={notice?.kind === "alert" ? "flex items-start gap-3 rounded-card border-2 border-danger p-3 text-body font-bold text-danger" : "sr-only"}>
+        {notice?.kind === "alert" && (
+          <>
+            <WarningCircle aria-hidden="true" size={24} weight="fill" className="mt-0.5 shrink-0" />
+            <span>{notice.text}</span>
+          </>
+        )}
       </p>
     </form>
   );
