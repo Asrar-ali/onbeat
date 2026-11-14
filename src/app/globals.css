@@ -20,6 +20,8 @@
   --edge: rgb(21 35 59 / 0.1);
   /* Borders of controls: at least 3:1 against the surface (WCAG 1.4.11). --edge stays for dividers. */
   --edge-strong: #6b7a90;
+  --danger: #b42318;
+  --on-danger: #ffffff;
   --scrim: rgb(16 24 38 / 0.45);
   --elev-lift: 0 1px 2px rgb(21 35 59 / 0.06), 0 4px 14px rgb(21 35 59 / 0.07);
   --elev-tray: 0 10px 30px rgb(21 35 59 / 0.1);
@@ -40,7 +42,9 @@
     --on-bubble: #101826;
     --edge: rgb(232 237 244 / 0.08);
   --edge-strong: #7d8fa9;
-    --scrim: rgb(0 0 0 / 0.6);
+    --danger: #ff8f87;
+  --on-danger: #101826;
+  --scrim: rgb(0 0 0 / 0.6);
     --elev-lift: none;
     --elev-tray: 0 0 0 1px rgb(232 237 244 / 0.07), 0 12px 30px rgb(0 0 0 / 0.35);
     color-scheme: dark;
@@ -60,6 +64,8 @@
   --on-bubble: #101826;
   --edge: rgb(232 237 244 / 0.08);
   --edge-strong: #7d8fa9;
+  --danger: #ff8f87;
+  --on-danger: #101826;
   --scrim: rgb(0 0 0 / 0.6);
   --elev-lift: none;
   --elev-tray: 0 0 0 1px rgb(232 237 244 / 0.07), 0 12px 30px rgb(0 0 0 / 0.35);
@@ -79,6 +85,8 @@
   --on-bubble: #000000;
   --edge: #ffffff;
   --edge-strong: #ffffff;
+  --danger: #ff7b7b;
+  --on-danger: #000000;
   --scrim: rgb(0 0 0 / 0.8);
   --elev-lift: none;
   --elev-tray: none;
@@ -100,7 +108,9 @@
     --on-bubble: #000000;
     --edge: #ffffff;
   --edge-strong: #ffffff;
-    --scrim: rgb(0 0 0 / 0.8);
+    --danger: #ff7b7b;
+  --on-danger: #000000;
+  --scrim: rgb(0 0 0 / 0.8);
     --elev-lift: none;
     --elev-tray: none;
     color-scheme: dark;
@@ -120,6 +130,8 @@
   --color-on-bubble: var(--on-bubble);
   --color-edge: var(--edge);
   --color-edge-strong: var(--edge-strong);
+  --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
   --shadow-lift: var(--elev-lift);
   --shadow-tray: var(--elev-tray);
   --font-sans: var(--font-atkinson), system-ui, sans-serif;

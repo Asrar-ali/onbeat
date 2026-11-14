@@ -3,6 +3,12 @@ export const primaryButton =
   "min-h-12 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground shadow-lift transition-[transform] duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60";
 export const secondaryButton =
   "min-h-12 rounded-control border-2 border-edge-strong bg-raised px-5 text-body font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-60";
+/** Confirms something that can't be undone (Delete, Erase). Red fill, so it never looks like Save. */
+export const dangerButton =
+  "min-h-12 rounded-control border-2 border-danger bg-danger px-5 text-body font-bold text-on-danger shadow-lift transition-[transform] duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60";
+/** Starts a destructive action that a confirm step follows (e.g. "Delete this profile"). Red outline and text. */
+export const dangerQuietButton =
+  "min-h-12 rounded-control border-2 border-danger bg-raised px-5 text-body font-bold text-danger transition-[border-color] duration-150 disabled:cursor-not-allowed disabled:opacity-60";
 export const linkButton = "min-h-12 self-start text-body font-bold underline underline-offset-4";
 export const fieldLabel = "text-label font-bold";
 export const textField = "min-h-12 w-full rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted";
