@@ -101,4 +101,43 @@ describe("EmergencyEditor", () => {
     expect(screen.getByRole("button", { name: "Check my emergency message" })).toBeDisabled();
     vi.unstubAllGlobals();
   });
+
+  it("says when there are edits that are not saved yet, and when they are", async () => {
+    render(<EmergencyEditor card={card} onSave={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("");
+    await userEvent.type(screen.getByRole("textbox", { name: "Emergency message" }), " Thanks.");
+    expect(screen.getByRole("status")).toHaveTextContent("Not saved yet.");
+    await userEvent.click(screen.getByRole("button", { name: "Save emergency card" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Saved.");
+  });
+
+  it("puts a bad phone number next to its field, marks it invalid and moves the cursor there", async () => {
+    render(<EmergencyEditor card={card} onSave={vi.fn()} />);
+    const phone = screen.getByRole("textbox", { name: "Contact 1 phone" });
+    await userEvent.clear(phone);
+    await userEvent.type(phone, "abc");
+    await userEvent.click(screen.getByRole("button", { name: "Save emergency card" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the phone number for Sam.");
+    expect(phone).toHaveAttribute("aria-invalid", "true");
+    expect(phone).toHaveAccessibleDescription("Check the phone number for Sam.");
+    await vi.waitFor(() => expect(phone).toHaveFocus());
+  });
+
+  it("tells the person when an emptied message was replaced, and offers Undo after Remove", async () => {
+    render(<EmergencyEditor card={card} onSave={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove Sam" }));
+    expect(screen.queryByRole("textbox", { name: "Contact 1 name" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("textbox", { name: "Contact 1 name" })).toHaveValue("Sam");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Emergency message" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save emergency card" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Saved. The empty message was replaced with the standard one.");
+  });
+
+  it("says why Add a contact is off at the limit", async () => {
+    const five = { message: "Hi", contacts: Array.from({ length: 5 }, (_, i) => ({ name: "C" + i, phone: "555 010" + i })) };
+    render(<EmergencyEditor card={five} onSave={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Add a contact" })).toBeDisabled();
+    expect(screen.getByText("You can add up to 5.")).toBeVisible();
+  });
 });

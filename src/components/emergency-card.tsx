@@ -13,14 +13,14 @@ import { primaryButton, secondaryButton } from "./ui";
 // The fill and its text are chosen together: 911 is the cue fill with its own text colour, a contact is the raised fill with ink.
 const callBase = "flex min-h-16 items-center gap-3 rounded-control border-2 border-ink px-5 text-reply font-bold shadow-lift";
 const callLink = `${callBase} bg-raised text-ink`;
-const call911 = `${callBase} bg-cue text-on-cue`;
+const call911 = `${callBase} bg-cue text-on-cue relative overflow-hidden`;
 
 /** How long "Press again to call" stays open. */
-const CONFIRM_MS = 4000;
+const CONFIRM_MS = 8000;
 
 /**
  * The call link for the local emergency number. A call is the one thing here that cannot be undone, so one
- * press only asks: "Press again to call 911" for 4 seconds, and the second press calls. A tap, a click, a
+ * press only asks: "Press again to call 911" for 8 seconds, and the second press calls. A tap, a click, a
  * switch and dwell all go through this. Scanning and dwell hold their own wait (data-scan-confirm) and mark
  * the second press as confirmed; anything else that happens in between cancels.
  */
@@ -65,7 +65,24 @@ export function CallEmergency({ number }: { number: string }) {
     >
       <PhoneCall aria-hidden="true" size={28} weight="fill" />
       <span aria-live="polite">{asking ? ask : `Call ${number}`}</span>
+      {asking && <ConfirmBar />}
     </a>
+  );
+}
+
+/** A bar under the Press-again text that shrinks over the wait, so the time left is visible. */
+function ConfirmBar() {
+  const [shrunk, setShrunk] = useState(false);
+  useEffect(() => {
+    const f = requestAnimationFrame(() => setShrunk(true));
+    return () => cancelAnimationFrame(f);
+  }, []);
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute inset-x-0 bottom-0 h-1.5 origin-left bg-on-cue transition-transform ease-linear motion-reduce:transition-none"
+      style={{ transform: shrunk ? "scaleX(0)" : "scaleX(1)", transitionDuration: `${CONFIRM_MS}ms` }}
+    />
   );
 }
 
@@ -138,17 +155,17 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
         <p className="text-caption font-bold break-words">{card.message}</p>
         {!deviceCanSpeak && <p className="text-body font-bold">This device can&apos;t speak. Show this screen.</p>}
         {/* Stop speaking first, then Close: a switch starts on the first control and reaches the second in one step. */}
-        <div className="flex flex-wrap gap-3">
+        <div className="grid grid-cols-2 gap-3">
           {deviceCanSpeak && (
             <button type="button" onClick={stop} className={`${primaryButton} min-h-14`}>
               Stop speaking
             </button>
           )}
-          <button type="button" onClick={() => setOpen(false)} className={`${secondaryButton} min-h-14`}>
+          <button type="button" onClick={() => setOpen(false)} className={`${secondaryButton} order-last col-span-2 min-h-14`}>
             Close
           </button>
           {stopped && (
-            <p aria-live="polite" className="self-center text-body font-bold">
+            <p aria-live="polite" className="order-last col-span-2 text-center text-body font-bold">
               Stopped
             </p>
           )}
@@ -158,8 +175,11 @@ export function EmergencyButton({ card, locale, ready = true, onBeforeSpeak, cla
             </button>
           )}
         </div>
-        <nav aria-label="Call for help" className="flex flex-col gap-3">
-          <CallEmergency number={number} />
+        <nav aria-label="Call for help" className="contents">
+          {/* Stays at the bottom of the screen while the card scrolls, so at large text the call is never below the fold. */}
+          <div className="sticky bottom-0 z-10 flex flex-col bg-surface py-2">
+            <CallEmergency number={number} />
+          </div>
           {card.contacts.map((c) => (
             <a key={`${c.name}:${c.phone}`} href={telHref(c.phone)} aria-label={`Call ${c.name}`} className={callLink}>
               <PhoneCall aria-hidden="true" size={28} />
