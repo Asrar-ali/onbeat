@@ -6,7 +6,7 @@ import { primaryButton } from "@/components/ui";
 
 export const metadata: Metadata = {
   title: "About – OnBeat",
-  description: "OnBeat helps people whose disability changes how they communicate to say what they mean and get things done.",
+  description: "OnBeat helps people whose disability changes how they talk, type or use a screen to say what they mean.",
 };
 
 const ABILITIES: [name: string, text: string][] = [
@@ -22,12 +22,12 @@ const ABILITIES: [name: string, text: string][] = [
 
 export default function AboutPage() {
   return (
-    <SitePage title="About OnBeat">
+    <SitePage title="About OnBeat" current="about">
       <P>
         OnBeat helps you say what you mean and get things done. It suggests words, and you decide what is said. The words you use are yours.
       </P>
       <Link href="/" className={`${primaryButton} inline-flex items-center self-start no-underline`}>
-        Start
+        Open OnBeat
       </Link>
 
       <Section title="Who it is for">

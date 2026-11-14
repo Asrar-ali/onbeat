@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function SafetyPage() {
   return (
-    <SitePage title="Safety">
+    <SitePage title="Safety" current="safety">
       <Section title="OnBeat is not a medical device">
         <P>
           OnBeat helps you say things and get tasks done. It is not a medical device. It gives no diagnosis and no medical advice, and it does not
@@ -53,12 +53,12 @@ export default function SafetyPage() {
           emergency number directly, or ask someone to call.
         </P>
         <P>
-          Text-to-911 in Canada only works if you have registered your phone with your wireless carrier first. Find out how at{" "}
-          <a href="https://textwith911.ca" className={inlineLink} target="_blank" rel="noopener noreferrer">
-            textwith911.ca
-          </a>
-          . OnBeat does not send texts to emergency services.
+          Text-to-911 in Canada only works if you have registered your phone with your wireless carrier first. OnBeat does not send texts to
+          emergency services. Find out how to register:
         </P>
+        <a href="https://textwith911.ca" className={`${inlineLink} self-start`} target="_blank" rel="noopener noreferrer">
+          textwith911.ca
+        </a>
         <P>OnBeat needs a screen, and sometimes a network. If your battery is flat or you have no signal, it may not work when you need it.</P>
       </Section>
 

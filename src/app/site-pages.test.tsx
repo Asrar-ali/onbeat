@@ -18,7 +18,7 @@ describe.each(pages)("/%s", (_name, Page) => {
   it("has one h1, the draft banner and a last-updated date", () => {
     render(<Page />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByText(/Draft — needs legal review/)).toBeInTheDocument();
+    expect(screen.getByText(/Draft\. Not yet checked by a lawyer/)).toBeInTheDocument();
     const updated = screen.getByText(/Last updated/);
     expect(updated.textContent).toMatch(/\d{4}/);
     expect(updated.querySelector("time")).toHaveAttribute("datetime", LAST_UPDATED_ISO);
@@ -30,14 +30,14 @@ describe.each(pages)("/%s", (_name, Page) => {
     for (const v of ["1", "true"]) {
       vi.stubEnv("NEXT_PUBLIC_LEGAL_REVIEWED", v);
       const { unmount } = render(<Page />);
-      expect(screen.queryByText(/Draft — needs legal review/)).toBeNull();
+      expect(screen.queryByText(/Draft\. Not yet checked by a lawyer/)).toBeNull();
       expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       unmount();
     }
     for (const v of ["", "0", "no"]) {
       vi.stubEnv("NEXT_PUBLIC_LEGAL_REVIEWED", v);
       const { unmount } = render(<Page />);
-      expect(screen.getByText(/Draft — needs legal review/)).toBeInTheDocument();
+      expect(screen.getByText(/Draft\. Not yet checked by a lawyer/)).toBeInTheDocument();
       unmount();
     }
   });
@@ -94,7 +94,7 @@ describe("/privacy", () => {
     expect(text).toMatch(/Export this profile/);
     expect(text).toMatch(/Delete this profile/);
     expect(text).toMatch(/not designed for children under 13/i);
-    expect(text).toMatch(/\[.*contact.*\]/i);
+    expect(text).not.toMatch(/\[.*contact.*\]/i);
   });
 });
 
@@ -123,14 +123,14 @@ describe("/terms", () => {
     expect(text).toMatch(/free pilot/i);
     expect(text).toMatch(/no warranty/i);
     expect(screen.getByRole("heading", { level: 2, name: /acceptable use/i })).toBeInTheDocument();
-    expect(text).toMatch(/\[.*contact.*\]/i);
+    expect(text).not.toMatch(/\[.*contact.*\]/i);
   });
 });
 
 describe("/about", () => {
-  it("says what OnBeat is and who it is for, lists the abilities, has a Start link to / and links the legal pages", () => {
+  it("says what OnBeat is and who it is for, lists the abilities, has an Open OnBeat link to / and links the legal pages", () => {
     render(<AboutPage />);
-    expect(screen.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Open OnBeat" })).toHaveAttribute("href", "/");
     for (const ability of ["Talk", "Words", "Partner view", "Ask OnBeat", "Read and fill", "Scripts", "Situation packs", "Emergency card"]) {
       expect(screen.getByRole("heading", { level: 3, name: ability })).toBeInTheDocument();
     }
@@ -155,17 +155,44 @@ describe("the operator's contact", () => {
   it.each([
     ["privacy", PrivacyPage],
     ["terms", TermsPage],
-  ] as const)("on /%s comes from NEXT_PUBLIC_CONTACT_EMAIL, and a placeholder shows until it is a plain address", (_name, Page) => {
+  ] as const)("on /%s comes from NEXT_PUBLIC_CONTACT_EMAIL, and the Contact section is left out until it is a plain address", (_name, Page) => {
     vi.stubEnv("NEXT_PUBLIC_CONTACT_EMAIL", "help@onbeat.example");
     const { unmount } = render(<Page />);
     expect(screen.getByText(/help@onbeat\.example/)).toBeInTheDocument();
-    expect(screen.queryByText(/to be filled in before launch/)).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "Contact" })).toBeInTheDocument();
     unmount();
     for (const v of ["", "[me]", "not an address", "a@b.c, d@e.f"]) {
       vi.stubEnv("NEXT_PUBLIC_CONTACT_EMAIL", v);
       const again = render(<Page />);
-      expect(screen.getByText(/to be filled in before launch/)).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Contact" })).toBeNull();
+      expect(document.body.textContent).not.toMatch(/to be filled in|operator at/);
       again.unmount();
     }
+  });
+});
+
+describe("the pages' frame", () => {
+  it("gives the privacy page an On this page list that links to real sections, and Back to top", () => {
+    const { container } = render(<PrivacyPage />);
+    const nav = screen.getByRole("navigation", { name: "On this page" });
+    const links = within(nav).getAllByRole("link");
+    expect(links.length).toBeGreaterThan(8);
+    for (const a of links) expect(container.querySelector(a.getAttribute("href")!)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Back to top" })).toHaveAttribute("href", "#replies");
+  });
+
+  it("marks the page you are on in the footer, and puts the way back to the app on its own line", () => {
+    render(<PrivacyPage />);
+    const footer = screen.getByRole("contentinfo");
+    expect(within(footer).getByRole("link", { name: "Privacy" })).toHaveAttribute("aria-current", "page");
+    expect(within(footer).getByRole("link", { name: "Terms" })).not.toHaveAttribute("aria-current");
+    expect(within(footer).getByRole("link", { name: "Back to the app" }).parentElement).toBe(footer);
+  });
+
+  it("puts the draft note under the title, in one line", () => {
+    render(<TermsPage />);
+    const h1 = screen.getByRole("heading", { level: 1 });
+    const note = screen.getByText("Draft. Not yet checked by a lawyer.");
+    expect(h1.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
