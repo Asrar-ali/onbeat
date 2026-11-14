@@ -236,25 +236,77 @@ describe("DocumentImport", () => {
 });
 
 describe("ProfileSetup", () => {
-  it("has one line on the first step linking to privacy, safety and terms", () => {
+  it("links privacy, safety and terms on the first step as big links of their own, not words in a sentence", () => {
     render(<ProfileSetup onDone={vi.fn()} />);
-    const line = screen.getByText(/Before you start/).closest("p")!;
+    expect(screen.getByText(/Before you start/).textContent).toMatch(/not a medical device/i);
     for (const [label, href] of [["Privacy", "/privacy"], ["Safety", "/safety"], ["Terms", "/terms"]]) {
-      const link = within(line).getByRole("link", { name: `${label} (opens in a new tab)` });
+      const link = screen.getByRole("link", { name: `${label} (opens in a new tab)` });
       expect(link).toHaveAttribute("href", href);
       expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveClass("min-h-12");
     }
-    expect(line.textContent).toMatch(/not a medical device/i);
   });
 
-  it("says on the last step that suggested notes are optional", async () => {
+  it("leaves the suggested-notes sentence out of the last step: it belongs to the first-Listen sheet", async () => {
     render(<ProfileSetup onDone={vi.fn()} />);
     await userEvent.type(screen.getByLabelText("What's your name?"), "Priya{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("OnBeat can suggest notes from your conversations, but only if you turn that on. You choose what to keep.")).toBeInTheDocument();
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.queryByText(/OnBeat can suggest notes from your conversations/)).toBeNull();
+  });
+
+  it("says why Next is off, beside the name, and when the name is as long as it can be", async () => {
+    render(<ProfileSetup onDone={vi.fn()} />);
+    const name = screen.getByLabelText("What's your name?");
+    expect(name).toHaveAccessibleDescription("Type your name to continue.");
+    await userEvent.type(name, "x".repeat(60));
+    expect(name).toHaveAccessibleDescription("40 letters at most.");
+  });
+
+  it("offers Start talking now as one quiet link on every step but the last, where Finish does the same", async () => {
+    render(<ProfileSetup onDone={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText("What's your name?"), "Priya{Enter}");
+    expect(screen.getByRole("button", { name: "Start talking now" })).toBeInTheDocument();
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "Who do you talk to, and where?" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start talking now" })).toBeNull();
+  });
+
+  it("asks before Finish drops a person who was typed but not added, and adds them if asked", async () => {
+    const onDone = vi.fn();
+    render(<ProfileSetup onDone={onDone} />);
+    await userEvent.type(screen.getByLabelText("What's your name?"), "Maya{Enter}");
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    await userEvent.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Dr Patel");
+    await userEvent.type(screen.getByLabelText("Who they are to you"), "my doctor");
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("You typed Dr Patel but did not add it.");
+    await userEvent.click(screen.getByRole("button", { name: "Add, then finish" }));
+    expect(onDone.mock.calls[0][1].map((n: Note) => n.text)).toEqual(["I'm Maya.", "Dr Patel: my doctor"]);
+  });
+
+  it("can finish without a typed-but-not-added place", async () => {
+    const onDone = vi.fn();
+    render(<ProfileSetup onDone={onDone} />);
+    await userEvent.type(screen.getByLabelText("What's your name?"), "Maya{Enter}");
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a place" }));
+    await userEvent.type(screen.getByLabelText("Name", { selector: "#place-name" }), "Clinic");
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish without adding" }));
+    expect(onDone.mock.calls[0][1].map((n: Note) => n.text)).toEqual(["I'm Maya."]);
+  });
+
+  it("shows the person and place forms one at a time, from a button", async () => {
+    render(<ProfileSetup onDone={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText("What's your name?"), "Maya{Enter}");
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.queryByLabelText("Who they are to you")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    expect(screen.getByText("Type a name, then press Add person.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add person" })).toBeDisabled();
+    expect(screen.queryByLabelText("A few words about it")).toBeNull();
   });
 
   it("walks through the steps and builds the notes", async () => {
@@ -268,6 +320,7 @@ describe("ProfileSetup", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a person" }));
     await userEvent.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
     await userEvent.type(screen.getByLabelText("Who they are to you"), "my barista");
     await userEvent.click(screen.getByRole("button", { name: "Add person" }));

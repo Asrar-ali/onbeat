@@ -37,6 +37,6 @@ describe("Setup's start-now", () => {
   it("says an unnamed profile is called Me and can be renamed", () => {
     render(<ProfileSetup onDone={() => {}} />);
     expect(screen.getByText(/called "Me"/)).toBeVisible();
-    expect(screen.getByText(/abilities in Settings, notes in your profile menu/)).toBeVisible();
+    expect(screen.getByText(/Skip the rest of setup/)).toBeVisible();
   });
 });

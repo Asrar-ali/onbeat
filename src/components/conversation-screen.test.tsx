@@ -494,6 +494,7 @@ describe("ConversationScreen", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Add a person" }));
     await user.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
     await user.type(screen.getByLabelText("Who they are to you"), "my barista");
     await user.click(screen.getByRole("button", { name: "Add person" }));
@@ -535,6 +536,7 @@ describe("ConversationScreen", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Add a person" }));
     await user.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
     await user.click(screen.getByRole("button", { name: "Add person" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));

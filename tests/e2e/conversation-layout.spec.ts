@@ -8,7 +8,7 @@ async function firstRun(page: Page) {
   const press = (name: string) => page.getByRole("button", { name, exact: true }).first();
   await press("Next").click();
   for (let i = 0; i < 8 && !(await page.getByLabel("Type a reply").isVisible().catch(() => false)); i++) {
-    for (const name of ["Skip these questions", "Skip", "Next", "Finish"]) {
+    for (const name of ["Skip abilities", "Skip", "Next", "Finish"]) {
       if (await press(name).isVisible().catch(() => false)) {
         await press(name).click();
         break;

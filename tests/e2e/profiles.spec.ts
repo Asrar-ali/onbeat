@@ -12,6 +12,7 @@ async function setUp(page: Page, name: string, withSam = true) {
   await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   if (withSam) {
+    await page.getByRole("button", { name: "Add a person" }).click();
     await page.locator("#person-name").fill("Sam");
     await page.getByLabel("Who they are to you").fill("my barista");
     await page.getByRole("button", { name: "Add person" }).click();
