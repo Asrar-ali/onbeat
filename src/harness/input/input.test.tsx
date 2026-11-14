@@ -223,9 +223,9 @@ describe("scanning the rest of the screen", () => {
     const where = () => screen.getByRole("status").textContent;
     expect(where()).toBe("Replies");
     key(" ");
-    expect(where()).toBe("Floor lines");
+    expect(where()).toBe("Quick phrases");
     key(" ");
-    expect(where()).toBe("Type a reply");
+    expect(where()).toBe("Words");
     key(" ");
     expect(where()).toBe("Top bar: Settings");
   });
@@ -337,7 +337,7 @@ describe("scanning the rest of the screen", () => {
   it("choosing the type box with the switch goes into it, and typing keys still type", () => {
     switchUser(composer());
     key(" ");
-    expect(screen.getByRole("status")).toHaveTextContent("Type a reply");
+    expect(screen.getByRole("status")).toHaveTextContent("Words");
     key("Enter");
     key("Enter");
     const box = screen.getByLabelText("Type a reply");

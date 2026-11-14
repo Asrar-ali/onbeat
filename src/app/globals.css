@@ -429,6 +429,20 @@ html:has(dialog.sheet[open]) {
   outline-offset: 3px;
   box-shadow: 0 0 0 3px var(--ink);
 }
+/* A radio or checkbox is drawn by its label (the input itself is invisible), so the label wears the highlight. */
+[data-scan]:is(input[type="radio"], input[type="checkbox"]) {
+  outline: none;
+  box-shadow: none;
+}
+label:has(> input[data-scan="group"]) {
+  outline: 4px dashed var(--ink);
+  outline-offset: 3px;
+}
+label:has(> input[data-scan="item"]) {
+  outline: 6px solid var(--cue);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--ink);
+}
 [data-dwell] {
   background-image: linear-gradient(var(--cue), var(--cue));
   background-repeat: no-repeat;

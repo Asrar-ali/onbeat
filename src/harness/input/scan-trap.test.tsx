@@ -32,12 +32,12 @@ describe("a switch user can always leave a group", () => {
     setScanMode("step");
     const onSay = vi.fn();
     switchUser(<FloorBar tone="polite" onSay={onSay} />);
-    expect(where()).toBe("Floor lines");
+    expect(where()).toBe("Quick phrases");
     key("Enter");
     for (let i = 0; i < 40 && where() !== "Back"; i++) key(" ");
     expect(where()).toBe("Back");
     key("Enter");
-    expect(where()).toBe("Floor lines");
+    expect(where()).toBe("Quick phrases");
     expect(onSay).not.toHaveBeenCalled();
   });
 
@@ -52,7 +52,7 @@ describe("a switch user can always leave a group", () => {
     for (let i = 0; i < 40 && where() !== "Back"; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(600)));
     expect(where()).toBe("Back");
     key("x");
-    expect(where()).toBe("Floor lines");
+    expect(where()).toBe("Quick phrases");
     expect(onSay).not.toHaveBeenCalled();
   });
 });

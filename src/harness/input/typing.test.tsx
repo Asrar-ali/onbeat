@@ -35,9 +35,9 @@ afterEach(() => {
 });
 
 describe("a text box the switch went into", () => {
-  /** Walks to "Type a reply" and goes into the box. */
+  /** Walks to "Words" and goes into the box. */
   const enter = () => {
-    expect(where()).toBe("Type a reply");
+    expect(where()).toBe("Words");
     tap("Enter");
     tap("Enter");
     expect(screen.getByLabelText("Type a reply")).toHaveFocus();
@@ -53,7 +53,7 @@ describe("a text box the switch went into", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done typing" }));
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
     expect(screen.queryByRole("button", { name: "Done typing" })).toBeNull();
-    expect(where()).toBe("Type a reply");
+    expect(where()).toBe("Words");
   });
 
   it("auto: the highlight keeps moving while the box has the focus, and Done typing leads", async () => {
@@ -87,7 +87,7 @@ describe("a text box the switch went into", () => {
     act(() => void vi.advanceTimersByTime(200));
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
     up("Enter");
-    expect(where()).toBe("Type a reply");
+    expect(where()).toBe("Words");
   });
 
   it("a long press time that was changed is the one used", () => {
@@ -142,10 +142,10 @@ describe("a bouncing switch is one press", () => {
     // Done typing is lit. A switch key that cannot type, twice at once, is one press.
     tap("F9");
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
-    expect(where()).toBe("Type a reply");
+    expect(where()).toBe("Words");
     tap("F9");
     expect(screen.getByLabelText("Type a reply")).not.toHaveFocus();
-    expect(where()).toBe("Type a reply");
+    expect(where()).toBe("Words");
   });
 });
 

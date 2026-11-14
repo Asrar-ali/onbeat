@@ -19,9 +19,9 @@ export type AnyGroup = ScanGroup | ModalGroup | "stop";
 export const GROUP_NAMES: Record<AnyGroup, string> = {
   replies: "Replies",
   emergency: "Emergency",
-  floor: "Floor lines",
+  floor: "Quick phrases",
   screen: "This screen",
-  composer: "Type a reply",
+  composer: "Words",
   predict: "Word suggestions",
   top: "Menu",
   cards: "Questions",
@@ -142,7 +142,7 @@ export function describePos(pos: ScanPos | null, layout: ScanLayout, labelOf: (i
   // The top bar is named by what is in it, so a person hears what they would be going into.
   if (group.group === "top") {
     const names = group.ids.filter((id) => id !== BACK_ID).map(labelOf);
-    return `Top bar: ${names.slice(0, 4).join(", ")}${names.length > 4 ? `, and ${names.length - 4} more` : ""}`;
+    return `Top bar: ${names.slice(0, 2).join(", ")}${names.length > 2 ? `, and ${names.length - 2} more` : ""}`;
   }
   // Leaving a text box is called by its own name, not "Stop".
   if (group.group === "stop" && group.ids.length === 1 && labelOf(group.ids[0]) === DONE_TYPING) return DONE_TYPING;

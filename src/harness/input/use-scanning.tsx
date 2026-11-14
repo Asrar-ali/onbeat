@@ -6,6 +6,7 @@ import { getServerSettings, getSettings, subscribeSettings } from "@/lib/setting
 import { useCapacity } from "@/harness/ability/capacity-context";
 import { useDwell } from "./dwell";
 import { layoutIsSettling } from "./layout-shift";
+import { scrollClearOfBar } from "./scroll-clear";
 import { isInactive, isTextEntry, labelOf, press, watchRegion } from "./regions";
 import { BACK_ID, BACK_LABEL, DONE_TYPING, buildLayout, clampPos, describePos, isModalLayout, isUrgent, nearTargets, startPos, stepScan, type ScanEvent, type ScanLayout, type ScanPos } from "./scan";
 import { ScanContext, ScanHoldContext, type ScanApi, type ScanEntry } from "./scan-context";
@@ -302,16 +303,25 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     if (!g) return;
     const byId = new Map([...entries.current.values()].map((e) => [idOf(e.el), e.el]));
     const marked: HTMLElement[] = [];
+    let first: HTMLElement | null = null;
+    const backLit = scan.pos.level === "item" && g.ids[scan.pos.i] === BACK_ID;
     g.ids.forEach((id, i) => {
       const el = byId.get(id);
       if (!el) return;
       const item = scan.pos?.level === "item" && scan.pos.i === i;
-      if (scan.pos?.level === "group" || item) {
+      // "Back" has no control of its own: the whole group is outlined, as it is before it is entered.
+      if (scan.pos?.level === "group" || backLit || item) {
         el.setAttribute("data-scan", item ? "item" : "group");
         marked.push(el);
-        if (item) el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        first ??= el;
+        if (item) scrollClearOfBar(el);
       }
     });
+    // A lit group is brought into view by its first choice, clear of the bar.
+    if ((scan.pos.level === "group" || backLit) && first) scrollClearOfBar(first);
+    // Only the lit choice shows a ring: a stale focus ring on the menu button or a Close X would look lit too.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !marked.includes(active) && !isTextEntry(active) && !marked.some((m) => m.contains(active)) && !active.closest("[data-scan-skip]")) active.blur();
     return () => marked.forEach((el) => el.removeAttribute("data-scan"));
   }, [scanning, scan]);
 
@@ -529,7 +539,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       {scanning &&
         put(
         <div role="group" aria-label="Switch controls" data-scan-skip className="scan-bar fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t-2 border-ink bg-surface p-2">
-          <p role="status" className="flex min-w-0 flex-1 items-center text-body font-bold break-words">
+          <p role="status" className="line-clamp-2 min-w-0 flex-1 self-center overflow-hidden text-body leading-tight font-bold break-words">
             {asking?.by === "scan" ? asking.text : describePos(scan.pos, scan.layout, (id) => scan.labels[id] ?? "")}
           </p>
           {mode === "step" && (
