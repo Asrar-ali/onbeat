@@ -8,7 +8,7 @@ import { Sheet } from "./sheet";
 export function SettingsDrawer({ open, onClose, ...panel }: { open: boolean; onClose: () => void } & ComponentProps<typeof SettingsPanel>) {
   return (
     <Sheet open={open} onClose={onClose} title="Settings" side="right" closeLabel="Close settings">
-      <SettingsPanel {...panel} />
+      <SettingsPanel {...panel} onDone={onClose} />
     </Sheet>
   );
 }

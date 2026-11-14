@@ -57,10 +57,10 @@ describe("ElevenLabsVoiceSettings", () => {
     const onSave = vi.fn();
     render(<Harness load={async () => VOICES} onSave={onSave} />);
     expect(
-      await screen.findByRole("radiogroup", { name: "Voice from ElevenLabs" }),
+      await screen.findByRole("radiogroup", { name: "Other voices" }),
     ).toBeVisible();
     expect(screen.getByRole("radio", { name: "OnBeat voice" })).toBeChecked();
-    expect(screen.getByText("A cloned voice")).toBeVisible();
+    expect(screen.getByText("Made from a real person's voice")).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: /My own voice/ }));
     expect(onSave).toHaveBeenLastCalledWith({
       ...DEFAULT_VOICE,
@@ -86,9 +86,9 @@ describe("ElevenLabsVoiceSettings", () => {
         />,
       );
       const group = await screen.findByRole("radiogroup");
-      expect(screen.getByText("A cloned voice")).toBeVisible();
+      expect(screen.getByText("Made from a real person's voice")).toBeVisible();
       expect(group).toHaveAccessibleDescription(
-        /permission of the person whose voice it is/,
+        /only with their permission/,
       );
       unmount();
     }
@@ -97,7 +97,7 @@ describe("ElevenLabsVoiceSettings", () => {
   it("shows the consent line when a cloned voice is listed, and not otherwise", async () => {
     const { unmount } = render(<Harness load={async () => VOICES} />);
     expect(await screen.findByRole("radiogroup")).toHaveAccessibleDescription(
-      /only with the permission of the person whose voice it is/,
+      /only with their permission/,
     );
     unmount();
     render(<Harness load={async () => [VOICES[1]]} />);

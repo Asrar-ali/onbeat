@@ -2,6 +2,7 @@
 
 import type { AbilityProfile } from "@/harness/ability/types";
 import { DWELL_MS, LONG_PRESS_MS, SCAN_MS, SELECT_DEBOUNCE_MS, setDwellMs, setLongPressMs, setScanMode, setScanMs, setSelectDebounceMs, type ScanMode } from "@/lib/settings";
+import { SCAN_LIT } from "@/components/settings-sections";
 import { useInputSettings } from "./use-input-settings";
 
 const MODE_LABELS: Record<ScanMode, { name: string; hint: string }> = {
@@ -29,7 +30,7 @@ function Slider({ id, label, hint, range, value, onChange }: { id: string; label
         onChange={(e) => onChange(Number(e.target.value))}
         className="h-12 w-full accent-ink"
       />
-      <p id={`${id}-hint`} className="text-label text-muted">
+      <p id={`${id}-hint`} className="text-note text-muted">
         {hint}
       </p>
     </div>
@@ -46,7 +47,7 @@ export function InputSettings({ input }: { input: AbilityProfile["input"] }) {
           <legend className="mb-1 text-label font-bold">How scanning moves</legend>
           {(Object.keys(MODE_LABELS) as ScanMode[]).map((mode) => (
             <div key={mode} className="flex flex-col">
-              <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+              <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
                 <input
                   type="radio"
                   name="scan-mode"
@@ -58,7 +59,7 @@ export function InputSettings({ input }: { input: AbilityProfile["input"] }) {
                 />
                 {MODE_LABELS[mode].name}
               </label>
-              <p id={`scan-mode-${mode}`} className="pl-9 text-label text-muted">
+              <p id={`scan-mode-${mode}`} className="pl-9 text-note text-muted">
                 {MODE_LABELS[mode].hint}
               </p>
             </div>

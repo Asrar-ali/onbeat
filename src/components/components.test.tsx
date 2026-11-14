@@ -277,6 +277,7 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   onCaptionSize: () => {},
   onMetricsLog: () => {},
   onClearStats: () => {},
+  sections: "all",
   ...over,
 });
 
@@ -374,10 +375,10 @@ describe("SettingsPanel", () => {
     expect(screen.queryByRole("checkbox", { name: "Fewer, simpler replies" })).not.toBeInTheDocument();
   });
 
-  it("turns on fewer, simpler replies in the Abilities section: it sets short reading, saying what it does", async () => {
+  it("turns on fewer, simpler replies in the Look section: it sets short reading, saying what it does", async () => {
     const onAbility = vi.fn();
     render(<SettingsPanel {...panelProps({ ability: DEFAULT_ABILITY, onAbility })} />);
-    const section = within(screen.getByRole("region", { name: "Abilities" }));
+    const section = within(screen.getByRole("region", { name: "Look" }));
     const box = section.getByRole("checkbox", { name: "Fewer, simpler replies" });
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(/fewer words/);
@@ -401,9 +402,12 @@ describe("SettingsPanel", () => {
     expect(onAbility).toHaveBeenCalledWith({ ...DEFAULT_ABILITY, hands: "right" });
   });
 
-  it("says in What leaves this device where the voice is made", () => {
+  const showLeaves = () => userEvent.click(screen.getByRole("button", { name: "Show what leaves this device" }));
+
+  it("says in What leaves this device where the voice is made", async () => {
     const said = () => within(screen.getByRole("region", { name: "What leaves this device" })).getByText("Your voice", { selector: "dt" }).nextElementSibling?.textContent;
     const { rerender } = render(<SettingsPanel {...panelProps()} voiceEngine="device" />);
+    await showLeaves();
     expect(said()).toBe("Each line you speak is made by this device's built-in voice. Nothing is sent.");
     rerender(<SettingsPanel {...panelProps()} voiceEngine="on-device-ai" />);
     expect(said()).toBe("Each line you speak is made on this device by a voice downloaded once. Nothing is sent.");
@@ -419,8 +423,10 @@ describe("SettingsPanel", () => {
     expect(screen.getByText("Lines you say are spoken on this device. They aren't sent to our voice service.")).toBeVisible();
   });
 
-  it("lists what leaves the device, feature by feature, next to the toggles", () => {
+  it("lists what leaves the device, feature by feature, behind a button next to the toggles", async () => {
     render(<SettingsPanel {...panelProps()} />);
+    expect(screen.queryByRole("region", { name: "What leaves this device" })).toBeNull();
+    await showLeaves();
     // No study can be joined in tests (no contact or REB number set), so that row is left out.
     expect(screen.queryByText("Research study", { selector: "dt" })).not.toBeInTheDocument();
     const section = within(screen.getByRole("region", { name: "What leaves this device" }));
