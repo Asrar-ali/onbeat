@@ -13,7 +13,7 @@ import { durationText, INPUT_NAME, replyText } from "./format";
 /** Set on <html> while the summary is on screen, so printing shows only the summary (see globals.css). */
 export const PRINTING_SUMMARY_CLASS = "printing-summary";
 
-const when = (at: number) => new Date(at).toLocaleString([], { dateStyle: "full", timeStyle: "short" });
+const when = (at: number) => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 function saveFile(name: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
@@ -179,14 +179,14 @@ function SummaryBody({ profileId, kv, onDone, profileName, announce }: Props) {
           )}
           <div id="session-summary-print" className="flex flex-col gap-3 rounded-control border-2 border-edge bg-raised p-5 text-ink">
             <h3 className="text-reply font-bold">OnBeat session summary</h3>
-            <p className="text-label">
+            <p className="text-label [font-family:system-ui,sans-serif]">
               {profileName ? `${profileName}. ` : ""}Printed on {new Date().toLocaleDateString([], { dateStyle: "long" })}.
             </p>
             <dl className="flex flex-col">
               {rows.map(([k, v]) => (
                 <div key={k} className="flex flex-row items-baseline justify-between gap-4 border-b border-edge py-2">
                   <dt className="min-w-0 flex-1 text-label font-bold">{k}</dt>
-                  <dd className="max-w-[55%] text-right text-body">{v}</dd>
+                  <dd className="max-w-[60%] text-right text-body [font-family:system-ui,sans-serif]">{v}</dd>
                 </div>
               ))}
             </dl>

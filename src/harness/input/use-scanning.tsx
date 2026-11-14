@@ -549,7 +549,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
                 (document.activeElement as HTMLElement | null)?.blur?.();
                 step("next");
               }}
-              className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-raised px-5 text-body font-bold"
+              className="min-h-18 min-w-20 shrink-0 rounded-control border-2 border-ink bg-raised px-3 min-[360px]:min-w-28 min-[360px]:px-5 text-body font-bold"
             >
               Next
             </button>
@@ -565,7 +565,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
                 scanEntered.current = false;
                 setTypingByScan(false);
               }}
-              className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-raised px-5 text-body font-bold"
+              className="min-h-18 min-w-20 shrink-0 rounded-control border-2 border-ink bg-raised px-3 min-[360px]:min-w-28 min-[360px]:px-5 text-body font-bold"
             >
               {DONE_TYPING}
             </button>
@@ -574,7 +574,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={stopNow}
-              className="min-h-18 min-w-28 shrink-0 rounded-control border-2 border-ink bg-cue px-5 text-body font-bold text-on-cue"
+              className="min-h-18 min-w-20 shrink-0 rounded-control border-2 border-ink bg-cue px-3 min-[360px]:min-w-28 min-[360px]:px-5 text-body font-bold text-on-cue"
             >
               Stop
             </button>
@@ -609,7 +609,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
               (document.activeElement as HTMLElement | null)?.blur?.();
               step("select");
             }}
-            className="min-h-18 min-w-36 shrink-0 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground"
+            className="min-h-18 min-w-24 shrink-0 rounded-control border-2 border-ink bg-ink px-3 min-[360px]:min-w-36 min-[360px]:px-5 text-body font-bold text-ground"
           >
             Select
           </button>

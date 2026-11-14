@@ -52,6 +52,8 @@ export function ShowToPartner({ line, draft, onDraftChange, onSpeak, onBack }: P
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const onBackRef = useRef(onBack);
+  /** The screen closing the dialog itself (it is being taken away, or React tried the effect twice in development) is not the person leaving. */
+  const closedByScreen = useRef(false);
   useEffect(() => {
     onBackRef.current = onBack;
   });
@@ -69,7 +71,10 @@ export function ShowToPartner({ line, draft, onDraftChange, onSpeak, onBack }: P
     opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
     dialog.showModal();
     return () => {
-      if (dialog.open) dialog.close();
+      if (dialog.open) {
+        closedByScreen.current = true;
+        dialog.close();
+      }
     };
   }, []);
 
@@ -79,17 +84,20 @@ export function ShowToPartner({ line, draft, onDraftChange, onSpeak, onBack }: P
     const p = typing ? boxRef.current : textRef.current;
     if (!box || !p) return;
     const max = Math.min(window.innerWidth * 0.2, box.clientHeight);
-    setFontPx(
-      largestFit(Math.floor(max), (px) => {
-        p.style.fontSize = `${px}px`;
-        return p.scrollHeight <= box.clientHeight && p.scrollWidth <= box.clientWidth;
-      }),
-    );
+    const best = largestFit(Math.floor(max), (px) => {
+      p.style.fontSize = `${px}px`;
+      return p.scrollHeight <= box.clientHeight && p.scrollWidth <= box.clientWidth;
+    });
+    // The probing left the last size it tried on the element: put the answer there, whatever React already holds.
+    p.style.fontSize = `${best}px`;
+    setFontPx(best);
   }, [typing]);
 
   useLayoutEffect(() => {
     // Fitted again whenever the words change.
     fit();
+    // The words change size when the font arrives, so they are fitted again then.
+    void document.fonts?.ready.then(fit);
     const box = stage.current;
     if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(fit);
@@ -103,9 +111,16 @@ export function ShowToPartner({ line, draft, onDraftChange, onSpeak, onBack }: P
       aria-label="Show to partner"
       className="m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col gap-3 border-0 bg-ground p-4 text-ink open:flex"
       onClose={() => {
-        opener.current?.focus();
+        if (closedByScreen.current) {
+          closedByScreen.current = false;
+          return;
+        }
+        // Back to where the person was; if that is gone (a menu entry), to the menu button.
+        const back = opener.current;
         opener.current = null;
         onBackRef.current();
+        // After the screen has taken the dialog away.
+        requestAnimationFrame(() => (back?.isConnected ? back : document.querySelector<HTMLElement>("[data-scan-menu-button]"))?.focus());
       }}
       onKeyDown={(e) => {
         // Handled here, so the screen's own Escape (stop speaking, clear the box) doesn't run too.
