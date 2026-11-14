@@ -1,6 +1,6 @@
 # Fixed: first run and public pages (area: setup, branch ux3-setup)
 
-SHAs are in the commit list at the end (`git log ux3-setup`); rows name the commit group.
+Commits: d2a56d2 (setup flow), d8117aa (sheet and gate), d20d26c (public pages and 404).
 
 | id | status | what |
 |---|---|---|
