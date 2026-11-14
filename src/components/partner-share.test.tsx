@@ -16,7 +16,7 @@ describe("PartnerShareSheet", () => {
     const start = vi.fn(async () => {});
     render(<PartnerShare room={{ ...off, start }} offTheRecord={false} />);
     const sheet = screen.getByRole("dialog", { name: "Share on their phone" });
-    expect(within(sheet).getByText(/captions of what they say/i)).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Show captions and the lines you speak/i)).toBeInTheDocument();
     expect(within(sheet).getByText(/passed through OnBeat's server to their phone/i)).toBeInTheDocument();
     expect(within(sheet).getByText(/deleted when you stop sharing, or after 2 hours at most/i)).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "Start sharing" }));
@@ -37,6 +37,8 @@ describe("PartnerShareSheet", () => {
     const stop = vi.fn(async () => {});
     render(<PartnerShare room={{ ...live, stop }} offTheRecord={false} />);
     await userEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
+    expect(stop).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, stop" }));
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
@@ -90,7 +92,8 @@ describe("SharingBar", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Sharing on. Maria can see your words.");
     await userEvent.click(screen.getByRole("button", { name: "Pause sharing" }));
     await userEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
-    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onStop).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, stop" }));
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 

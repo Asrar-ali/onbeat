@@ -25,7 +25,7 @@ describe("SessionSummaryView", () => {
     expect(await screen.findByText("Lines spoken")).toBeVisible();
     expect(screen.getByText("Length of session").nextSibling).toHaveTextContent("2 minutes");
     expect(screen.getByText("Times Stop was pressed").nextSibling).toHaveTextContent("1");
-    expect(screen.getByText(/Median time from when their speech was heard/).nextSibling).toHaveTextContent("4.0 seconds");
+    expect(screen.getByText(/Typical time to reply/).nextSibling).toHaveTextContent("4.0 seconds");
     expect(document.body.textContent).not.toMatch(/secret words|more private/);
   });
 
