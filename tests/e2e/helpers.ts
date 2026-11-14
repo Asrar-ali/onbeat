@@ -206,9 +206,8 @@ export async function expectBarSteadyWhenStopAppears(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
-/** In the open Settings panel, unfolds "More settings" (most controls are there). */
+/** In the open Settings panel, unfolds every folded part (Settings is a list of headings; most controls are inside them). */
 export async function openMore(page: Page) {
-  const summary = page.getByText("More settings", { exact: true });
-  const open = await page.locator("details[open] > summary").count();
-  if (!open) await summary.click();
+  const closed = page.getByRole("dialog", { name: "Settings" }).locator('button[data-settings-section][aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().click();
 }
