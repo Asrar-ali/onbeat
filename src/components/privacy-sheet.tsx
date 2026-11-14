@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import type { EngineChoice } from "@/lib/voice/choices";
-import { CLOUD_CAPTIONS_HINT, LEARNING_HINT, REPLIES_HINT, yourVoiceSheetHint } from "./privacy-copy";
+import { CLOUD_CAPTIONS_HINT, CLOUD_CAPTIONS_SHORT, LEARNING_HINT, LEARNING_SHORT, REPLIES_HINT, REPLIES_SHORT, yourVoiceSheetHint } from "./privacy-copy";
 import { Sheet } from "./sheet";
-import { primaryButton } from "./ui";
+import { primaryButton, secondaryButton } from "./ui";
 
 export interface PrivacyChoices {
   cloudCaptions: boolean;
@@ -48,7 +48,7 @@ function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, onConfirm }
         onConfirm({ cloudCaptions: captions, learning: notes });
       }}
     >
-      <p className="text-body">Captions are made on this device. These two choices send words or sound to other services. Nothing changes until you save.</p>
+      <p className="text-body">Captions are made on this device. These two choices send words or sound to other services. Nothing changes until you save. The X closes this without listening.</p>
       <div className="flex flex-col gap-1">
         <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
           <input
@@ -61,7 +61,7 @@ function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, onConfirm }
           Clearer captions
         </label>
         <p id="sheet-cloud-captions-hint" className="text-label text-muted">
-          {CLOUD_CAPTIONS_HINT}
+          {CLOUD_CAPTIONS_SHORT}
         </p>
       </div>
       <div className="flex flex-col gap-1">
@@ -76,14 +76,28 @@ function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, onConfirm }
           Suggest notes from my conversations
         </label>
         <p id="sheet-learning-hint" className="text-label text-muted">
-          {LEARNING_HINT}
+          {LEARNING_SHORT}
         </p>
       </div>
-      <p className="text-label text-muted">{REPLIES_HINT}</p>
+      <p className="text-label text-muted">{REPLIES_SHORT}</p>
       <p className="text-label text-muted">{yourVoiceSheetHint(voiceEngine, elevenlabs)}</p>
-      <button type="submit" className={primaryButton}>
-        Save and listen
-      </button>
+      <details className="text-label">
+        <summary className="flex min-h-12 cursor-pointer items-center font-bold underline underline-offset-4">More detail</summary>
+        <div className="flex flex-col gap-3 pb-2 text-muted">
+          <p>{CLOUD_CAPTIONS_HINT}</p>
+          <p>{LEARNING_HINT}</p>
+          <p>{REPLIES_HINT}</p>
+        </div>
+      </details>
+      {/* Pinned to the bottom of the sheet, so the way forward is always in view however far the text is scrolled. */}
+      <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-col gap-2 border-t-2 border-edge bg-surface px-5 pb-5 pt-3">
+        <button type="submit" className={primaryButton}>
+          Save and listen
+        </button>
+        <button type="button" onClick={() => onConfirm({ cloudCaptions: false, learning: false })} className={secondaryButton}>
+          Listen without these
+        </button>
+      </div>
     </form>
   );
 }

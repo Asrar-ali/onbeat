@@ -7,9 +7,24 @@ export const metadata: Metadata = {
   description: "What OnBeat keeps on your device, what leaves it, who receives it, and how to export or delete it.",
 };
 
+const SECTIONS: (string | [string, string])[] = [
+  "What stays on this device",
+  ["What leaves this device", "leaves-device"],
+  "The AI services",
+  "The voice service",
+  "Partner view",
+  "Limits and the session cookie",
+  "Analytics",
+  "Feedback",
+  "Export and delete",
+  "Children",
+  "Contact",
+];
+
 export default function PrivacyPage() {
+  const contact = contactLine();
   return (
-    <SitePage title="Privacy">
+    <SitePage title="Privacy" current="privacy" contents={contact ? SECTIONS : SECTIONS.slice(0, -1)}>
       <P>This page says what OnBeat does with your words. It describes what the app does today. It does not say that OnBeat meets any particular law.</P>
 
       <Section title="What stays on this device">
@@ -105,16 +120,11 @@ export default function PrivacyPage() {
         </P>
       </Section>
 
-      <Section title="Contact">
-        <P>{contactLine()}</P>
-        <P>
-          You can also send feedback from the{" "}
-          <a href="/about#feedback" className={inlineLink}>
-            About page
-          </a>
-          .
-        </P>
-      </Section>
+      {contact && (
+        <Section title="Contact">
+          <P>{contact}</P>
+        </Section>
+      )}
     </SitePage>
   );
 }

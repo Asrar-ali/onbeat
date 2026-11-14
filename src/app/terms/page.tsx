@@ -7,8 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function TermsPage() {
+  const contact = contactLine();
   return (
-    <SitePage title="Terms of use">
+    <SitePage title="Terms of use" current="terms">
       <Section title="What these terms are">
         <P>
           This is a plain-language draft of the rules for using OnBeat. It will be replaced by a reviewed version. If you use OnBeat, you agree to
@@ -61,9 +62,11 @@ export default function TermsPage() {
         <P>We may change these terms. The date at the top of the page shows when they last changed. Using OnBeat after a change means you accept it.</P>
       </Section>
 
-      <Section title="Contact">
-        <P>{contactLine()}</P>
-      </Section>
+      {contact && (
+        <Section title="Contact">
+          <P>{contact}</P>
+        </Section>
+      )}
     </SitePage>
   );
 }

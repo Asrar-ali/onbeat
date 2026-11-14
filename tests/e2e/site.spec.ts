@@ -17,7 +17,7 @@ for (const [path, title] of PAGES) {
   test(`${path} has its heading, the draft banner and a date, and passes axe in every theme`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    await expect(page.getByText("Draft — needs legal review")).toBeVisible();
+    await expect(page.getByText("Draft. Not yet checked by a lawyer.")).toBeVisible();
     await expect(page.getByText(/Last updated/)).toBeVisible();
     for (const theme of ["light", "dark", "contrast"]) {
       await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
@@ -33,7 +33,7 @@ test("the pages are public: no session is needed to read them, and each links to
   for (const [path] of PAGES) expect((await request.get(path)).status(), path).toBe(200);
   await page.goto("/about");
   for (const name of ["Privacy", "Terms", "Safety"]) await expect(page.getByRole("contentinfo").getByRole("link", { name })).toBeVisible();
-  await page.getByRole("link", { name: "Start" }).click();
+  await page.getByRole("link", { name: "Open OnBeat" }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 
@@ -115,7 +115,7 @@ test.describe("offline", () => {
     for (const [path, title] of PAGES) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: title }), path).toBeVisible();
-      await expect(page.getByText("Draft — needs legal review")).toBeVisible();
+      await expect(page.getByText("Draft. Not yet checked by a lawyer.")).toBeVisible();
     }
     // Styled, not just text: the stylesheet was stored too.
     expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe("20px");

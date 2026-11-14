@@ -8,11 +8,11 @@ import { cleanName, NAME_MAX } from "@/lib/profiles/registry";
 import { DEFAULT_VOICE, type VoiceChoice } from "@/lib/voice/choices";
 import type { VoiceEngine, VoiceMode } from "@/lib/voice/engine";
 import type { Note } from "@/lib/types";
-import { DEFAULT_ABILITY } from "@/harness/ability/profile";
-import { AbilitySetup } from "./ability-setup";
+import { ABILITY_FIELDS, DEFAULT_ABILITY } from "@/harness/ability/profile";
+import { ABILITY_PARTS, AbilitySetup, StepActions } from "./ability-setup";
 import { DocumentImport, draftLabel } from "./document-import";
 import { NoteForm } from "./note-form";
-import { PageLink } from "./site-footer";
+import { SiteLinks } from "./site-footer";
 import { VoicePicker } from "./voice-picker";
 import { fieldLabel, hint, linkButton, primaryButton, screenCard, secondaryButton, textArea, textField } from "./ui";
 
@@ -48,7 +48,7 @@ function AddedList({ items, onRemove }: { items: DraftNote[]; onRemove: (i: numb
   return (
     <ul className="flex flex-col gap-2">
       {items.map((d, i) => (
-        <li key={i} className="flex flex-wrap items-center justify-between gap-3 rounded-control border-2 border-ink/15 bg-surface px-4 py-2">
+        <li key={i} className="flex flex-wrap items-center justify-between gap-3 rounded-control border-2 border-edge-strong bg-surface px-4 py-2">
           <span className="text-body break-words">{draftLabel(d)}</span>
           <button type="button" aria-label={`Remove ${draftLabel(d)}`} onClick={() => onRemove(i)} className={secondaryButton}>
             Remove
@@ -64,14 +64,20 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [docDrafts, setDocDrafts] = useState<DraftNote[]>([]);
-  /** The ability choices so far, over two screens; kept so Back loses nothing. */
-  const [draft, setDraft] = useState<AbilityProfile>(DEFAULT_ABILITY);
-  /** What the abilities steps saved; undefined until both are done, and again if they are skipped. */
+  /** The ability answers so far, over two screens; kept so Back loses nothing. Nothing is answered until the person picks it. */
+  const [draft, setDraft] = useState<Partial<AbilityProfile>>({});
+  /** What the abilities steps saved; undefined until both are done, and if nothing was answered. */
   const [ability, setAbility] = useState<AbilityProfile | undefined>(undefined);
   const [choice, setChoice] = useState<VoiceChoice>(DEFAULT_VOICE);
   const [importing, setImporting] = useState(false);
   const [people, setPeople] = useState<DraftNote[]>([]);
   const [places, setPlaces] = useState<DraftNote[]>([]);
+  // One form at a time: they open from a button, so the step is not twelve empty fields.
+  const [addingPerson, setAddingPerson] = useState(false);
+  const [addingPlace, setAddingPlace] = useState(false);
+  /** Typed in a form but not added when Finish was pressed: the person decides. */
+  const [unadded, setUnadded] = useState<DraftNote[] | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
   // A second tap while saving would make a second profile.
   const [finishing, setFinishing] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -99,17 +105,25 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
       Cancel
     </button>
   );
-  // Skip on the first screen drops every choice. Skip on the second keeps how the person presses things
-  // (a switch must stay a switch) and leaves only the talk, hear and see questions at their defaults.
+  // "Skip abilities" on the first screen leaves both screens unanswered (the defaults apply) and goes to the voice.
+  // "Skip" on the second leaves that screen's questions unanswered and keeps how the person presses things (a switch must stay a switch).
+  const without = (fields: readonly string[]) => {
+    const kept: Partial<AbilityProfile> = { ...draft };
+    for (const f of fields) delete (kept as Record<string, unknown>)[f];
+    return kept;
+  };
+  /** The saved abilities: the answers given over the defaults, or none when nothing was answered. */
+  const abilityFrom = (answers: Partial<AbilityProfile>): AbilityProfile | undefined =>
+    ABILITY_FIELDS.some((f) => answers[f] !== undefined) ? { ...DEFAULT_ABILITY, ...answers } : undefined;
   const skipAbilities = () => {
-    setDraft(DEFAULT_ABILITY);
+    setDraft({});
     setAbility(undefined);
     setStep(4);
   };
   const skipSenses = () => {
-    const kept = { ...draft, speech: DEFAULT_ABILITY.speech, hearing: DEFAULT_ABILITY.hearing, vision: DEFAULT_ABILITY.vision, reading: DEFAULT_ABILITY.reading };
+    const kept = without(ABILITY_PARTS.senses);
     setDraft(kept);
-    setAbility(kept);
+    setAbility(abilityFrom(kept));
     setStep(4);
   };
   // Setup is not a gate: from any step the person can start talking now with what they have given so far, and finish setup later.
@@ -123,15 +137,40 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
       setStarting(false);
     }
   };
-  const startNowButton = (
-    <button type="button" disabled={starting || finishing} onClick={() => void startNow()} className={`${secondaryButton} self-start`}>
-      Start talking now
-    </button>
+  // Not shown on the last step, where Finish does the same.
+  const startNowLink = (
+    <div className="flex flex-col gap-1">
+      <button type="button" disabled={starting || finishing} onClick={() => void startNow()} className={linkButton}>
+        Start talking now
+      </button>
+      <p className={hint}>{clean ? "Skip the rest of setup. Finish it later." : "Skip the rest of setup. With no name, your profile is called \"Me\"."}</p>
+    </div>
   );
+  /** What is typed in the person and place forms but not added yet (read from the fields, which the forms own). */
+  const typedNotAdded = (): DraftNote[] => {
+    const read = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null)?.value.trim() ?? "";
+    const out: DraftNote[] = [];
+    for (const kind of ["person", "place"] as const) {
+      const name = read(`${kind}-name`);
+      if (name) out.push({ kind, name, text: read(`${kind}-text`) });
+    }
+    return out;
+  };
+  const finish = async (extra: DraftNote[]) => {
+    setFinishing(true);
+    try {
+      await onDone(clean, setupNotes({ name: clean, about, drafts: [...docDrafts, ...people, ...places, ...extra] }, Date.now()), choice, ability);
+    } finally {
+      setFinishing(false);
+    }
+  };
   const leaveVoiceStep = (next: number) => {
     voice?.stop();
     setStep(next);
   };
+
+  const nameAtLimit = name.length >= NAME_MAX;
+  const nameHint = !clean ? "Type your name to continue." : nameAtLimit ? `${NAME_MAX} letters at most.` : null;
 
   return (
     <section aria-labelledby="setup-heading" className={`${screenCard} flex max-w-2xl flex-col gap-6`}>
@@ -157,12 +196,10 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
             OnBeat suggests replies from what it knows about you. This takes a minute, and you can change everything later. It all stays in
             this browser.
           </p>
-          <p className={hint}>
-            Before you start, read about{" "}
-            <PageLink href="/privacy" newTab className="font-bold underline underline-offset-4">Privacy</PageLink>,{" "}
-            <PageLink href="/safety" newTab className="font-bold underline underline-offset-4">Safety</PageLink> and{" "}
-            <PageLink href="/terms" newTab className="font-bold underline underline-offset-4">Terms</PageLink>. OnBeat is not a medical device.
-          </p>
+          <div className="flex flex-col gap-1">
+            <p className={hint}>Before you start, read these. OnBeat is not a medical device.</p>
+            <SiteLinks newTab />
+          </div>
           <div className="flex flex-col gap-1">
             <label htmlFor="setup-name" className={fieldLabel}>
               What&apos;s your name?
@@ -174,20 +211,23 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
               maxLength={NAME_MAX}
               value={name}
               onChange={(e) => setName(e.target.value)}
+              aria-describedby={nameHint ? "setup-name-why" : undefined}
               className={`${textField} max-w-md`}
             />
+            {nameHint && (
+              <p id="setup-name-why" className={hint}>
+                {nameHint}
+              </p>
+            )}
           </div>
-          <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={!clean} aria-describedby={clean ? undefined : "setup-name-why"} className={primaryButton}>
-              Next
-            </button>
-            {cancel}
-          </div>
-          {!clean && (
-            <p id="setup-name-why" className={hint}>
-              Type your name to continue.
-            </p>
-          )}
+          <StepActions
+            next={
+              <button type="submit" disabled={!clean} className={primaryButton}>
+                Next
+              </button>
+            }
+            others={cancel}
+          />
           {onDemo && (
             <button type="button" onClick={onDemo} className={linkButton}>
               Try a demo first
@@ -195,20 +235,23 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
           )}
           {onImport && (
             <div className="flex flex-col gap-1">
-              <label htmlFor="setup-import" className={fieldLabel}>
-                Have an OnBeat export? Import it
-              </label>
               <input
+                ref={importRef}
                 id="setup-import"
                 type="file"
                 accept=".json,application/json"
+                aria-label="Have an OnBeat export? Import it"
+                hidden
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
                   if (file) onImport(file);
                 }}
-                className="min-h-12 max-w-full text-label file:mr-3 file:min-h-12 file:rounded-control file:border-2 file:border-ink/40 file:bg-surface file:px-4 file:font-bold file:text-ink"
               />
+              <button type="button" onClick={() => importRef.current?.click()} className={`${secondaryButton} self-start`}>
+                Restore from an export
+              </button>
+              <p className={hint}>Already use OnBeat on another device? Choose its export file.</p>
             </div>
           )}
         </form>
@@ -221,8 +264,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
               About you
             </label>
             <p id="setup-about-hint" className={hint}>
-              How you communicate and anything people should know. For example: I have ALS, so I type to talk. I can hear fine. Please give me
-              time to answer.
+              How you communicate, and anything people should know.
             </p>
             <textarea
               id="setup-about"
@@ -230,6 +272,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
               maxLength={aboutLimit}
               value={about}
               onChange={(e) => setAbout(e.target.value)}
+              placeholder="For example: I have ALS, so I type to talk. Please give me time to answer."
               aria-describedby="setup-about-hint setup-about-count"
               className={textArea}
             />
@@ -239,7 +282,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
           </div>
 
           <div className="flex flex-col gap-3">
-            <h3 className="text-reply font-bold">Or start from a document</h3>
+            <h3 className={fieldLabel}>Or start from a document</h3>
             {docDrafts.length > 0 ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-body">
@@ -268,15 +311,21 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
             )}
           </div>
 
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => setStep(0)} className={secondaryButton}>
-              Back
-            </button>
-            <button type="button" onClick={() => setStep(2)} className={primaryButton}>
-              Next
-            </button>
-            {cancel}
-          </div>
+          <StepActions
+            next={
+              <button type="button" onClick={() => setStep(2)} className={primaryButton}>
+                Next
+              </button>
+            }
+            others={
+              <>
+                <button type="button" onClick={() => setStep(0)} className={secondaryButton}>
+                  Back
+                </button>
+                {cancel}
+              </>
+            }
+          />
         </div>
       )}
 
@@ -299,7 +348,7 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
           onChange={setDraft}
           onBack={() => setStep(2)}
           onNext={() => {
-            setAbility(draft);
+            setAbility(abilityFrom(draft));
             setStep(4);
           }}
           onSkip={skipSenses}
@@ -313,73 +362,132 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
             Pick how your replies will sound. You can change this any time from your profile menu or Settings.
           </p>
           <VoicePicker value={choice} onChange={setChoice} name={clean} voice={voice} mode={voiceMode} progress={voiceProgress} />
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => leaveVoiceStep(3)} className={secondaryButton}>
-              Back
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setChoice(DEFAULT_VOICE);
-                leaveVoiceStep(5);
-              }}
-              className={secondaryButton}
-            >
-              Skip
-            </button>
-            <button type="button" onClick={() => leaveVoiceStep(5)} className={primaryButton}>
-              Next
-            </button>
-            {cancel}
-          </div>
+          <StepActions
+            next={
+              <button type="button" onClick={() => leaveVoiceStep(5)} className={primaryButton}>
+                Next
+              </button>
+            }
+            others={
+              <>
+                <button type="button" onClick={() => leaveVoiceStep(3)} className={secondaryButton}>
+                  Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChoice(DEFAULT_VOICE);
+                    leaveVoiceStep(5);
+                  }}
+                  className={secondaryButton}
+                >
+                  Skip
+                </button>
+                {cancel}
+              </>
+            }
+          />
         </div>
       )}
 
       {step === 5 && (
         <div className="flex flex-col gap-6">
           <p className="max-w-[60ch] text-body text-muted">
-            Add a few people and places. They&apos;ll appear in the Talking with and Place lists, so replies can fit who you&apos;re with. You
-            can skip this.
+            Add a few people and places. Later, choose them from &ldquo;Where and who&rdquo; on the main screen, so replies can fit who you&apos;re
+            with. You can skip this.
           </p>
           <div className="flex flex-col gap-3">
             <h3 className="text-reply font-bold">People</h3>
             <AddedList items={people} onRemove={(i) => setPeople(people.filter((_, j) => j !== i))} />
-            <NoteForm kind="person" idPrefix="person" submitLabel="Add person" onSave={(d) => setPeople([...people, d])} />
+            {addingPerson ? (
+              <>
+                <p className={hint}>Type a name, then press Add person.</p>
+                <NoteForm
+                  kind="person"
+                  idPrefix="person"
+                  submitLabel="Add person"
+                  autoFocus
+                  onSave={(d) => {
+                    setPeople([...people, d]);
+                    setAddingPerson(false);
+                    setUnadded(null);
+                  }}
+                  onCancel={() => setAddingPerson(false)}
+                />
+              </>
+            ) : (
+              <button type="button" onClick={() => setAddingPerson(true)} className={`${secondaryButton} self-start`}>
+                {people.length ? "Add another person" : "Add a person"}
+              </button>
+            )}
           </div>
           <div className="flex flex-col gap-3">
             <h3 className="text-reply font-bold">Places</h3>
             <AddedList items={places} onRemove={(i) => setPlaces(places.filter((_, j) => j !== i))} />
-            <NoteForm kind="place" idPrefix="place" submitLabel="Add place" onSave={(d) => setPlaces([...places, d])} />
+            {addingPlace ? (
+              <>
+                <p className={hint}>Type a name, then press Add place.</p>
+                <NoteForm
+                  kind="place"
+                  idPrefix="place"
+                  submitLabel="Add place"
+                  autoFocus
+                  onSave={(d) => {
+                    setPlaces([...places, d]);
+                    setAddingPlace(false);
+                    setUnadded(null);
+                  }}
+                  onCancel={() => setAddingPlace(false)}
+                />
+              </>
+            ) : (
+              <button type="button" onClick={() => setAddingPlace(true)} className={`${secondaryButton} self-start`}>
+                {places.length ? "Add another place" : "Add a place"}
+              </button>
+            )}
           </div>
-          <p className={hint}>OnBeat can suggest notes from your conversations, but only if you turn that on. You choose what to keep.</p>
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => setStep(4)} className={secondaryButton}>
-              Back
-            </button>
-            <button
-              type="button"
-              disabled={finishing}
-              onClick={async () => {
-                setFinishing(true);
-                try {
-                  await onDone(clean, setupNotes({ name: clean, about, drafts: [...docDrafts, ...people, ...places] }, Date.now()), choice, ability);
-                } finally {
-                  setFinishing(false);
-                }
-              }}
-              className={primaryButton}
-            >
-              Finish
-            </button>
-            {cancel}
-          </div>
+          {unadded && (
+            <div role="alert" className="flex flex-col gap-3 rounded-control border-2 border-edge-strong bg-raised p-4">
+              <p className="text-body font-bold">
+                You typed {unadded.map((d) => ("name" in d ? d.name : "")).join(" and ")} but did not add {unadded.length > 1 ? "them" : "it"}.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" disabled={finishing} onClick={() => void finish(unadded)} className={primaryButton}>
+                  Add, then finish
+                </button>
+                <button type="button" disabled={finishing} onClick={() => void finish([])} className={secondaryButton}>
+                  Finish without adding
+                </button>
+              </div>
+            </div>
+          )}
+          <StepActions
+            next={
+              <button
+                type="button"
+                disabled={finishing}
+                onClick={() => {
+                  const typed = typedNotAdded();
+                  if (typed.length) setUnadded(typed);
+                  else void finish([]);
+                }}
+                className={primaryButton}
+              >
+                Finish
+              </button>
+            }
+            others={
+              <>
+                <button type="button" onClick={() => setStep(4)} className={secondaryButton}>
+                  Back
+                </button>
+                {cancel}
+              </>
+            }
+          />
         </div>
       )}
-      <div className="flex flex-col gap-1 border-t-2 border-edge pt-4">
-        {startNowButton}
-        {!clean && <p className={hint}>With no name, your profile is called &quot;Me&quot;. You can rename it from your profile menu.</p>}
-        <p className={hint}>Skip the rest. You can change these later: abilities in Settings, notes in your profile menu.</p>
-      </div>
+      {step < HEADINGS.length - 1 && <div className="border-t-2 border-edge pt-4">{startNowLink}</div>}
     </section>
   );
 }

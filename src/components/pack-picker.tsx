@@ -35,7 +35,7 @@ export function PackPhrases({ packId, onSpeak }: { packId: string | undefined; o
           group="floor"
           order={20 + i}
           onSelect={() => onSpeak(text)}
-          className="min-h-12 rounded-full border-2 border-edge bg-raised px-5 text-left text-body font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px"
+          className="min-h-12 rounded-full border-2 border-edge-strong bg-raised px-5 text-left text-body font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink active:translate-y-px"
         >
           {text}
         </Selectable>

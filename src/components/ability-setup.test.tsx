@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -9,8 +9,8 @@ import { ProfileSetup } from "./profile-setup";
 
 const group = (name: string) => within(screen.getByRole("group", { name }));
 
-function Part({ part, onNext = vi.fn(), onSkip = vi.fn(), onBack, initial = DEFAULT_ABILITY }: { part: "use" | "senses"; onNext?: () => void; onSkip?: () => void; onBack?: () => void; initial?: AbilityProfile }) {
-  const [value, setValue] = useState<AbilityProfile>(initial);
+function Part({ part, onNext = vi.fn(), onSkip = vi.fn(), onBack, initial = {} }: { part: "use" | "senses"; onNext?: () => void; onSkip?: () => void; onBack?: () => void; initial?: Partial<AbilityProfile> }) {
+  const [value, setValue] = useState<Partial<AbilityProfile>>(initial);
   return <AbilitySetup part={part} value={value} onChange={setValue} onNext={onNext} onSkip={onSkip} onBack={onBack} />;
 }
 
@@ -22,8 +22,29 @@ describe("AbilitySetup", () => {
       "Which hand do you use?",
       "How do you press things?",
     ]);
-    expect(group("Can you type?").getByRole("radio", { name: "Yes, easily" })).toBeChecked();
-    expect(group("How do you press things?").getByRole("radio", { name: "Touch or mouse" })).toBeChecked();
+  });
+
+  it("starts with nothing chosen: no answer is ticked for the person, including the speech one", () => {
+    render(<Part part="use" />);
+    expect(screen.getAllByRole("radio").filter((r) => (r as HTMLInputElement).checked)).toHaveLength(0);
+    cleanup();
+    render(<Part part="senses" />);
+    expect(screen.getAllByRole("radio").filter((r) => (r as HTMLInputElement).checked)).toHaveLength(0);
+    expect(group("How is your speech?").getByRole("radio", { name: "I can't use my voice (I type or pick)" })).not.toBeChecked();
+  });
+
+  it("explains a switch and says what happens when it is picked", async () => {
+    render(<Part part="use" />);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(group("How do you press things?").getByRole("radio", { name: "A switch" })).toHaveAccessibleDescription(/One button/);
+    await userEvent.click(group("How do you press things?").getByRole("radio", { name: "A switch" }));
+    expect(screen.getByRole("status")).toHaveTextContent(/lights one choice at a time/);
+  });
+
+  it("puts the main button first, then Back and Skip", () => {
+    render(<Part part="use" onBack={() => {}} />);
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual(["Next", "Back", "Skip abilities"]);
   });
 
   it("the second screen asks about speech, hearing, seeing and reading", () => {
@@ -124,13 +145,23 @@ describe("ProfileSetup abilities steps", () => {
     await next();
     await next();
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    // What was answered, over the defaults for what was not.
     expect(onDone.mock.calls[0][3]).toEqual({ ...DEFAULT_ABILITY, hands: "left", speech: "slurred" });
   });
 
-  it("Skip on the first screen drops every choice: onDone gets no abilities", async () => {
+  it("Next with nothing chosen saves no abilities: nothing is claimed for the person", async () => {
+    const onDone = await toAbilities();
+    await next();
+    await next();
+    await next();
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(onDone.mock.calls[0][3]).toBeUndefined();
+  });
+
+  it("Skip abilities on the first screen drops every choice, and says it skips both screens", async () => {
     const onDone = await toAbilities();
     await userEvent.click(group("Which hand do you use?").getByRole("radio", { name: "Left hand only" }));
-    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip abilities" }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
     await next();
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
@@ -143,7 +174,7 @@ describe("ProfileSetup abilities steps", () => {
     await userEvent.click(group("Which hand do you use?").getByRole("radio", { name: "Left hand only" }));
     await next();
     await userEvent.click(group("How is your speech?").getByRole("radio", { name: "Slurred" }));
-    await userEvent.click(screen.getByRole("button", { name: /^Skip/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
     await next();
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
