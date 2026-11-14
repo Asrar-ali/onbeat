@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { WarningCircle } from "@phosphor-icons/react";
 import { EmergencyFallback } from "./error-boundary";
 import { fieldLabel, primaryButton, textField } from "./ui";
 
@@ -121,14 +122,15 @@ export function AccessGate({ children }: { children: ReactNode }) {
                 enterKeyHint="go"
                 aria-invalid={problem === "wrong_code" || problem === "empty" || undefined}
                 aria-describedby={problem ? errorId : undefined}
-                className={textField}
+                className={`${textField} aria-invalid:border-danger`}
               />
               {problem && (
-                <p id={errorId} role="alert" className="text-body font-bold">
+                <p id={errorId} role="alert" className="flex items-start gap-2 text-body font-bold text-danger">
+                  <WarningCircle aria-hidden="true" size={24} weight="bold" className="mt-0.5 shrink-0" />
                   {MESSAGES[problem]}
                 </p>
               )}
-              <button type="submit" disabled={busy} className={`${primaryButton} self-start`}>
+              <button type="submit" disabled={busy} className={`${primaryButton} w-full`}>
                 Continue
               </button>
             </form>

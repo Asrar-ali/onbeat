@@ -11,6 +11,12 @@ export const CLOUD_CAPTIONS_HINT =
 export const LEARNING_HINT =
   "After a pause, OnBeat sends recent lines from your conversations, and the notes they relate to, to its AI service to spot new facts. When a conversation ends, it can also suggest one note of what you said, made on this device. Nothing is saved until you choose Keep.";
 
+/** The same two choices in one short sentence each, for the first-Listen sheet. The full sentences above sit under "More detail". */
+export const CLOUD_CAPTIONS_SHORT = "Sends the sound of what they say to Deepgram, a caption service, for more accurate captions. It is not stored.";
+export const LEARNING_SHORT = "Sends recent lines of your talk to an AI service, to suggest notes. Nothing is saved until you press Keep.";
+/** Replies are always asked for, so this is not a choice; the sheet says it in one line. */
+export const REPLIES_SHORT = "To suggest replies, OnBeat sends what they said, your recent chat and a few matching notes to an AI service.";
+
 /**
  * What each request for replies sends, for Settings and the first-Listen sheet. The README's "How it
  * will work" says the same; the number of turns comes from the code that sends them.

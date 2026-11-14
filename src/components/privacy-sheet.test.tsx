@@ -56,6 +56,23 @@ describe("PrivacySheet", () => {
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ cloudCaptions: true, learning: true });
   });
 
+  it("keeps Save and listen in a pinned footer, with a way to listen without either choice", async () => {
+    const onConfirm = vi.fn();
+    render(<PrivacySheet open cloudCaptions learning onConfirm={onConfirm} onClose={vi.fn()} />);
+    const save = screen.getByRole("button", { name: "Save and listen" });
+    expect(save.parentElement).toHaveClass("sticky", "bottom-0");
+    await userEvent.click(screen.getByRole("button", { name: "Listen without these" }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ cloudCaptions: false, learning: false });
+  });
+
+  it("is short at first and keeps the full sentences under More detail", () => {
+    render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    const detail = screen.getByText("More detail").closest("details")!;
+    expect(detail).not.toHaveAttribute("open");
+    expect(detail).toHaveTextContent(/It isn't stored or logged/);
+    expect(screen.getByText(/The X closes this without listening/)).toBeInTheDocument();
+  });
+
   it("closes without confirming, and forgets what was ticked", async () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();
