@@ -1388,6 +1388,7 @@ function Screen() {
             <LedgerView
               key={activeProfileId}
               profileId={activeProfileId}
+              profileName={activeProfile?.name}
               announce={announce}
               onDone={() => {
                 setView("conversation");

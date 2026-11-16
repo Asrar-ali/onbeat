@@ -2,6 +2,7 @@
 
 import { Info, X } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
+import { Selectable } from "@/harness/input/selectable";
 
 /** What the notice says after a profile was restored from an export. */
 export const importedNotice = (name: string) => `Imported ${name}'s profile.`;
@@ -30,11 +31,24 @@ export function Notice({ text, onDismiss, autoHideMs }: { text: string; onDismis
   );
 }
 
-/** The one way a notice is dismissed (an X in a 48 px circle): the sound notices use it too. */
-export function DismissButton({ onDismiss }: { onDismiss: () => void }) {
+const dismissClass = "grid size-12 shrink-0 place-items-center rounded-full border-2 border-edge-strong bg-raised hover:border-ink";
+
+/**
+ * The one way a notice is dismissed (an X in a 48 px circle): the sound notices use it too.
+ * `scan` makes it its own switch choice (the sound notices sit outside any scanned region and must be reachable first).
+ */
+export function DismissButton({ onDismiss, scan }: { onDismiss: () => void; scan?: { group: "cards"; order: number } }) {
+  const icon = <X aria-hidden="true" size={20} weight="bold" />;
+  if (scan) {
+    return (
+      <Selectable group={scan.group} order={scan.order} aria-label="Dismiss" onSelect={onDismiss} className={dismissClass}>
+        {icon}
+      </Selectable>
+    );
+  }
   return (
-    <button type="button" aria-label="Dismiss" onClick={onDismiss} className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-edge-strong bg-raised hover:border-ink">
-      <X aria-hidden="true" size={20} weight="bold" />
+    <button type="button" aria-label="Dismiss" onClick={onDismiss} className={dismissClass}>
+      {icon}
     </button>
   );
 }

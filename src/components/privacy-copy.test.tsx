@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HISTORY_TURNS } from "@/lib/suggest/request";
-import { leavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, yourVoiceHint, yourVoiceSheetHint } from "./privacy-copy";
+import { leavesDeviceItems, plainLeavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, yourVoiceHint, yourVoiceSheetHint } from "./privacy-copy";
 import { PrivacySheet } from "./privacy-sheet";
 import { WhatLeavesDevice } from "./what-leaves-device";
 
@@ -125,6 +125,16 @@ describe("problem reports and the services that handle data", () => {
       const service = SERVICE_FOR_ENV[name];
       expect(service, `${name} has no named service`).toBeTruthy();
       expect(row, `${name} -> ${service}`).toContain(service);
+    }
+  });
+});
+
+describe("the Settings copy of What leaves this device", () => {
+  it("has the same rows as the privacy page and names no company", () => {
+    for (const [voice, el] of [["server", false], ["server", true], ["device", false]] as const) {
+      const plain = plainLeavesDeviceItems(voice, true, el);
+      expect(plain.map(([f]) => f)).toEqual(leavesDeviceItems(voice, true, el).map(([f]) => f));
+      for (const [feature, sentence] of plain) expect(sentence, feature).not.toMatch(/Deepgram|Cloudflare|ElevenLabs|Sentry|Groq|Anthropic|OpenAI|Google|Vercel|Upstash|Modal/);
     }
   });
 });

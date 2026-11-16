@@ -61,7 +61,7 @@ describe("CueLight", () => {
     const { rerender } = render(<CueLight status="ready" />);
     expect(screen.getByText("Replies ready")).toBeInTheDocument();
     rerender(<CueLight status="thinking" />);
-    expect(screen.getByText("Thinking about replies…")).toBeInTheDocument();
+    expect(screen.getByText("Getting replies…")).toBeInTheDocument();
     rerender(<CueLight status="paused" />);
     expect(screen.getByText("Suggestions paused")).toBeInTheDocument();
   });
@@ -437,7 +437,7 @@ describe("SettingsPanel", () => {
     expect(features).toEqual(leavesDeviceItems("server", false).map(([feature]) => feature));
     for (const feature of ["Words", "Ask OnBeat", "Partner view", "Scripts", "Feedback"]) expect(features).toContain(feature);
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
-    expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to Deepgram, on Cloudflare\. It isn't stored or logged\./);
+    expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to a caption service\. It isn't stored or logged\./);
     expect(said("Replies")).toMatch(/what the other person just said, the last 4 turns of the conversation \(both of you\), what you have typed, a line about the situation \(the day and time of day, the place, and the name of the person you are talking with, when you have set them\), the few notes that match, and a few of your saved phrases as style examples/);
     expect(said("Your voice")).toBe("Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.");
     expect(said("Suggested notes")).toMatch(/Off until you turn it on.*Nothing is saved until you choose Keep\./);

@@ -26,7 +26,7 @@ test("UX-05: replies for the old line cannot be tapped while new ones are made",
   await theySaid(page, "Anything else for you today?");
   await expect(first).toBeDisabled();
   await expect(first).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByText("Thinking about replies…").first()).toBeVisible();
+  await expect(page.getByText("Getting replies…").first()).toBeVisible();
   await expect(page.getByText("Replies ready")).toHaveCount(0);
   await first.click({ force: true });
   await page.keyboard.press("1");

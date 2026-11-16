@@ -74,7 +74,7 @@ describe("ReplyList stale replies (UX-05)", () => {
     expect(container.querySelector("ol")).toHaveAttribute("aria-busy", "true");
     await userEvent.click(first);
     expect(onSpeak).not.toHaveBeenCalled();
-    expect(screen.getAllByText("Thinking about replies…").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Getting replies…").length).toBeGreaterThan(0);
     expect(screen.queryByText("Replies ready")).toBeNull();
   });
 
@@ -107,7 +107,7 @@ describe("ReplyList stale details (fix round 1)", () => {
 describe("ReplyList thinking", () => {
   it("shows three still rows and one plain line while replies are on their way, not the instruction", () => {
     const { container } = render(<ReplyList replies={[]} reserve speaking={null} status="thinking" onSpeak={vi.fn()} onStop={vi.fn()} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Thinking of replies…");
+    expect(screen.getByRole("status")).toHaveTextContent("Getting replies…");
     expect(screen.queryByText(/Replies show up here/)).toBeNull();
     expect(container.querySelectorAll("[data-thinking] li")).toHaveLength(3);
   });

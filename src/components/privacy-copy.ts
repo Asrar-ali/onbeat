@@ -152,3 +152,22 @@ const allLeavesDeviceItems = (voice: EngineChoice, elevenlabs: boolean): [featur
   ["Everything else", "Your profiles, notes, phrases and settings stay in this browser."],
   ["Analytics", "What you or the other person says is never sent to analytics."],
 ];
+
+/** Service names, which the privacy page lists in full. Settings keeps to plain words. */
+const VENDORS = /Deepgram|Cloudflare|ElevenLabs|Sentry|Groq|Anthropic|OpenAI|Google|Vercel|Upstash|Modal/;
+
+/**
+ * "What leaves this device" for Settings: the same rows and the same facts, in plain words with no company names
+ * (the privacy page has the full list, names included). Each row is the privacy page's sentence with the names put as what they do.
+ */
+export const plainLeavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs = false): [feature: string, sentence: string][] =>
+  leavesDeviceItems(voice, studyJoinable, elevenlabs).map(([feature, sentence]) => {
+    if (feature === "Services that handle your data") {
+      return [feature, "OnBeat runs on a hosting service that sees the addresses people connect from. Other services draft replies, make captions clearer, make the voice and keep Partner view lines for 2 hours at most. Each is sent only what the rows above list, and that can include names and notes you wrote. The privacy page names each one."];
+    }
+    const plain = sentence
+      .replace(/ to Deepgram, on Cloudflare/g, " to a caption service")
+      .replace(/ to ElevenLabs, which makes the audio in the voice you picked\. OnBeat doesn't store or log it\. ElevenLabs handles it under its own terms and the operator's account\. If ElevenLabs can't speak, your OnBeat voice does, through the voice service\./, " to a voice service, which makes the audio in the voice you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, your OnBeat voice does.")
+      .replace(/ and, if the operator set it up, to Sentry\./, " and, if the operator set it up, to an error-reporting service.");
+    return [feature, VENDORS.test(plain) ? plain.replace(new RegExp(VENDORS.source, "g"), "a service") : plain];
+  });

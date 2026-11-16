@@ -1,21 +1,25 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Selectable } from "./selectable";
+import { DismissButton } from "@/components/notice-banner";
 import { clearSoundFailure, soundFailed, SOUND_FAILED_TEXT, SOUND_LOCKED_TEXT, subscribeSound } from "./sound-state";
 
 /** The browser has not seen a key or a tap on this page yet: it will keep every sound silent until it does. */
 const locked = (): boolean => typeof navigator !== "undefined" && navigator.userActivation !== undefined && navigator.userActivation.hasBeenActive === false;
 
-const button = "min-h-14 shrink-0 rounded-control border-2 border-ink bg-raised px-5 text-body font-bold";
+/** A failure notice goes by itself after this long; the line itself keeps its "Not played" mark. */
+const FAILED_HIDE_MS = 10_000;
 
-function Notice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+function Notice({ text, onDismiss, autoHideMs }: { text: string; onDismiss: () => void; autoHideMs?: number }) {
+  useEffect(() => {
+    if (!autoHideMs) return;
+    const timer = setTimeout(onDismiss, autoHideMs);
+    return () => clearTimeout(timer);
+  }, [autoHideMs, onDismiss, text]);
   return (
-    <div role="status" className="flex items-center gap-3 rounded-control border-2 border-ink bg-surface p-3 shadow-tray">
-      <p className="min-w-0 flex-1 text-body font-bold break-words">{text}</p>
-      <Selectable group="cards" order={-2} onSelect={onDismiss} className={button}>
-        Dismiss
-      </Selectable>
+    <div role="status" className="flex items-center gap-3 rounded-card border-2 border-edge-strong bg-surface py-1 pr-2 pl-4 text-note shadow-lift">
+      <p className="min-w-0 flex-1 py-2 [overflow-wrap:anywhere]">{text}</p>
+      <DismissButton onDismiss={onDismiss} scan={{ group: "cards", order: -2 }} />
     </div>
   );
 }
@@ -39,9 +43,9 @@ export function SoundNotices({ dwell }: { dwell: boolean }) {
   const needsTap = dwell && !pressed && locked();
   if (!needsTap && !failed) return null;
   return (
-    <div data-scan-skip className="fixed inset-x-3 top-3 z-50 mx-auto flex max-w-md flex-col gap-2">
+    <div data-scan-skip className="fixed inset-x-3 top-[calc(var(--header-h,4rem)+0.5rem)] z-50 mx-auto flex max-w-md flex-col gap-2">
       {needsTap && !dismissedLock && <Notice text={SOUND_LOCKED_TEXT} onDismiss={() => setDismissedLock(true)} />}
-      {failed && <Notice text={SOUND_FAILED_TEXT} onDismiss={clearSoundFailure} />}
+      {failed && <Notice text={SOUND_FAILED_TEXT} onDismiss={clearSoundFailure} autoHideMs={FAILED_HIDE_MS} />}
     </div>
   );
 }

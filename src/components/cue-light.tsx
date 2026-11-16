@@ -2,7 +2,7 @@ import type { SuggestStatus } from "@/lib/conversation/reducer";
 
 const LABELS: Record<SuggestStatus, string> = {
   idle: "Replies appear here",
-  thinking: "Thinking about replies…",
+  thinking: "Getting replies…",
   ready: "Replies ready",
   paused: "Suggestions paused",
 };
@@ -10,7 +10,7 @@ const LABELS: Record<SuggestStatus, string> = {
 /** On phones: short enough, in a fixed width, that the quick reactions fit beside it and never jump rows when it changes. */
 const SHORT_LABELS: Record<SuggestStatus, string> = {
   idle: "Waiting",
-  thinking: "Thinking…",
+  thinking: "Getting…",
   ready: "Ready",
   paused: "Paused",
 };

@@ -115,7 +115,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
         // One thinking state: the same three rows the replies will fill (so nothing jumps), still, and one plain line saying what is going on. The instruction below is for when nothing is on its way.
         <div className="flex flex-col gap-3" data-thinking>
           <p role="status" className="text-body text-muted">
-            Thinking of replies…
+            Getting replies…
           </p>
           <ol aria-hidden="true" className="flex flex-col gap-3">
             {Array.from({ length: slots }, (_, i) => (

@@ -7,7 +7,7 @@ import { useInputSettings } from "./use-input-settings";
 
 const MODE_LABELS: Record<ScanMode, { name: string; hint: string }> = {
   auto: { name: "Moves by itself", hint: "The highlight moves on its own. Press any key or the Select area to choose." },
-  step: { name: "One press at a time", hint: "Space moves the highlight. Enter chooses." },
+  step: { name: "One press at a time", hint: "Space or the right or down arrow moves the highlight. Enter chooses." },
 };
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} seconds`;
