@@ -74,8 +74,8 @@ export function WordsToggle({ open, onToggle, compact = false, dense = false }: 
       // Focus stays where it is until the click lands, as for "They said".
       onMouseDown={(e) => e.preventDefault()}
       className={`flex ${dense ? "min-h-12" : "min-h-14"} shrink-0 items-center gap-2 rounded-control border-2 text-label font-bold transition-[border-color] duration-150 ${
-        open ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-muted hover:border-ink"
-      } ${compact ? "w-14 justify-center" : "px-4"}`}
+        open ? "border-ink bg-ink text-ground" : "border-edge-strong bg-raised text-ink shadow-lift hover:border-ink"
+      } ${compact ? "w-14 justify-center" : "px-4 max-[24rem]:px-2.5"}`}
     >
       <ListChecks aria-hidden="true" size={compact ? 22 : 18} weight="bold" />
       <span className={compact ? "sr-only" : undefined}>Words</span>
@@ -251,9 +251,9 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
 
   const chipClass = (on: boolean) =>
     `flex scroll-mb-[var(--covered)] items-center gap-2 rounded-control border-2 px-4 text-body font-bold transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-      on ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink hover:border-ink"
+      on ? "border-ink bg-ink text-ground" : "border-edge-strong bg-raised text-ink hover:border-ink"
     }`;
-  const lineClass = "flex w-full items-center gap-3 rounded-card border-2 border-edge bg-raised px-4 py-3 text-left text-reply font-semibold text-ink shadow-lift hover:border-ink/50 max-sm:text-body";
+  const lineClass = "flex w-full items-center gap-3 rounded-card border-2 border-edge-strong bg-raised px-4 py-3 text-left text-reply font-semibold text-ink shadow-lift hover:border-ink max-sm:text-body";
 
   return (
     // After the type box and Speak (composer 1 and 2); the controls keep the page order among themselves.
@@ -311,17 +311,17 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
               </button>
             </form>
             {full && (
-              <p id={hintId} className="text-label text-muted">
+              <p id={hintId} className="text-note text-ink">
                 That is four words. Remove one to add another.
               </p>
             )}
             {/* Always in reach: the picker's actions stay at the bottom edge of the tray while the words scroll. */}
-            <div ref={strip} style={{ bottom: pinOffset }} className="sticky z-[5] order-last flex flex-col gap-2 border-t-2 border-edge bg-surface pb-2 pt-2 max-lg:shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.18)]">
+            <div ref={strip} style={{ bottom: pinOffset }} className="sticky z-[5] order-last flex flex-col gap-2 border-t-2 border-edge-strong bg-surface pb-2 pt-2 max-lg:shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.18)]">
               <p aria-live="polite" className="sr-only">
                 {picked.length ? `Your words: ${asIs}` : "Pick up to four words."}
               </p>
-              <p aria-hidden="true" className="text-label text-muted max-sm:[@media(height<700px)]:hidden">
-                {picked.length ? <>Your words: <span className="font-bold text-ink">{asIs}</span></> : "Pick up to four words."}
+              <p aria-hidden="true" className="text-note text-ink max-sm:[@media(height<700px)]:hidden">
+                {picked.length ? <>Your words: <span className="font-bold">{asIs}</span></> : "Pick up to four words."}
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden`}>
