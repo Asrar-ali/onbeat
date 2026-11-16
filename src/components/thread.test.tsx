@@ -116,13 +116,13 @@ describe("Thread", () => {
     theirs().getBoundingClientRect = () => ({ top: 100 + 500 - top.get() }) as DOMRect;
     Object.defineProperty(theirs(), "offsetHeight", { configurable: true, get: () => 400 });
 
-    rerender(<Thread turns={turns.slice(0, 1)} partnerName="Sam" partial="" />);
+    rerender(<Thread turns={[{ ...turns[0], text: "What size would you like?" }]} partnerName="Sam" />);
     // Read from its first word.
     expect(top.get()).toBeLessThanOrEqual(500);
     expect(top.get()).toBeGreaterThan(450);
 
     // You answer: what you said is on the screen (the end), not hidden below their line.
-    rerender(<Thread turns={turns} partnerName="Sam" />);
+    rerender(<Thread turns={[{ ...turns[0], text: "What size would you like?" }, turns[1]]} partnerName="Sam" />);
     expect(top.get()).toBe(1000);
 
     // They speak again, so their new line is the newest: follow to the end.
