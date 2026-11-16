@@ -299,7 +299,7 @@ describe("AskScreen", () => {
     expect(screen.getByRole("status")).toHaveTextContent(OFFLINE_TEXT);
     await ask("Hello");
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(screen.getByRole("status")).toHaveTextContent("You're offline. Talk and your phrases still work.");
+    expect(screen.getByRole("status")).toHaveTextContent(OFFLINE_TEXT);
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(document.querySelector(".animate-spin")).toBeNull();
   });

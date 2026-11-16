@@ -132,4 +132,40 @@ describe("ApprovalCard with lines (UX-01, UX-09)", () => {
     // Above the lines.
     expect(alert.compareDocumentPosition(within(card).getByRole("checkbox")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("keeps a removed line out of what is saved, and Put back returns it unticked-as-before (UX A-04)", async () => {
+    const { card, onApprove } = show();
+    await userEvent.click(within(card).getByRole("checkbox", { name: /My arm pain/ }));
+    await userEvent.click(within(card).getByRole("button", { name: "More for: My arm pain is worse at night." }));
+    await userEvent.click(within(card).getByRole("button", { name: "Remove: My arm pain is worse at night." }));
+    // Ticked, then removed: it must not go out.
+    expect(within(card).getByRole("button", { name: "Put back: My arm pain is worse at night." })).toHaveFocus();
+    await userEvent.click(within(card).getByRole("button", { name: "Save 1 line" }));
+    expect(onApprove).toHaveBeenLastCalledWith(script, "tok", [{ i: 0 }]);
+    await userEvent.click(within(card).getByRole("button", { name: "Put back: My arm pain is worse at night." }));
+    expect(within(card).getByRole("checkbox", { name: /My arm pain/ })).toBeChecked();
+  });
+
+  it("says so, and offers only Don't save, when every line is removed (UX A-03)", async () => {
+    const { card, onApprove } = show({ ...script, items: [{ text: "Only line.", source: "you" }] });
+    await userEvent.click(within(card).getByRole("button", { name: "More for: Only line." }));
+    await userEvent.click(within(card).getByRole("button", { name: "Remove: Only line." }));
+    expect(within(card).getByText("No lines left. Nothing will be saved.")).toBeVisible();
+    expect(within(card).queryByRole("button", { name: /^Save/ })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Don't save" })).toBeVisible();
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it("says why Save is off, and never ticks anything but the person's own words (UX A-07, A-12)", async () => {
+    const { card } = show();
+    expect(within(card).getAllByRole("checkbox").filter((b) => (b as HTMLInputElement).checked)).toHaveLength(1);
+    await userEvent.click(within(card).getByRole("checkbox", { name: /My arm is worse at night/ }));
+    expect(within(card).getByText("Tick at least one line to save it.")).toBeVisible();
+    await userEvent.click(within(card).getByRole("button", { name: "More for: Please give me time." }));
+    await userEvent.click(within(card).getByRole("button", { name: "Edit: Please give me time." }));
+    expect(within(card).getByText("Finish changing this line first.")).toBeVisible();
+    expect(within(card).getByRole("button", { name: "Save lines" })).toBeDisabled();
+    await userEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    expect(within(card).getByRole("button", { name: "More for: Please give me time." })).toHaveFocus();
+  });
 });
