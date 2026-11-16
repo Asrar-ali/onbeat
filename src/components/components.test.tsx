@@ -35,9 +35,11 @@ describe("ReplyList", () => {
     expect(onStop).toHaveBeenCalled();
   });
 
-  it("explains the empty state", () => {
-    render(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
-    expect(screen.getByText("Replies show up here when someone talks to you, or as you type.")).toBeInTheDocument();
+  it("says where the notes are before a conversation starts, and what to do instead when replies cannot load", () => {
+    const { rerender } = render(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.getByText("Add or change notes about you any time from the profile menu.")).toBeInTheDocument();
+    rerender(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} unavailable />);
+    expect(screen.getByRole("status")).toHaveTextContent("Replies can't load right now. Type your answer, or tap a phrase.");
   });
 
   it("puts the cue light first, with anything else beside and under it", () => {
@@ -118,7 +120,8 @@ describe("Composer", () => {
 
   it("gives the box an outline that meets 3:1", () => {
     render(<Composer value="" onChange={vi.fn()} onSpeak={vi.fn()} onFocusReplies={vi.fn()} />);
-    expect(screen.getByLabelText("Type a reply")).toHaveClass("border-muted");
+    // The frame around the text box carries the outline.
+    expect(screen.getByLabelText("Type a reply").parentElement).toHaveClass("border-muted");
   });
 });
 

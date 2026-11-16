@@ -40,10 +40,10 @@ describe("FloorBar", () => {
     expect(onSay.mock.calls).toEqual([["Hold on, typing."], ["Ha!"]]);
   });
 
-  it("keeps every target at least 48 px tall", async () => {
+  it("keeps every target at least 44 px tall (48 from 640 px)", async () => {
     render(<FloorBar tone="polite" onSay={vi.fn()} />);
     await openAll();
-    for (const b of within(screen.getByRole("group", { name: "Say right away" })).getAllByRole("button")) expect(b).toHaveClass("min-h-12");
+    for (const b of within(screen.getByRole("group", { name: "Say right away" })).getAllByRole("button")) expect(b).toHaveClass("min-h-11", "sm:min-h-12");
   });
 
   it("leaves out a line that is also a quick reaction, keeping the hold line first", async () => {
@@ -56,7 +56,7 @@ describe("FloorBar", () => {
     render(<FloorBar tone="polite" onSay={vi.fn()} />);
     const more = screen.getByRole("button", { name: "More phrases" });
     expect(more).toHaveAttribute("aria-expanded", "false");
-    expect(more).toHaveClass("min-h-12");
+    expect(more).toHaveClass("min-h-11", "sm:min-h-12");
     // Closed, only the hold line is drawn (jsdom has no stylesheet, so the class is what says it).
     expect(names()).toEqual(["Please wait, I'm typing."]);
     expect(screen.getByText("Ha!", { selector: "button" })).toHaveAttribute("hidden");

@@ -4,6 +4,7 @@ import { CaretDown } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { Selectable } from "@/harness/input/selectable";
 import { PictureCue } from "@/lib/pictures/picture-cue";
+import { chip, chipGap } from "./chip";
 import type { FloorTone } from "@/lib/settings";
 
 /**
@@ -31,7 +32,7 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
   const taken = new Set(duplicatesOf.map(plain));
   const lines = FLOOR_LINES[tone].filter((line, i) => i === 0 || !taken.has(plain(line)));
   return (
-    <div role="group" aria-label="Say right away" className="flex flex-wrap gap-2 max-sm:gap-1.5 lg:gap-1.5">
+    <div role="group" aria-label="Say right away" className={`flex flex-wrap ${chipGap}`}>
       {lines.map((line, i) => (
         <Selectable
           key={line}
@@ -40,7 +41,7 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
           onSelect={() => onSay(line)}
           // The hidden attribute (not a class): a switch's scan skips what is hidden, so it never lands on, or says, a phrase that is not on screen.
           hidden={i > 0 && !open}
-          className={`min-h-12 min-w-11 rounded-full border-2 border-edge bg-raised px-4 max-sm:px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 hover:border-ink/50 active:translate-y-px`}
+          className={`${chip} min-w-11 font-semibold max-[24rem]:px-3`}
         >
           <PictureCue text={line} line className="mr-2 inline-block" />
           {line}
@@ -55,9 +56,10 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
           // Focus stays where it is (the type box) until the click lands: leaving it brings the reactions back above and moves this button between mouse down and up, as with "They said".
           onMouseDown={(e) => e.preventDefault()}
           aria-label={open ? "Fewer phrases" : "More phrases"}
-          className="flex min-h-12 min-w-11 items-center gap-1.5 rounded-full border-2 border-edge bg-ground px-4 text-label font-bold text-muted transition-[border-color] duration-150 hover:border-ink max-sm:px-3"
+          className={`${chip} flex min-w-11 items-center gap-1.5 font-bold max-[24rem]:px-3`}
         >
-          {open ? "Fewer" : "More"}
+          {/* On the narrowest phones the caret alone keeps "More" on the same row as the first line. */}
+          <span className="max-[24rem]:sr-only">{open ? "Fewer" : "More"}</span>
           <CaretDown aria-hidden="true" size={16} weight="bold" className={open ? "rotate-180" : undefined} />
         </Selectable>
       )}
