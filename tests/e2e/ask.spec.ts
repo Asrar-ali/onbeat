@@ -152,7 +152,7 @@ test("says you're offline, and the rest of OnBeat still works", async ({ page, c
   await setUp(page);
   await context.setOffline(true);
   await say(page, "Hello");
-  await expect(page.getByRole("main").getByText("You're offline. Talk and your phrases still work.")).toBeVisible();
+  await expect(page.getByRole("main").getByText("No internet. Scripts, words and Emergency still work.")).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   await settle(page);
   expect((await axe(page)).violations).toEqual([]);

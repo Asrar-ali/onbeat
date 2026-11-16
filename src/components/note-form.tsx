@@ -37,7 +37,9 @@ export function NoteForm({ kind, initial, submitLabel, onSave, onCancel, idPrefi
   // A person or place note is stored as "Name: description", so the name uses part of the limit.
   const limit = NOTE_MAX - (named && name.trim() ? name.trim().length + 2 : 0);
   const left = limit - text.length;
-  const ready = (named ? name.trim() !== "" : text.trim() !== "") && left >= 0;
+  const filled = named ? name.trim() !== "" : text.trim() !== "";
+  const ready = filled && left >= 0;
+  const nameLeft = NAME_MAX - name.length;
 
   return (
     <form
@@ -64,31 +66,33 @@ export function NoteForm({ kind, initial, submitLabel, onSave, onCancel, idPrefi
             maxLength={NAME_MAX}
             value={name}
             onChange={(e) => setName(e.target.value)}
+            aria-describedby={`${id}-name-count`}
             autoFocus={autoFocus}
             className={textField}
           />
+          {/* A long name is clipped by the box, so say how much room is left once it gets long. */}
+          <p id={`${id}-name-count`} className={nameLeft <= 12 ? hint : "sr-only"}>
+            {nameLeft} characters left
+          </p>
         </div>
       )}
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-text`} className={fieldLabel}>
           {KIND_LABELS[kind].text}
         </label>
-        <textarea
-          id={`${id}-text`}
-          rows={2}
-          maxLength={Math.max(limit, 0)}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          aria-describedby={`${id}-count`}
-          autoFocus={autoFocus && !named}
-          className={textArea}
-        />
-        <p id={`${id}-count`} className={hint}>
-          {left >= 0 ? `${left} characters left` : `${-left} characters too long`}
+        {/* No maxLength: a paste is never silently cut. Past the limit the count says so and Add stays off. */}
+        <textarea id={`${id}-text`} rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-describedby={`${id}-count`} autoFocus={autoFocus && !named} className={textArea} />
+        <p id={`${id}-count`} className={left < 0 ? "text-note font-bold text-danger" : left <= 20 ? "text-note font-bold" : hint}>
+          {left >= 0 ? `${left} characters left` : `${-left} characters too long. Cut some words to add it.`}
         </p>
       </div>
+      {!filled && (
+        <p id={`${id}-why`} className={hint}>
+          {named ? "Type a name to continue." : "Type some words to continue."}
+        </p>
+      )}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" disabled={!ready} className={primaryButton}>
+        <button type="submit" disabled={!ready} aria-describedby={!filled ? `${id}-why` : undefined} className={primaryButton}>
           {submitLabel}
         </button>
         {onCancel && (

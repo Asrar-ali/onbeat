@@ -12,9 +12,14 @@ import { handoffSaid, openHandoff } from "./handoff";
 import { conversationContext, pendingApprovals, toItems } from "./model";
 import { AskPrepSheet } from "./ask-prep-sheet";
 import { ReceiptCard } from "./receipt-card";
-import { fieldLabel, hint, primaryButton, quietButton, screenCard, secondaryButton, textArea } from "../ui";
+import { ScreenHeader } from "../screen-header";
+import { fieldLabel, hint, primaryButton, screenCard, secondaryButton, textArea } from "../ui";
 
-export const OFFLINE_TEXT = "You're offline. Talk and your phrases still work.";
+export const OFFLINE_TEXT = "No internet. Scripts, words and Emergency still work.";
+/** What the model says after a tool ran with nothing else: a tool name, not words for a person. */
+/** After "Don't save" the model may say its tool failed: that reads like an error, and nothing went wrong. */
+const FAILED_ECHO = /^\s*That didn't happen\.?\s*$/;
+const TOOL_ECHO = /^\s*Done: [a-z_.]+\.?\s*$/;
 
 /** Things to start with: the jobs the old assistant did, now done by the agent's own guides. */
 const STARTERS = [
@@ -69,6 +74,10 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
   const [draft, setDraft] = useState("");
   const [withConversation, setWithConversation] = useState(false);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  // After "Don't save": the line to say so, and the events from then on that must not add a stray "That didn't happen".
+  const [notice, setNotice] = useState("");
+  const [hideFrom, setHideFrom] = useState<number | null>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const busy = status === "running" || status === "waiting_approval";
@@ -80,9 +89,25 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
+  // After Don't save the card is gone: focus goes to the line that says what happened.
+  useEffect(() => {
+    if (notice) statusRef.current?.focus();
+  }, [notice]);
 
-  const items = toItems(events);
+  const items = toItems(events).filter((i) => {
+    if (i.kind === "assistant" && TOOL_ECHO.test(i.text)) return false;
+    if (hideFrom !== null && i.kind === "assistant" && FAILED_ECHO.test(i.text)) return Number(i.key.slice(1)) < hideFrom;
+    return true;
+  });
   const cards = pendingApprovals(events, answered, status === "waiting_approval");
+  // When a receipt arrives the card that asked is gone: focus goes to the receipt.
+  const receiptKeys = items.filter((i) => i.kind === "receipt").map((i) => i.key);
+  const seenReceipts = useRef(receiptKeys.length);
+  const lastReceipt = receiptKeys.at(-1);
+  useEffect(() => {
+    if (receiptKeys.length > seenReceipts.current && lastReceipt) document.getElementById(`ask-receipt-${lastReceipt}`)?.focus();
+    seenReceipts.current = receiptKeys.length;
+  }, [receiptKeys.length, lastReceipt]);
 
   // A turn that finishes is read out once; a question waiting for a yes is said as soon as it arrives.
   const lastStatus = useRef(status);
@@ -98,6 +123,8 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
     else if (before === "running" && (status === "idle" || status === "error")) {
       const last = [...latest.current].reverse().find((i) => i.kind === "assistant" || i.kind === "note");
       if (last && "text" in last) announce(last.text.slice(0, 300));
+      // The box can be below the fold after a long reply: bring it into view without moving focus (no keyboard pops up).
+      requestAnimationFrame(() => boxRef.current?.scrollIntoView?.({ block: "nearest" }));
       // Failed, timed out or stopped with nothing back: the typed words come back, so nothing has to be
       // typed again (a Stop or time-out also takes the unanswered message out of the conversation).
       const items = latest.current;
@@ -115,6 +142,8 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
     lastSent.current = t;
     setDraft("");
     setAnswered(new Set());
+    setNotice("");
+    setHideFrom(null);
     if (withConversation && context) send(t, { context: [context] });
     else send(t);
     setWithConversation(false);
@@ -138,37 +167,35 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
   const onDeny = (id: string) => {
     answer(id);
     deny(id);
+    // Whatever the model says next about this is hidden: the person's own answer is the news.
+    setHideFrom(events.length);
+    setNotice("Not saved. Nothing changed.");
     announce("Okay. Not done.");
   };
   const newChat = () => {
     lastSent.current = "";
     clear();
     setAnswered(new Set());
+    setNotice("");
+    setHideFrom(null);
     announce("Started a new chat.");
     boxRef.current?.focus();
   };
 
   const size = { minHeight: adaptation.targetPx };
   const starters = STARTERS.slice(0, adaptation.options);
-  const statusText = offline ? OFFLINE_TEXT : status === "running" ? WORKING_TEXT : status === "waiting_approval" ? "Waiting for your OK." : "";
+  const statusText = offline ? OFFLINE_TEXT : status === "running" ? WORKING_TEXT : status === "waiting_approval" ? "Waiting for your OK." : notice;
+  // The chat list: an approval that is answered shows nothing, so it is left out (no empty gap).
+  const shown = items.filter((i) => i.kind !== "approval" || cards.some((c) => c.action.id === i.action.id));
+  const failed = status === "error" && items.at(-1)?.kind === "note";
 
   return (
     <section aria-labelledby="ask-heading" className={`${screenCard} flex max-w-3xl flex-col gap-6`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="ask-heading" ref={headingRef} tabIndex={-1} className="text-caption font-bold text-balance">
-          Ask OnBeat
-        </h2>
-        <div className="flex flex-wrap gap-3">
-          {events.length > 0 && (
-            <button type="button" className={quietButton} style={size} onClick={newChat}>
-              New chat
-            </button>
-          )}
-          <button type="button" className={secondaryButton} style={size} onClick={onClose}>
-            Back
-          </button>
-        </div>
-      </div>
+      <ScreenHeader id="ask-heading" title="Ask OnBeat" headingRef={headingRef}>
+        <button type="button" className={secondaryButton} style={size} onClick={onClose}>
+          Back
+        </button>
+      </ScreenHeader>
 
       {items.length === 0 ? (
         <div className="flex flex-col gap-4">
@@ -184,7 +211,7 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
         </div>
       ) : (
         <ol aria-label="Conversation with OnBeat" className="flex flex-col gap-4">
-          {items.map((item) => (
+          {shown.map((item) => (
             <li key={item.key} className="flex flex-col gap-2">
               {item.kind === "user" && (
                 <p className="text-body font-semibold break-words whitespace-pre-wrap">
@@ -200,7 +227,7 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
                 </p>
               )}
               {item.kind === "note" && <p className="text-body font-bold break-words">{item.text}</p>}
-              {item.kind === "approval" && cards.some((c) => c.action.id === item.action.id) && (
+              {item.kind === "approval" && (
                 <ApprovalCard action={item.action} token={item.token} position={cards.findIndex((c) => c.action.id === item.action.id)} onApprove={onApprove} onDeny={onDeny} />
               )}
               {item.kind === "prep" && (
@@ -211,16 +238,23 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
                 />
               )}
               {item.kind === "receipt" && (
-                <ReceiptCard summary={item.summary} at={item.at} handoff={item.handoff} onOpen={(h) => void openHandoff(h).then((r) => announce(handoffSaid(r)))} />
+                <ReceiptCard id={`ask-receipt-${item.key}`} summary={item.summary} at={item.at} handoff={item.handoff} onOpen={(h) => void openHandoff(h).then((r) => announce(handoffSaid(r)))} />
               )}
             </li>
           ))}
         </ol>
       )}
 
-      <p role="status" className="min-h-[1.875rem] text-body text-muted">
+      <p ref={statusRef} role="status" tabIndex={-1} className={statusText ? "text-body font-bold outline-none" : "sr-only"}>
         {statusText}
       </p>
+      {failed && !busy && draft.trim() && (
+        <div>
+          <button type="button" className={secondaryButton} style={size} onClick={() => submit(draft)}>
+            Try again
+          </button>
+        </div>
+      )}
 
       <form
         className="flex flex-col gap-3"
@@ -253,15 +287,20 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
             Include the conversation so far
           </label>
         )}
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
           {status === "running" ? (
             // From the moment of Send, the same place holds a way to stop.
-            <button type="button" className={primaryButton} style={{ minHeight: Math.max(56, adaptation.targetPx), minWidth: 160 }} onClick={cancel}>
+            <button type="button" className={`${primaryButton} max-sm:w-full`} style={{ minHeight: Math.max(56, adaptation.targetPx), minWidth: 160 }} onClick={cancel}>
               Cancel
             </button>
           ) : (
-            <button type="submit" className={primaryButton} style={size} disabled={busy || !draft.trim()}>
+            <button type="submit" className={`${primaryButton} max-sm:w-full`} style={{ minHeight: Math.max(56, adaptation.targetPx) }} disabled={busy || offline || !draft.trim()}>
               Send
+            </button>
+          )}
+          {events.length > 0 && (
+            <button type="button" className={`${secondaryButton} max-sm:w-full`} style={size} onClick={newChat}>
+              New chat
             </button>
           )}
         </div>

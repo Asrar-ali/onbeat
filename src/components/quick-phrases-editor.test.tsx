@@ -51,7 +51,7 @@ describe("QuickPhrasesEditor focus", () => {
   it("returns focus to the Delete button on Cancel", async () => {
     show();
     await userEvent.click(screen.getByRole("button", { name: "Delete: My usual, please." }));
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
     await frame();
     expect(screen.getByRole("button", { name: "Delete: My usual, please." })).toHaveFocus();
   });

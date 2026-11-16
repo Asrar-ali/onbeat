@@ -6,7 +6,7 @@ import { Selectable } from "@/harness/input/selectable";
 import { appendLedger, hashText } from "@/harness/ledger/ledger";
 import type { Script } from "@/harness/scripts/store";
 import type { KeyValue } from "@/lib/profiles/kv";
-import { primaryButton, secondaryButton } from "../ui";
+import { dangerQuietButton, primaryButton, secondaryButton } from "../ui";
 
 interface Props {
   script: Script;
@@ -120,26 +120,28 @@ export function ScriptRunner({ script, profileId, kv, onSay, onClose, onStop, sp
   if (phase === "step") {
     return (
       <section aria-label={`Script: ${script.title}`} className="flex flex-col gap-4 rounded-card border border-edge bg-raised p-5 shadow-lift">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 ref={headingRef} tabIndex={-1} className="text-label font-bold text-muted">
+        <div className="flex flex-col gap-1">
+          <p className="text-label font-bold whitespace-nowrap">{`${index + 1} of ${total}`}</p>
+          <h2 ref={headingRef} tabIndex={-1} className="line-clamp-2 text-body font-bold break-words text-muted">
             {script.title}
           </h2>
-          <p className="text-label font-bold">{`${index + 1} of ${total}`}</p>
         </div>
         <p className="text-[clamp(1.75rem,6vw,3rem)] leading-tight font-bold">{script.steps[index]}</p>
         {stopButton}
         <Selectable ref={sayRef} group="cards" order={0} onSelect={say} disabled={speaking} className={`${primaryButton} w-full text-reply`} style={{ minHeight: sayPx }}>
           Say it
         </Selectable>
-        <div className="grid grid-cols-2 gap-3">
+        <div className={`grid gap-3 ${index > 0 ? "grid-cols-2" : "grid-cols-1"}`}>
           <Selectable group="cards" order={1} onSelect={() => advance(false)} className={secondaryButton} style={{ minHeight: otherPx }}>
             Skip
           </Selectable>
-          <Selectable group="cards" order={2} onSelect={() => goTo(index - 1)} disabled={index === 0} className={secondaryButton} style={{ minHeight: otherPx }}>
-            Back
-          </Selectable>
+          {index > 0 && (
+            <Selectable group="cards" order={2} onSelect={() => goTo(index - 1)} className={secondaryButton} style={{ minHeight: otherPx }}>
+              Back
+            </Selectable>
+          )}
         </div>
-        <Selectable group="cards" order={3} onSelect={onClose} className={`${secondaryButton} self-start`} style={{ minHeight: otherPx }}>
+        <Selectable group="cards" order={3} onSelect={onClose} className={`${dangerQuietButton} self-start`} style={{ minHeight: otherPx }}>
           Stop script
         </Selectable>
       </section>

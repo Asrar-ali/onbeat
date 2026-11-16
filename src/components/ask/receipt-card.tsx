@@ -9,16 +9,18 @@ import { secondaryButton } from "../ui";
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** What happened after a yes. A handoff can be opened again: a phone may block an app from opening on its own. */
-export function ReceiptCard({ summary, at, handoff, onOpen }: { summary: string; at: number; handoff?: Handoff; onOpen?: (h: Handoff) => void }) {
+/** The summary of what was asked ("Save the script...") said as what happened ("Saved the script..."). */
+const happened = (summary: string) => summary.replace(/^Save\b/, "Saved");
+
+export function ReceiptCard({ id, summary, at, handoff, onOpen }: { id?: string; summary: string; at: number; handoff?: Handoff; onOpen?: (h: Handoff) => void }) {
   const { adaptation } = useCapacity();
   return (
-    <section aria-label="Done" className="flex flex-col gap-2 rounded-control border-2 border-edge bg-raised px-4 py-3">
+    <section id={id} tabIndex={-1} aria-label="Done" className="flex flex-col gap-2 rounded-control border-2 border-edge bg-raised px-4 py-3 outline-none">
       <p className="flex items-start gap-2 text-body font-bold break-words">
         <CheckCircle aria-hidden="true" size={24} weight="fill" className="mt-0.5 shrink-0" />
-        <span>
-          Done at {time(at)}. {summary}
-        </span>
+        <span>{happened(summary)}</span>
       </p>
+      <p className="text-label text-muted">Done at {time(at)}.</p>
       {handoff && onOpen && (
         <div>
           <button type="button" style={{ minHeight: adaptation.targetPx }} className={secondaryButton} onClick={() => onOpen(handoff)}>
