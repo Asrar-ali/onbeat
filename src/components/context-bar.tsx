@@ -49,7 +49,7 @@ function ChipSelect({ label, name, long, icon, children }: { label: string; name
       title={`${label}: ${name}`}
       className={`relative flex max-w-chip items-center rounded-full has-[select:focus-visible]:outline-[3px] has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-cue ${long ? "shrink-0" : "min-w-0"}`}
     >
-      <span aria-hidden="true" className="pointer-events-none flex min-h-12 w-full min-w-0 items-center gap-2 rounded-full border-2 border-edge bg-raised px-3 text-label font-semibold text-ink shadow-lift">
+      <span aria-hidden="true" className="pointer-events-none flex min-h-12 w-full min-w-0 items-center gap-2 rounded-full border-2 border-edge-strong bg-raised px-3 text-label font-semibold text-ink shadow-lift">
         <span className="shrink-0 text-muted">{icon}</span>
         <span data-chip-name className="line-clamp-2 min-w-min flex-1 leading-5 [overflow-wrap:break-word]">
           {name}
@@ -103,7 +103,7 @@ export function SituationChip({ packId, onPack, compact = false, stacked = false
         aria-hidden="true"
         className={`pointer-events-none flex items-center justify-center border-2 font-semibold shadow-lift ${
           stacked ? "min-h-12 w-24 flex-col gap-0.5 rounded-card px-1 py-1.5 text-label leading-5" : "min-h-12 min-w-12 gap-2 rounded-full px-3 text-body"
-        } ${label ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink"}`}
+        } ${label ? "border-ink bg-ink text-ground" : "border-edge-strong bg-raised text-ink"}`}
       >
         <Stethoscope size={22} />
         {stacked ? (
@@ -141,7 +141,7 @@ export function ContextChips(props: Props) {
         aria-describedby="off-the-record-hint"
         onClick={() => props.onOffTheRecord(!props.offTheRecord)}
         className={`flex min-h-12 shrink-0 items-center gap-2 rounded-full border-2 px-3 text-label font-semibold shadow-lift transition-[border-color] duration-150 ${
-          props.offTheRecord ? "border-ink bg-ink text-ground" : "border-edge bg-raised text-ink hover:border-ink"
+          props.offTheRecord ? "border-ink bg-ink text-ground" : "border-edge-strong bg-raised text-ink hover:border-ink"
         }`}
       >
         <EyeSlash aria-hidden="true" size={22} weight={props.offTheRecord ? "fill" : "regular"} />
@@ -176,7 +176,7 @@ export function ContextButton(props: Props) {
         type="button"
         aria-label={`Where and who: ${placeName}, ${personName}${packLabel ? `, ${packLabel}` : ""}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-2 border-edge bg-raised px-3 py-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body [html[data-large-text]_&]:px-2 [html[data-xlarge-text]_&]:text-[0.875rem]"
+        className="relative flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-2 border-edge-strong bg-raised px-3 py-2 pr-10 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body [html[data-large-text]_&]:px-2"
       >
         {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
         <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
@@ -192,6 +192,8 @@ export function ContextButton(props: Props) {
           <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted [html[data-xlarge-text]_&]:hidden" />
           <span>Where and who</span>
         </span>
+        {/* One control that opens a sheet, not two buttons: the caret says so. */}
+        <CaretDown aria-hidden="true" size={16} className="absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
         {packLabel && (
           <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
             <Stethoscope aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />

@@ -22,14 +22,19 @@ export function Notice({ text, onDismiss, autoHideMs }: { text: string; onDismis
     return () => clearTimeout(timer);
   }, [text, autoHideMs, dismissible]);
   return (
-    <div className="flex items-center gap-3 rounded-card border border-edge bg-surface py-1 pr-2 pl-4 text-body shadow-lift max-sm:py-0 max-sm:text-label">
-      <Info aria-hidden="true" size={20} className="shrink-0 text-muted" />
-      <p className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere] max-sm:py-2">{text}</p>
-      {onDismiss && (
-        <button type="button" aria-label="Dismiss" onClick={onDismiss} className="grid size-12 shrink-0 place-items-center rounded-full hover:bg-ground">
-          <X aria-hidden="true" size={20} weight="bold" />
-        </button>
-      )}
+    <div className="flex items-center gap-3 rounded-card border-2 border-edge-strong bg-surface py-1 pr-2 pl-4 text-note shadow-lift">
+      <Info aria-hidden="true" size={22} weight="fill" className="shrink-0 text-ink" />
+      <p className="min-w-0 flex-1 py-2 [overflow-wrap:anywhere]">{text}</p>
+      {onDismiss && <DismissButton onDismiss={onDismiss} />}
     </div>
+  );
+}
+
+/** The one way a notice is dismissed (an X in a 48 px circle): the sound notices use it too. */
+export function DismissButton({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <button type="button" aria-label="Dismiss" onClick={onDismiss} className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-edge-strong bg-raised hover:border-ink">
+      <X aria-hidden="true" size={20} weight="bold" />
+    </button>
   );
 }
