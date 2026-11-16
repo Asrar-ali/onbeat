@@ -146,5 +146,6 @@ test("WP4 wiring: the sharing bar shows while sharing, and the link carries the 
   await bar.getByRole("button", { name: "Pause sharing" }).click();
   await expect(bar).toContainText("Sharing paused.");
   await bar.getByRole("button", { name: "Stop sharing" }).click();
+  await bar.getByRole("button", { name: "Yes, stop" }).click();
   await expect(bar).toHaveCount(0);
 });

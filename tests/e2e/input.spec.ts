@@ -57,8 +57,8 @@ test.describe("switch scanning", () => {
     await prepare(page);
     await setUpWith(page, ["A switch"], { "onbeat:scan-mode": "step" });
     // No replies yet, so scanning starts at the floor lines, and the emergency button comes last.
-    await expect(where(page)).toHaveText("Floor lines");
-    for (const group of ["Type a reply", /^Top bar: /]) {
+    await expect(where(page)).toHaveText("Quick phrases");
+    for (const group of ["Words", /^Top bar: /]) {
       await page.keyboard.press("Space");
       await expect(where(page)).toHaveText(group);
     }
@@ -81,13 +81,13 @@ test.describe("switch scanning", () => {
     await expect(where(page)).toHaveText("Close settings");
     await panel.getByRole("button", { name: "Select", exact: true }).click();
     await expect(panel).toBeHidden();
-    await expect(where(page)).toHaveText("Floor lines");
+    await expect(where(page)).toHaveText("Quick phrases");
   });
 
   test("a bounce of the switch inside the 250 ms pause is one press", async ({ page }) => {
     await prepare(page);
     await setUpWith(page, ["A switch"], { "onbeat:scan-mode": "step", "onbeat:select-debounce-ms": "250" });
-    await expect(where(page)).toHaveText("Floor lines");
+    await expect(where(page)).toHaveText("Quick phrases");
     // Two selects at once: the group is entered, and the bounce does not choose its first line.
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
@@ -104,7 +104,7 @@ test.describe("switch scanning", () => {
     await setUpWith(page, ["A switch"], { "onbeat:scan-ms": "3000" });
     await theySaid(page, "What size?");
     await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible();
-    await expect(where(page)).toHaveText("Floor lines", { timeout: 8000 });
+    await expect(where(page)).toHaveText("Quick phrases", { timeout: 8000 });
     await page.keyboard.press("x");
     await expect(where(page)).toHaveText("Please wait, I'm typing.");
     await page.keyboard.press("x");
