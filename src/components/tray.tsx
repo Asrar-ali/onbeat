@@ -62,7 +62,7 @@ export function Tray({ children }: { children: ReactNode }) {
 // Everything in the type row is always on screen (it is pinned), so focusing it never scrolls the tray: its own scroll margin cancels the tray's scroll padding.
 export function TrayComposer({ children }: { children: ReactNode }) {
   return (
-    <div data-tray-composer className="**:scroll-mb-[calc(-1*(var(--composer-h,0px)+0.75rem))] sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[html[data-tight]_&]:gap-2 bg-surface px-3 pb-1 max-lg:pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">
+    <div data-tray-composer className="**:scroll-mb-[calc(-1*(var(--composer-h,0px)+0.75rem))] sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[html[data-tight]_&]:gap-2 bg-surface px-3 pb-1 max-lg:pb-[calc(env(safe-area-inset-bottom)+12px)] sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">
       {/* A soft edge, so a reply or phrase that runs under the type row fades out instead of being cut off mid-line; and a way to the rest. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-5 h-5 bg-gradient-to-t from-surface to-transparent lg:hidden" />
       <button
