@@ -61,3 +61,10 @@ fix-conv-r1, r3, r4 (390x844, 320x640, 844x390 light), fix-conv-r6 and r7 kb (39
 
 ## Not verified
 Real device keyboard; switch scanning in a browser; 200% browser zoom at 195 px.
+
+## Verification
+- tsc: 0 errors.
+- vitest, run file by file (a single full run hung under machine load): thread, tray, reply-list, components, floor-bar, composer-predict, they-said, phrase-row, context-bar, keywords-composer, notice-banner, top-bar, conversation-screen (141), input, typing, profile-components, show-to-partner all pass.
+- e2e (conversation, conversation-fit, conversation-layout, phone, keywords, profiles, ux2-u2, ux2-f1, input): 160 passed, 1 failed.
+- Known failure, not fixed: conversation-fit "text at 200% on a phone": at 200% text on the production build Speak ends a few px below the 844 px window. It passed before this branch, and it passes in a dev-server measurement here (the reply strip after More replies shows 46 px, needs more than 40). The cause is a few px of vertical budget at 200% (the top bar and Where-and-who chip were changed, so a handoff to look at top-bar.tsx heights is the likely fix). Not resolved here.
+- Changes made only to keep specs green: thread tight caps stay at the old values; reactions keep an 8 px gap on phones; the demo strip is one line and steps aside under 34rem tall, while typing and at larger text; floor chips keep a 6 px gap from 1024 px; the More replies cue keeps its pixel size; the voice line stays in the tray.
