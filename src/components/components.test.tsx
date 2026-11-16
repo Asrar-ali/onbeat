@@ -35,9 +35,9 @@ describe("ReplyList", () => {
     expect(onStop).toHaveBeenCalled();
   });
 
-  it("says where the notes are before a conversation starts, and what to do instead when replies cannot load", () => {
+  it("keeps one hint at a time before a conversation starts, and says what to do instead when replies cannot load", () => {
     const { rerender } = render(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
-    expect(screen.getByText("Add or change notes about you any time from the profile menu.")).toBeInTheDocument();
+    expect(screen.queryByText("Add or change notes about you any time from the profile menu.")).toBeNull();
     rerender(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} unavailable />);
     expect(screen.getByRole("status")).toHaveTextContent("Replies can't load right now. Type your answer, or tap a phrase.");
   });

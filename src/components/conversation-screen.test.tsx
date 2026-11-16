@@ -501,9 +501,9 @@ describe("ConversationScreen", () => {
     await user.click(screen.getByRole("button", { name: "Finish" }));
     expect(await screen.findByRole("option", { name: "Sam" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Priya" })).toBeInTheDocument();
-    // Not a banner over the first screen: the sentence waits in the empty replies area.
+    // Not a banner over the first screen, and not a second hint beside the thread's own.
     expect(screen.queryByText("You can add or change notes any time from your profile menu.")).toBeNull();
-    expect(screen.getByText("Add or change notes about you any time from the profile menu.")).toBeInTheDocument();
+    expect(screen.queryByText("Add or change notes about you any time from the profile menu.")).toBeNull();
   });
 
   it("prepares the on-screen replies again after a voice is saved", async () => {

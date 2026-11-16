@@ -21,6 +21,10 @@ function Harness({ voice, mode = "natural" as const }: { voice: VoiceEngine; mod
 describe("VoicePicker", () => {
   it("changes the styles with the voice and accent", async () => {
     render(<Harness voice={fakeVoice()} />);
+    // Accent, style and speed are folded behind a summary and a Change button.
+    expect(screen.getByText("American accent, bright style, normal speed")).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "Clear" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(screen.getByRole("radio", { name: "Clear" })).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "Male" }));
     expect(screen.getByRole("radio", { name: "Deep" })).toBeChecked();
@@ -38,6 +42,7 @@ describe("VoicePicker", () => {
     const voice = fakeVoice();
     render(<Harness voice={voice} />);
     await userEvent.click(screen.getByRole("radio", { name: "Male" }));
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
     await userEvent.click(screen.getByRole("radio", { name: "Faster" }));
     await userEvent.click(screen.getByRole("button", { name: "Play a sample" }));
     expect(voice.sample).toHaveBeenCalledWith("Hi, I'm Tom. This is how I'll sound.", { voice: "m_us_deep", speed: 1.15 });
@@ -77,9 +82,11 @@ describe("VoicePicker", () => {
     expect(screen.getByRole("button", { name: "Voice loading, 40%" })).toBeDisabled();
   });
 
-  it("says when the device voice will be used", () => {
+  it("says the sample played in the device's voice only after a sample was played", async () => {
     render(<Harness voice={fakeVoice()} mode="basic" />);
-    expect(screen.getByText("Your device's voice will be used, and it may not match this choice.")).toBeVisible();
+    expect(screen.queryByText(/may not match this choice/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Play a sample" }));
+    expect(screen.getByText(/played in your device's voice, because OnBeat's own voice is not ready. It may not match this choice./)).toBeVisible();
   });
 });
 
@@ -111,6 +118,7 @@ describe("VoicePicker engines", () => {
     render(<Harness voice={voice} />);
     await userEvent.click(screen.getByRole("radio", { name: "Device voice" }));
     expect(voice.setEngine).toHaveBeenCalledWith("device");
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(screen.queryByRole("group", { name: "Accent" })).toBeNull();
     expect(screen.getByRole("group", { name: "Speed" })).toBeVisible();
   });

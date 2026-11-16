@@ -256,7 +256,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                   </li>
                 ) : (
                   <li key={t.id} className="flex max-w-[88%] flex-col items-end gap-1 self-end sm:max-w-[80%] lg:max-w-[72%]">
-                    <div className="flex max-w-full min-w-0 flex-col gap-1 rounded-[1.25rem] rounded-br-md bg-bubble px-4 py-3 text-on-bubble shadow-lift">
+                    <div className="flex max-w-full min-w-0 flex-col gap-1 rounded-bubble rounded-br-md bg-bubble px-4 py-3 text-on-bubble shadow-lift">
                       <span className="flex flex-wrap items-center gap-2 text-label font-bold">
                         <span className="flex items-center gap-2 opacity-80">
                           {t.id === speakingId && <SpeakerHigh aria-hidden="true" size={16} weight="bold" />}

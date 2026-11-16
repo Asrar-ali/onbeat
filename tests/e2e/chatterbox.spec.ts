@@ -36,6 +36,7 @@ test("the picker offers the Chatterbox voices, and lines are made by the voice s
   const bodies = await voiceServer(page, "ok");
   await page.goto("/");
   await setUpTom(page);
+  await page.getByRole("button", { name: "Change", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Canadian" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Deep" })).toBeChecked();
   await page.getByRole("button", { name: "Play a sample" }).click();

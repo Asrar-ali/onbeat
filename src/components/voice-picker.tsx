@@ -77,28 +77,44 @@ export function VoicePicker({ value, onChange, name, voice, mode, progress }: Pi
   };
   // A voice's first sample downloads its file, which can take a few seconds.
   const [preparing, setPreparing] = useState(false);
+  // The "may not match" note is for a sample that played in the device's voice: it says so after Play a sample, not before.
+  const [sampled, setSampled] = useState(false);
+  // Accent, style and speed are folded behind a summary: most people keep what they were given.
+  const [changing, setChanging] = useState(false);
   const playSample = async () => {
     if (!voice || preparing) return;
     setPreparing(true);
     try {
       await voice.sample(sampleText(name), { voice: voiceId(value), speed: speedValue(value) });
+      setSampled(true);
     } finally {
       setPreparing(false);
     }
   };
+  const optionLabel = <T extends string>(options: { value: T; label: string }[], v: string) => options.find((o) => o.value === v)?.label ?? v;
+  const summary = [engine === "device" ? null : `${optionLabel(ACCENTS, value.accent)} accent, ${optionLabel(stylesFor(value.gender, value.accent), value.style).toLowerCase()} style`, `${optionLabel(SPEEDS, value.speed).toLowerCase()} speed`].filter(Boolean).join(", ");
   return (
     <div className="flex flex-col gap-5">
       <EngineChoices name={`${id}-engine`} value={engine} onPick={pickEngine} />
-      {engine === "device" ? (
-        <p className={hint}>Your device chooses how it sounds. Gender, accent and style are not used.</p>
-      ) : (
+      {engine === "device" ? <p className={hint}>Your device chooses how it sounds. Gender, accent and style are not used.</p> : <Choice legend="Voice type" name={`${id}-gender`} options={GENDERS} value={value.gender} onPick={(gender) => set({ gender })} />}
+      {changing ? (
         <>
-          <Choice legend="Voice" name={`${id}-gender`} options={GENDERS} value={value.gender} onPick={(gender) => set({ gender })} />
-          <Choice legend="Accent" name={`${id}-accent`} options={ACCENTS} value={value.accent} onPick={(accent) => set({ accent })} />
-          <Choice legend="Style" name={`${id}-style`} options={stylesFor(value.gender, value.accent)} value={value.style} onPick={(style) => set({ style })} />
+          {engine !== "device" && (
+            <>
+              <Choice legend="Accent" name={`${id}-accent`} options={ACCENTS} value={value.accent} onPick={(accent) => set({ accent })} />
+              <Choice legend="Style" name={`${id}-style`} options={stylesFor(value.gender, value.accent)} value={value.style} onPick={(style) => set({ style })} />
+            </>
+          )}
+          <Choice legend="Speed" name={`${id}-speed`} options={SPEEDS} value={value.speed} onPick={(speed) => set({ speed })} />
         </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 basis-48 text-body">{summary}</p>
+          <button type="button" aria-expanded={false} onClick={() => setChanging(true)} className={secondaryButton}>
+            Change
+          </button>
+        </div>
       )}
-      <Choice legend="Speed" name={`${id}-speed`} options={SPEEDS} value={value.speed} onPick={(speed) => set({ speed })} />
       <div className="flex flex-col gap-2">
         <button
           type="button"
@@ -110,7 +126,7 @@ export function VoicePicker({ value, onChange, name, voice, mode, progress }: Pi
         >
           {loading ? `Voice loading, ${progress}%` : preparing ? "Preparing sample" : "Play a sample"}
         </button>
-        {mode === "basic" && engine !== "device" && <p className={hint}>Your device&apos;s voice will be used, and it may not match this choice.</p>}
+        {sampled && mode === "basic" && engine !== "device" && <p className={hint}>The sample played in your device&apos;s voice, because OnBeat&apos;s own voice is not ready. It may not match this choice.</p>}
       </div>
     </div>
   );

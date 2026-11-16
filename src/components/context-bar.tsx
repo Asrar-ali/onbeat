@@ -170,6 +170,9 @@ export function ContextButton(props: Props) {
   const placeName = nameOfPlace(props);
   const personName = nameOfPerson(props);
   const packLabel = packById(props.packId)?.label;
+  // Nothing picked yet: one line, "Where and who", at every width (two empty prompts read as two buttons). Once something is picked its name shows.
+  const blank = !props.places.some((x) => x.id === props.placeId) && !props.people.some((x) => x.id === props.partnerId);
+  const nameSpan = blank ? "hidden" : "flex";
   return (
     <>
       <button
@@ -179,16 +182,16 @@ export function ContextButton(props: Props) {
         className="relative flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-2 border-edge-strong bg-raised px-3 py-2 pr-[34px] [html[data-large-text]_&]:pr-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body [html[data-large-text]_&]:px-2"
       >
         {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
-        <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
+        <span className={`${nameSpan} max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden`}>
           <MapPin aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
           <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{placeName}</span>
         </span>
-        <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
+        <span className={`${nameSpan} max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden`}>
           <User aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
           <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{personName}</span>
         </span>
         {/* On a short screen (or with larger text) the two names give way to one short line, so the bar stays at one row of height and the replies keep the room. The sheet, and this button's name, still say who and where. */}
-        <span className="hidden items-center gap-2 whitespace-nowrap [html[data-large-text]_&]:whitespace-normal [html[data-tight]_&]:flex">
+        <span className={`${blank ? "flex" : "hidden"} items-center gap-2 whitespace-nowrap [html[data-large-text]_&]:whitespace-normal [html[data-tight]_&]:flex`}>
           <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted [html[data-xlarge-text]_&]:hidden" />
           <span>Where and who</span>
         </span>

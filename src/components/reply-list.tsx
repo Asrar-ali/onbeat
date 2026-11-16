@@ -131,8 +131,8 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
               Replies can&apos;t load right now. Type your answer, or tap a phrase.
             </p>
           ) : (
-            // Said once, here, rather than as a banner over the first screen (UX2-F15). The thread above says what to do first.
-            !reserve && <p className="text-label">Add or change notes about you any time from the profile menu.</p>
+            // Nothing here: one hint at a time, and the thread above says what to do first (the notes are in the profile menu).
+            null
           )}
         </div>
       ) : (

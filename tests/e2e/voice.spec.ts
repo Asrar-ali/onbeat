@@ -24,6 +24,7 @@ test("choose a voice in setup, hear a sample, change it later", async ({ page })
     await settle(p);
     expect((await new AxeBuilder({ page: p }).withTags(WCAG).analyze()).violations).toEqual([]);
     await p.getByRole("radio", { name: "Male", exact: true }).check();
+    await p.getByRole("button", { name: "Change", exact: true }).click();
     await p.getByRole("radio", { name: "Faster" }).check();
     // Pressed from the keyboard, the button keeps focus while the sample prepares and plays.
     const play = p.getByRole("button", { name: "Play a sample" });
@@ -45,6 +46,7 @@ test("choose a voice in setup, hear a sample, change it later", async ({ page })
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "Voice: Male, American, deep" }).click();
   await expect(page.getByRole("heading", { name: "Your voice" })).toBeFocused();
+  await page.getByRole("button", { name: "Change", exact: true }).click();
   await page.getByRole("radio", { name: "Slower" }).check();
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByLabel("Type a reply").fill("Again");
@@ -61,10 +63,10 @@ test("choose a voice in setup, hear a sample, change it later", async ({ page })
 test("switching profile switches voice", async ({ page }) => {
   await prepare(page);
   await page.goto("/");
-  await setUp(page, "Tom", async (p) => p.getByRole("radio", { name: "Faster" }).check());
+  await setUp(page, "Tom", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).click(); await p.getByRole("radio", { name: "Faster" }).check(); });
   await page.getByRole("button", { name: /^Tom/ }).click();
   await page.getByRole("button", { name: "New profile" }).click();
-  await setUp(page, "Maya", async (p) => p.getByRole("radio", { name: "Slower" }).check());
+  await setUp(page, "Maya", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).click(); await p.getByRole("radio", { name: "Slower" }).check(); });
   await page.getByLabel("Type a reply").fill("Hi");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await rates(page)).at(-1)).toBeCloseTo(0.85, 2);

@@ -98,8 +98,10 @@ for (const [width, height] of [
       await expect(emergency).toBeVisible();
       await expect(emergency).toContainText("Emergency");
       const where = page.getByRole("button", { name: /^Where and who/ });
-      for (const name of ["Add a place", "Who are you with?"]) {
+      // Nothing picked yet: one line, "Where and who", the same at every width.
+      for (const name of ["Where and who"]) {
         const span = where.locator("span", { hasText: name }).last();
+        await expect(span).toBeVisible();
         const fits = await span.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1);
         expect(fits, `${name} is cut`).toBe(true);
       }

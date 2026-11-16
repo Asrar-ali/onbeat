@@ -11,7 +11,7 @@ export const importedNotice = (name: string) => `Imported ${name}'s profile.`;
  * A screen-wide notice under the top bar. Ones that can be dismissed have a close button; with `autoHideMs` they also
  * go by themselves, so a passing remark does not sit on the first screen with the other questions.
  */
-export function Notice({ text, onDismiss, autoHideMs }: { text: string; onDismiss?: () => void; autoHideMs?: number }) {
+export function Notice({ text, onDismiss, autoHideMs, scanFirst = false }: { text: string; onDismiss?: () => void; autoHideMs?: number; /** A notice a switch user must be able to answer: its Dismiss is scanned first, as a card. */ scanFirst?: boolean }) {
   const dismiss = useRef(onDismiss);
   useEffect(() => {
     dismiss.current = onDismiss;
@@ -26,7 +26,7 @@ export function Notice({ text, onDismiss, autoHideMs }: { text: string; onDismis
     <div className="flex items-center gap-3 rounded-card border-2 border-edge-strong bg-surface py-1 pr-2 pl-4 text-note shadow-lift">
       <Info aria-hidden="true" size={22} weight="fill" className="shrink-0 text-ink" />
       <p className="min-w-0 flex-1 py-2 [overflow-wrap:anywhere]">{text}</p>
-      {onDismiss && <DismissButton onDismiss={onDismiss} />}
+      {onDismiss && <DismissButton onDismiss={onDismiss} scan={scanFirst ? { group: "cards", order: -1 } : undefined} />}
     </div>
   );
 }

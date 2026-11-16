@@ -40,16 +40,16 @@ export function YourNumbers({ on, onToggle, stats, gaps, onClear }: Props) {
           />
           Keep my timing stats
         </label>
-        <p id="metrics-hint" className="text-label text-muted">
+        <p id="metrics-hint" className="text-note text-muted">
           {METRICS_HINT}
         </p>
       </div>
-      {!hasAnything && !on && <p className="text-label text-muted">Turn on timing stats to see how quickly you speak.</p>}
-      {!hasAnything && on && <p className="text-label text-muted">Nothing yet. Numbers appear after a few turns.</p>}
+      {!hasAnything && !on && <p className="text-note text-muted">Turn on timing stats to see how quickly you speak.</p>}
+      {!hasAnything && on && <p className="text-note text-muted">Nothing yet. Numbers appear after a few turns.</p>}
       {hasStats && (
         <>
-          <p className="text-label text-muted">The last 7 days.</p>
-          <dl className="flex flex-col gap-2 text-label tabular-nums">
+          <p className="text-note text-muted">The last 7 days.</p>
+          <dl className="flex flex-col gap-2 text-note tabular-nums">
             <div>
               <dt className="font-bold">Time to speak</dt>
               <dd>

@@ -146,6 +146,12 @@ function isTextField(el: Element | null): boolean {
   return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
+/** Set while a demo is open, so a reload can say that the demo ended. */
+const DEMO_RUNNING_KEY = "onbeat:demo-running";
+const SWITCH_INTRO_KEY = "onbeat:switch-intro-seen";
+const SWITCH_INTRO = "Switch scanning is on. The highlight moves by itself or with Next. Press your switch, or Select, to choose what is lit.";
+const DEMO_ENDED_NOTICE = "The demo ended. Nothing in it was saved.";
+
 export function ConversationScreen() {
   return (
     <AnnouncerProvider>
@@ -206,6 +212,23 @@ function Screen() {
   const [theySaidOpen, setTheySaidOpen] = useState(false);
   /** What changed after switching to another profile or deleting one, so the screen never changes without saying so. */
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  // A reload ends a demo (nothing in it is saved): the page says so, once, instead of dropping back to setup without a word.
+  const demoWasRunning = useRef(false);
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(DEMO_RUNNING_KEY) === "1") {
+        sessionStorage.removeItem(DEMO_RUNNING_KEY);
+        setProfileNotice(DEMO_ENDED_NOTICE);
+      }
+    } catch {}
+  }, []);
+  useEffect(() => {
+    try {
+      if (demo) sessionStorage.setItem(DEMO_RUNNING_KEY, "1");
+      else if (demoWasRunning.current) sessionStorage.removeItem(DEMO_RUNNING_KEY);
+    } catch {}
+    demoWasRunning.current = demo !== null;
+  }, [demo]);
   /** The "Share on their phone" sheet, opened from More (or the phone menu). */
   const [shareOpen, setShareOpen] = useState(false);
   /** The last spoken line, full screen and very large, for a person sitting opposite. */
@@ -417,6 +440,15 @@ function Screen() {
 
   // What the person can do today: their abilities, today's energy, and the mode they give.
   const capacity = useAbilityState({ profileId: activeProfileId, kv: registry?.keyValue });
+  // Once, the first time a switch user reaches the conversation: what the moving highlight and the Select bar are.
+  const [switchIntro, setSwitchIntro] = useState(false);
+  const scanningOn = capacity.adaptation.scanning;
+  useEffect(() => {
+    if (!scanningOn) return;
+    try {
+      if (localStorage.getItem(SWITCH_INTRO_KEY) !== "1") setSwitchIntro(true);
+    } catch {}
+  }, [scanningOn]);
   // In a research study, the times the screen changed mode are kept (a time and a mode, nothing else).
   useStudyCapacityLog(capacity.mode, capacity.ready && activeProfileId !== null);
   const words = useWordsOpen(capacity.profile.reading);
@@ -864,7 +896,9 @@ function Screen() {
     void navigator.storage?.persist?.().catch(() => {});
     setDemo(null);
     bumpProfiles();
-    showMemory(store, profileId);
+    // One person or one place added in setup is already chosen on the first screen (so it does not look as if nothing was saved); with several, the person chooses.
+    const only = (kind: string) => (made.filter((n) => n.kind === kind).length === 1 ? made.find((n) => n.kind === kind)?.id : undefined);
+    showMemory(store, profileId, { placeId: only("place"), partnerId: only("person") });
   };
 
   /** After a switch or a delete the menu has closed and the screen has changed under the person: focus goes to the menu button (not the type box, which would open the keyboard), so keys and a switch start from a known place. */
@@ -1296,6 +1330,18 @@ function Screen() {
             />
           )}
           {demo && inConversation && !roomy && !largeText && <DemoStrip name={demo.name} />}
+          {inConversation && switchIntro && (
+            <Notice
+              text={SWITCH_INTRO}
+              scanFirst
+              onDismiss={() => {
+                setSwitchIntro(false);
+                try {
+                  localStorage.setItem(SWITCH_INTRO_KEY, "1");
+                } catch {}
+              }}
+            />
+          )}
           {unsavedNotice && <Notice text={unsavedNotice} autoHideMs={UNSAVED_NOTICE_MS} onDismiss={() => setUnsavedDismissed(true)} />}
           {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
           {profileNotice && <Notice text={profileNotice} autoHideMs={PROFILE_NOTICE_MS} onDismiss={() => setProfileNotice(null)} />}
@@ -1388,7 +1434,6 @@ function Screen() {
             <LedgerView
               key={activeProfileId}
               profileId={activeProfileId}
-              profileName={activeProfile?.name}
               announce={announce}
               onDone={() => {
                 setView("conversation");
@@ -1402,6 +1447,7 @@ function Screen() {
             <SessionSummaryView
               key={activeProfileId}
               profileId={activeProfileId}
+              profileName={activeProfile?.name}
               announce={announce}
               onDone={() => {
                 setView("conversation");

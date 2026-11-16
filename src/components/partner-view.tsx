@@ -188,9 +188,21 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
         </p>
         <h1 className="text-reply font-bold">{unclear ? "Live conversation" : copy.heading(effective === "ended")}</h1>
         {over ? null : <p className="text-body">{copy.intro}</p>}
-        <p role="status" aria-label="Connection" className={`text-body ${over || sharingPaused ? "font-bold" : "text-muted"} ${status ? "" : "-mt-2"}`}>
-          {status}
-        </p>
+        {unclear ? (
+          // A heading, so it is read as the page's message; the way out is a button, not just the logo.
+          <>
+            <div role="status" aria-label="Connection">
+              <h2 className="text-reply font-bold">{status}</h2>
+            </div>
+            <a href="/" className={`${primaryButton} mt-2 self-start`}>
+              Go to OnBeat
+            </a>
+          </>
+        ) : (
+          <p role="status" aria-label="Connection" className={`text-body ${over || sharingPaused ? "font-bold" : "text-muted"} ${status ? "" : "-mt-2"}`}>
+            {status}
+          </p>
+        )}
         {effective === "ended" ? <p className="text-body">You can close this page.</p> : null}
       </header>
 
@@ -221,8 +233,8 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
                   key={line.id}
                   className={`max-w-[92%] px-4 py-3 text-caption [overflow-wrap:anywhere] ${
                     line.mine
-                      ? "self-end rounded-[1.25rem] rounded-br-md border-2 border-partner bg-surface text-ink"
-                      : "self-start rounded-[1.25rem] rounded-bl-md bg-bubble text-on-bubble shadow-lift"
+                      ? "self-end rounded-bubble rounded-br-md border-2 border-partner bg-surface text-ink"
+                      : "self-start rounded-bubble rounded-bl-md bg-bubble text-on-bubble shadow-lift"
                   }`}
                 >
                   {line.mine ? <span className="sr-only">You wrote: </span> : null}
@@ -292,7 +304,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
         </ul>
       </section>
       )}
-      <p className={hint}>{copy.footer}</p>
+      {unclear ? null : <p className={hint}>{copy.footer}</p>}
     </main>
   );
 }

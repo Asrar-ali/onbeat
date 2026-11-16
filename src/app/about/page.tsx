@@ -3,10 +3,11 @@ import Link from "next/link";
 import { Feedback } from "@/components/feedback";
 import { inlineLink, P, Section, SitePage } from "@/components/site-page";
 import { primaryButton } from "@/components/ui";
+import { APP_DESCRIPTION } from "@/lib/app-description";
 
 export const metadata: Metadata = {
   title: "About – OnBeat",
-  description: "OnBeat helps people whose disability changes how they talk, type or use a screen to say what they mean.",
+  description: APP_DESCRIPTION,
 };
 
 const ABILITIES: [name: string, text: string][] = [
