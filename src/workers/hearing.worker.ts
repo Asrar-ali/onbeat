@@ -1,3 +1,4 @@
+import { serveRuntimeLocally } from "@/lib/ort-paths";
 import { AutoModel, env, pipeline, Tensor } from "@huggingface/transformers";
 import { Framer, maxTranscriptTokens, SAMPLE_RATE } from "@/lib/hearing/audio";
 import type { HearingWorkerMessage, HearingWorkerRequest } from "@/lib/hearing/messages";
@@ -5,6 +6,7 @@ import { LiveTranscriber } from "@/lib/hearing/live-transcriber";
 import { trimRepeatedTail } from "@/lib/hearing/transcript";
 
 env.allowLocalModels = false;
+serveRuntimeLocally();
 
 type Progress = { status: string; name?: string; file?: string; loaded?: number; total?: number };
 type AsrOutput = { text: string } | { text: string }[];

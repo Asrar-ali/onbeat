@@ -10,8 +10,6 @@
 
 /** Hosts the in-browser models (voice, captions, memory search) download from. */
 const MODEL_HOSTS = ["https://huggingface.co", "https://*.huggingface.co", "https://hf.co", "https://*.hf.co"];
-/** transformers.js fetches the ONNX runtime (a .mjs loader and its .wasm) from jsDelivr. */
-const RUNTIME_HOSTS = ["https://cdn.jsdelivr.net"];
 
 export interface CspOptions {
   /** Next's development server evaluates strings for error overlays and hot reload. */
@@ -23,7 +21,7 @@ export function contentSecurityPolicy({ development = false }: CspOptions = {}):
     "default-src": ["'self'"],
     // 'wasm-unsafe-eval' lets the ONNX runtime compile WebAssembly; it does not allow eval().
     // blob: the ONNX runtime starts its threads from scripts it builds in the page (seen blocked in a live run without it).
-    "script-src": ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", "blob:", ...RUNTIME_HOSTS, ...(development ? ["'unsafe-eval'"] : [])],
+    "script-src": ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", "blob:", ...(development ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:"],
     "font-src": ["'self'", "data:"],
@@ -31,7 +29,7 @@ export function contentSecurityPolicy({ development = false }: CspOptions = {}):
     "media-src": ["'self'", "blob:", "data:"],
     // Same-origin API and SSE, model downloads, the ONNX runtime's wasm.
     // In development Next's hot reload uses a websocket.
-    "connect-src": ["'self'", "blob:", "data:", ...MODEL_HOSTS, ...RUNTIME_HOSTS, ...(development ? ["ws:"] : [])],
+    "connect-src": ["'self'", "blob:", "data:", ...MODEL_HOSTS, ...(development ? ["ws:"] : [])],
     // The model workers are same-origin modules; the runtime may start helper workers from blobs.
     "worker-src": ["'self'", "blob:"],
     "manifest-src": ["'self'"],
