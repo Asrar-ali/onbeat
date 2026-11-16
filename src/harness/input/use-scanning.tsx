@@ -51,6 +51,9 @@ const isMenuToggle = (el: Element | null): el is HTMLElement => !!el && el.hasAt
 const EDITING_KEYS = new Set(["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", "Enter", "Unidentified", "Process", "Dead", "Clear", "Insert"]);
 /** A key that types or edits text, including one from an input method. */
 const typesText = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229 || e.key.length === 1 || EDITING_KEYS.has(e.key);
+/** A control that arrow keys belong to: a text box, a list, a slider, a group of radio buttons, a tab list. */
+const usesArrows = (t: EventTarget | null): boolean =>
+  t instanceof Element && (isTextEntry(t) || t.matches('select, input[type="range"], input[type="radio"], [role="slider"], [role="radio"], [role="tab"], [role="listbox"], [role="menuitem"], [role="spinbutton"], [role="combobox"]'));
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"]);
 
 let nextId = 0;
@@ -400,7 +403,9 @@ export function ScanProvider({ children }: { children: ReactNode }) {
         if (!e.repeat) choose(focused);
         return;
       }
-      const event: ScanEvent | null = mode === "auto" ? "select" : e.key === " " ? "next" : e.key === "Enter" ? "select" : null;
+      // Many switch interfaces send arrow keys: right and down move on, like Space. Never from a control that uses arrows itself.
+      const arrow = (e.key === "ArrowRight" || e.key === "ArrowDown") && !usesArrows(e.target);
+      const event: ScanEvent | null = mode === "auto" ? "select" : e.key === " " || arrow ? "next" : e.key === "Enter" ? "select" : null;
       if (!event) return;
       swallow(e);
       // A held switch repeats: it counts once.

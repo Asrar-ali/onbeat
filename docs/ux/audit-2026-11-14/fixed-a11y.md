@@ -34,6 +34,10 @@ C1 fixed (Done gives focus back to the opener, else the menu button), C2 fixed d
 ## Show to partner (Flip) dialog - now reviewed
 Found a real bug: in development (React StrictMode) the effect cleanup closed the dialog and its close event called onBack, so the dialog never stayed open (this is what the audit saw). Fixed with a closedByScreen flag. Also: the fitted font size could be left at the last probe size (long line ran off the screen) - the answer is now written to the element and the fit re-runs when fonts load; focus returns to the opener or the menu button after Back/Escape. Screens checked at 390: empty, long line (75 px), flipped, typing.
 
+## Extra: switch interfaces that send arrow keys
+use-scanning.tsx: in step mode ArrowRight and ArrowDown now move on like Space, except when the target is a text box, select, slider, radio, tab, listbox, menu item, spinbutton or combobox (arrow keys stay theirs). ArrowLeft/ArrowUp are not mapped: the scanner has no "previous" step. Two unit tests added (input.test.tsx). HANDOFF input-settings.tsx:9: change the hint to "Space or the right or down arrow moves the highlight. Enter chooses."
+Tab-only spot check (Playwright, 390x844): main screen 11 stops, Settings 10, Emergency 4; all named and visible (only the Next dev overlay portal is not), nothing traps focus (Settings and Emergency dialogs keep focus inside and cycle). Controls are real buttons/inputs, so Android Switch Access and iOS Switch Control reach them.
+
 ## Not mine
 K1, K2 (200% font / zoom of the home screen): conversation-screen and top bar fixers.
 
