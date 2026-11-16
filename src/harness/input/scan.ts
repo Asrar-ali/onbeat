@@ -50,10 +50,12 @@ export interface ScanItem {
   order: number;
   /** "stop": a control that ends something running (speech, an action). It is always reachable first. */
   priority?: "stop";
+  /** A named part of the group (a word category): the part's choices are scanned as a group of their own, right after the group's other choices. */
+  part?: string;
 }
 
-/** The non-empty groups in scan order, each with its choices in scan order. */
-export type ScanLayout = { group: AnyGroup; ids: string[] }[];
+/** The non-empty groups in scan order, each with its choices in scan order. `part` names a part of a group (see ScanItem). */
+export type ScanLayout = { group: AnyGroup; ids: string[]; part?: string }[];
 
 /** The groups that go first while they exist: Stop, and cards waiting for an answer. */
 export const isUrgent = (group: AnyGroup | undefined): boolean => group === "stop" || group === "cards";
@@ -73,7 +75,12 @@ export function buildLayout(items: readonly ScanItem[]): ScanLayout {
   const cards = items.filter((i) => i.group === "cards" && i.priority !== "stop");
   const urgent = new Set([...stops, ...cards].map((i) => i.id));
   const first: ScanLayout = urgent.size ? [{ group: stops.length ? "stop" : "cards", ids: [...byOrder(stops), ...byOrder(cards)] }] : [];
-  const rest = SCAN_GROUPS.map((group) => ({ group, ids: byOrder(items.filter((i) => i.group === group && !urgent.has(i.id))) })).filter((g) => g.ids.length > 0);
+  const rest: ScanLayout = SCAN_GROUPS.flatMap((group) => {
+    const mine = items.filter((i) => i.group === group && !urgent.has(i.id));
+    const parts = [...new Set(mine.flatMap((i) => (i.part ? [i.part] : [])))];
+    // The choices with no part first, then each part in the order it first appears on the screen.
+    return [{ group, ids: byOrder(mine.filter((i) => !i.part)) } as ScanLayout[number], ...parts.map((part) => ({ group, part, ids: byOrder(mine.filter((i) => i.part === part)) }))];
+  }).filter((g) => g.ids.length > 0);
   // A group of one is pressed by its first select, so it cannot trap anyone; every other group ends with Back.
   return [...first, ...rest].map((g) => (g.ids.length > 1 ? { ...g, ids: [...g.ids, BACK_ID] } : g));
 }
@@ -146,7 +153,7 @@ export function describePos(pos: ScanPos | null, layout: ScanLayout, labelOf: (i
   }
   // Leaving a text box is called by its own name, not "Stop".
   if (group.group === "stop" && group.ids.length === 1 && labelOf(group.ids[0]) === DONE_TYPING) return DONE_TYPING;
-  return GROUP_NAMES[group.group];
+  return group.part ?? GROUP_NAMES[group.group];
 }
 
 export interface Box {

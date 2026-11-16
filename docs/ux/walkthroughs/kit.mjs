@@ -149,7 +149,7 @@ export async function setupProfile(page, { name, about = "", abilities, people =
           }
         }
         // Skip on the first screen drops every choice and jumps to the voice; use it only when none was asked for.
-        await btn(page, wanted.length ? "Next" : "Skip").click();
+        await btn(page, wanted.length ? "Next" : /^Skip( abilities)?$/).click();
       } else if (await page.getByRole("heading", { name: /How should your voice sound/ }).isVisible().catch(() => false)) {
         if (voice) await page.getByRole("radio", { name: voice }).check().catch(() => {});
         await btn(page, "Next").click();

@@ -310,6 +310,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               <button
                 type="button"
                 onClick={toNewest}
+                data-scan-part="Newest"
                 aria-label="Newest"
                 title="Newest"
                 className="absolute right-1 bottom-2 grid size-12 place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"

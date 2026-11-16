@@ -267,7 +267,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
         {open && (
           <div ref={panel} role="group" aria-label="Your words" style={{ "--covered": `${covered}px` } as React.CSSProperties} className="flex flex-col gap-3 border-l-4 border-ink pl-3">
             {groups.map((g) => (
-              <div key={g.label} role="group" aria-labelledby={`${hintId}-${g.label.replace(/\W+/g, "-")}`} className="flex flex-col gap-1.5">
+              <div key={g.label} data-scan-part={g.label} role="group" aria-labelledby={`${hintId}-${g.label.replace(/\W+/g, "-")}`} className="flex flex-col gap-1.5">
                 <p id={`${hintId}-${g.label.replace(/\W+/g, "-")}`} className="text-label font-bold text-muted">
                   {g.label}
                 </p>

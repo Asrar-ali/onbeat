@@ -103,7 +103,7 @@ export function watchRegion(root: HTMLElement, group: AnyGroup, order: number, a
         mine.delete(el);
       }
     }
-    for (const el of now) if (!mine.has(el) && !api.has(el)) mine.set(el, api.register({ el, group, order: scanOrderOf(el, order) }));
+    for (const el of now) if (!mine.has(el) && !api.has(el)) mine.set(el, api.register({ el, group, order: scanOrderOf(el, order), part: el.closest("[data-scan-part]")?.getAttribute("data-scan-part") ?? undefined }));
   };
   sync();
   const observer = new MutationObserver(sync);

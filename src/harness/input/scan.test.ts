@@ -106,6 +106,30 @@ describe("Stop and waiting cards", () => {
   });
 });
 
+describe("parts of a group", () => {
+  it("a named part is a group of its own, after the group's other choices, and is named for the part", () => {
+    const layout = buildLayout([
+      { id: "type", group: "composer", order: 1 },
+      { id: "f1", group: "composer", order: 3, part: "Feelings" },
+      { id: "f2", group: "composer", order: 3, part: "Feelings" },
+      { id: "n1", group: "composer", order: 3, part: "Needs" },
+      { id: "n2", group: "composer", order: 3, part: "Needs" },
+      { id: "add", group: "composer", order: 3 },
+    ]);
+    expect(layout.map((g) => [g.part ?? g.group, g.ids.filter((i) => i !== BACK_ID)])).toEqual([
+      ["composer", ["type", "add"]],
+      ["Feelings", ["f1", "f2"]],
+      ["Needs", ["n1", "n2"]],
+    ]);
+    expect(describePos({ level: "group", g: 1 }, layout, (id) => id)).toBe("Feelings");
+  });
+
+  it("a part with one choice is pressed by its first select", () => {
+    const layout = buildLayout([{ id: "a", group: "top", order: 1 }, { id: "newest", group: "top", order: 2, part: "Newest" }]);
+    expect(stepScan({ level: "group", g: 1 }, "select", layout).activate).toBe("newest");
+  });
+});
+
 describe("stepScan", () => {
   const layout: ScanLayout = [
     { group: "replies", ids: ["r1", "r2", "r3"] },

@@ -141,7 +141,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     if (menu) menuOpener.current = list.find((e) => menu.id && e.el.getAttribute("aria-controls") === menu.id)?.el ?? menuOpener.current;
     const groupOf = (e: ScanEntry) => (panel && e.group !== "confirm" && panel.contains(e.el) ? "dialog" : menu && e.group !== "confirm" && menu.contains(e.el) ? "menu" : e.group);
     return {
-      layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: groupOf(e), order: e.order, priority: e.priority }))),
+      layout: buildLayout(list.map((e) => ({ id: idOf(e.el), group: groupOf(e), order: e.order, priority: e.priority, part: groupOf(e) === e.group ? e.part : undefined }))),
       stop: list.some((e) => e.priority === "stop" && e.el !== doneRef.current),
       byId: new Map(list.map((e) => [idOf(e.el), e])),
       labels: { [BACK_ID]: BACK_LABEL, ...Object.fromEntries(list.map((e) => [idOf(e.el), labelOf(e)])) },

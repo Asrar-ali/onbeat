@@ -13,6 +13,8 @@ export interface ScanEntry {
   label?: string;
   /** "stop": ends something running; always reachable first (see buildLayout). */
   priority?: "stop";
+  /** A named part of the group (a word category), scanned as a group of its own. */
+  part?: string;
 }
 
 export interface ScanApi {
