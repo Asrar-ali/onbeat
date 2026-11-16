@@ -74,6 +74,7 @@ test("the floor bar is on screen before anyone has spoken, and Settings changes 
   await more(page).click();
   await expect(bar(page).getByRole("button")).toHaveText([...POLITE, "Fewer"]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await page.getByRole("radio", { name: "Casual" }).check();
   await page.getByRole("button", { name: "Close settings" }).click();
   await expect(bar(page).getByRole("button")).toHaveText([...CASUAL, "Fewer"]);
@@ -255,6 +256,7 @@ for (const theme of THEMES) {
     await startWithMaya(page);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await openMore(page);
+    await page.getByRole("button", { name: "Show what leaves this device" }).click();
     await expect(page.getByRole("region", { name: "What leaves this device" })).toBeVisible();
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);

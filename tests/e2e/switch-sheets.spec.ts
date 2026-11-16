@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare } from "./helpers";
+import { openMore, prepare } from "./helpers";
 
 // One head switch, auto scan (a slow 2 s step so a press cannot race the highlight moving on), tablet. Presses are counted; waiting for the highlight is not a press.
 test.use({ viewport: { width: 820, height: 1180 } });
@@ -70,6 +70,7 @@ test("a switch opens the menu and selects Settings in 3 presses or fewer", async
   expect(presses).toBeLessThanOrEqual(3);
   expect(await keys(page)).toBe(presses);
   // The emergency editor in Settings passes axe too.
+  await openMore(page);
   await expect(page.getByRole("button", { name: "Check my emergency message" })).toBeAttached();
   await axe(page);
 });

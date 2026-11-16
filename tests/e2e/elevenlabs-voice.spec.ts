@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { prepare } from "./helpers";
+import { openMore, prepare } from "./helpers";
 
 /** 0.1 s of silence as 24 kHz 16-bit mono WAV. */
 function silence(): Buffer {
@@ -65,7 +65,8 @@ test("a person picks their cloned ElevenLabs voice in Settings and their lines u
   await page.goto("/");
   await finishSetup(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const group = page.getByRole("radiogroup", { name: "Voice from ElevenLabs" });
+  await openMore(page);
+  const group = page.getByRole("radiogroup", { name: "Other voices" });
   await expect(group).toBeVisible();
   await expect(
     group.getByRole("radio", { name: "OnBeat voice" }),
@@ -92,10 +93,11 @@ test("without an ElevenLabs key the picker is not there", async ({ page }) => {
   await page.goto("/");
   await finishSetup(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await expect(
     page.getByRole("button", { name: "Change voice" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("radiogroup", { name: "Voice from ElevenLabs" }),
+    page.getByRole("radiogroup", { name: "Other voices" }),
   ).toHaveCount(0);
 });

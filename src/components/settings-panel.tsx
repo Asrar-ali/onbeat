@@ -65,7 +65,7 @@ function Section({ id, title, open, onToggle, children }: { id: SettingsSectionI
   const headingId = `settings-${id}-heading`;
   const panelId = `settings-${id}-panel`;
   return (
-    <div className="rounded-card border-2 border-edge-strong">
+    <div className="scroll-mb-24 rounded-card border-2 border-edge-strong">
       <h2 className="text-section font-bold">
         <button
           type="button"
@@ -74,7 +74,7 @@ function Section({ id, title, open, onToggle, children }: { id: SettingsSectionI
           aria-controls={open ? panelId : undefined}
           data-settings-section={id}
           onClick={() => onToggle(id)}
-          className="flex min-h-14 w-full items-center justify-between gap-3 rounded-card px-4 text-left active:bg-ground"
+          className="flex min-h-14 w-full scroll-mb-24 items-center justify-between gap-3 rounded-card px-4 text-left active:bg-ground"
         >
           {title}
           <CaretDown aria-hidden="true" size={22} weight="bold" className={`shrink-0 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />

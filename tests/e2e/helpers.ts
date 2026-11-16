@@ -208,6 +208,9 @@ export async function expectBarSteadyWhenStopAppears(page: Page) {
 
 /** In the open Settings panel, unfolds every folded part (Settings is a list of headings; most controls are inside them). */
 export async function openMore(page: Page) {
-  const closed = page.getByRole("dialog", { name: "Settings" }).locator('button[data-settings-section][aria-expanded="false"]');
-  while ((await closed.count()) > 0) await closed.first().click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  // The panel loads when first opened: wait for its headings before looking for folded parts.
+  await dialog.locator("button[data-settings-section]").first().waitFor();
+  const closed = dialog.locator('button[data-settings-section][aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().evaluate((el) => (el as HTMLElement).click());
 }

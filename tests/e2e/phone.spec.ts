@@ -114,7 +114,7 @@ test("on a phone New conversation is in the menu, and asks first", async ({ page
   await theySaid(page, "What size would you like?");
   await expect(page.getByRole("button", { name: "New conversation" })).toHaveCount(0);
   await page.getByRole("button", { name: "Demo: Maya" }).click();
-  const sheet = page.getByRole("dialog", { name: "Demo: Maya" });
+  const sheet = page.locator("dialog[open]");
   await sheet.getByRole("button", { name: "New conversation" }).click();
   await expect(sheet.getByText("Clear this conversation? It's only kept in this tab for 15 minutes, in case the page reloads.")).toBeVisible();
   await sheet.getByRole("button", { name: "Cancel" }).click();

@@ -196,7 +196,7 @@ export function ProfileMenu(props: Props) {
         className={`flex min-h-12 max-w-full items-center gap-2 rounded-full border-2 ${props.note ? "border-ink" : "border-edge"} bg-raised px-4 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink sm:max-w-[16rem] sm:text-body ${props.compact ? "min-w-12 justify-center px-3" : ""}`}
       >
         {props.compact ? <List aria-hidden="true" size="1.4em" className="shrink-0" /> : <UserCircle aria-hidden="true" size="1.4em" className="shrink-0" />}
-        <span className={props.compact ? "max-w-[6.5rem] truncate max-[22.5rem]:max-w-[4.5rem]" : "truncate"}>{label}</span>
+        <span className={props.compact ? "sr-only" : "truncate"}>{label}</span>
         {count > 0 && (
           <span aria-hidden="true" className="shrink-0 rounded-full border-2 border-ink bg-ink px-2 text-label text-surface">
             {count}
