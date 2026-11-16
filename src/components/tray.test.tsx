@@ -36,6 +36,7 @@ describe("Tray's More replies cue", () => {
     const { place, tray } = setup();
     place(200, 250);
     expect(screen.queryByRole("button", { name: "More replies" })).toBeNull();
+    // The layout does not depend on the cue: nothing on the tray changes while it comes and goes.
     expect(tray).not.toHaveAttribute("data-more-below");
   });
 
@@ -43,7 +44,7 @@ describe("Tray's More replies cue", () => {
     const { place, tray } = setup();
     place(300, 250);
     expect(screen.getByRole("button", { name: "More replies" })).not.toHaveAttribute("hidden");
-    expect(tray).toHaveAttribute("data-more-below");
+    expect(tray).not.toHaveAttribute("data-more-below");
     place(200, 250);
     expect(screen.queryByRole("button", { name: "More replies" })).toBeNull();
     expect(screen.getByText("More replies", { selector: "button" })).toHaveAttribute("hidden");

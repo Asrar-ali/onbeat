@@ -57,9 +57,9 @@ describe("ReplyList capacity sizes", () => {
   });
 
   it("reserves room for the options shown before any reply comes", () => {
-    render(<ReplyList replies={[]} reserve slots={2} targetPx={72} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    const { container } = render(<ReplyList replies={[]} reserve slots={2} targetPx={72} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
     // Two 92 px rows and the 12 px gap between them.
-    expect(screen.getByText(/Replies show up here/).parentElement).toHaveStyle({ minHeight: "196px" });
+    expect(container.querySelector("div.text-muted")).toHaveStyle({ minHeight: "196px" });
   });
 });
 
@@ -114,7 +114,7 @@ describe("ReplyList thinking", () => {
 
   it("says the instruction, and where notes live, only when nothing is on its way", () => {
     render(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
-    expect(screen.getByText(/Replies show up here/)).toBeInTheDocument();
+    expect(screen.queryByText(/Replies show up here/)).toBeNull();
     expect(screen.getByText(/any time from the profile menu/)).toBeInTheDocument();
   });
 });

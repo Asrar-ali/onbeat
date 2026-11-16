@@ -37,19 +37,43 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
     if (caretTo && own.current) own.current.setSelectionRange(caretTo.at, caretTo.at);
   }, [caretTo]);
   // Grows with what is typed, up to three lines, so the start of a sentence is still on screen when the end is typed.
+  const frame = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const el = own.current;
     if (!el) return;
+    const pad = 22;
+    const line = lineHeightOf(el);
+    el.style.paddingBlock = "";
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight + 4, MAX_LINES * lineHeightOf(el) + 28)}px`;
+    const content = el.scrollHeight - pad;
+    if (content > MAX_LINES * line) {
+      // Longer than three lines: the padding moves from the text box to its frame, so a line scrolled out of sight is cut cleanly at the box's edge, not half showing above the first full line.
+      el.style.paddingBlock = "0px";
+      el.style.height = `${MAX_LINES * line}px`;
+      frame.current?.setAttribute("data-scroll", "");
+    } else {
+      el.style.height = `${Math.max(line, content) + pad}px`;
+      frame.current?.removeAttribute("data-scroll");
+    }
   }, [value]);
   const input = (
+    // The frame is this box, and the ring when the text box has focus; the text box inside has no padding, so what has scrolled out of it is cut cleanly at its edge.
+    <div
+      ref={frame}
+      style={size}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          own.current?.focus();
+        }
+      }}
+      className="flex min-h-14 [html[data-xlarge-text]_&]:min-h-12 min-w-0 flex-1 cursor-text items-center rounded-control border-2 border-muted bg-raised px-4 data-[scroll]:py-[11px] has-[textarea:focus-visible]:outline-[3px] has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-cue has-[textarea:focus-visible]:shadow-[0_0_0_2px_var(--ink)]"
+    >
     <textarea
       ref={(node) => {
         own.current = node;
         register(node);
       }}
-      style={size}
       id="composer"
       name="reply"
       rows={1}
@@ -78,8 +102,9 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           onFocusReplies();
         }
       }}
-      className="min-h-14 [html[data-xlarge-text]_&]:min-h-12 min-w-0 flex-1 resize-none rounded-control border-2 border-muted bg-raised px-4 py-3 text-body text-ink placeholder:text-muted"
+      className="min-w-0 flex-1 resize-none bg-transparent px-0 py-[11px] text-body text-ink outline-none! placeholder:text-muted focus-visible:shadow-none!"
     />
+    </div>
   );
   const speak = (
     <Selectable
@@ -97,7 +122,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
   );
   return (
     <form
-      className="flex flex-col gap-2"
+      className="group/composer flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         onSpeak(value);
@@ -106,10 +131,12 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       {above ? (
         // The buttons stay while typing (only the words are hidden), so They said and Words are always in the same place.
         <div className="flex items-center gap-2">
-          <label htmlFor="composer" className="typing-quiet mr-auto text-label text-muted max-[24rem]:sr-only [html[data-large-text]_&]:sr-only">
-            Type a reply
+          {/* Visible, as it is the box's only name once the placeholder is gone (not at larger text, where the buttons need the row; the placeholder says it then): on the narrowest phones just "Reply" (the name read out is still "Type a reply"). */}
+          <label htmlFor="composer" className="typing-quiet mr-auto min-w-0 text-label text-muted [html[data-large-text]_&]:sr-only">
+            <span className="max-[24rem]:sr-only">Type a </span>
+            <span className="max-[24rem]:capitalize">reply</span>
           </label>
-          <div className="ml-auto flex flex-wrap gap-2">{above}</div>
+          <div className="ml-auto flex min-w-0 flex-wrap justify-end gap-2">{above}</div>
         </div>
       ) : (
         <label htmlFor="composer" className="typing-quiet text-label text-muted">
@@ -117,7 +144,8 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
         </label>
       )}
       {/* The row appears with the first letter and then keeps its height while typing (an empty box keeps the tray as small as it was). */}
-      {predictions !== undefined && value !== "" && <div className="flex min-h-12 items-center">{!composing && predictions}</div>}
+      {/* While the box is in use the row is kept, even with nothing to suggest (except on a short screen, where every row counts), so the suggestions coming and going do not move the buttons above it. */}
+      {predictions !== undefined && <div className={`min-h-12 items-center ${predictions ? "flex" : "hidden group-has-[#composer:focus]/composer:flex [html[data-tight]_&]:group-has-[#composer:focus]/composer:hidden"}`}>{!composing && predictions}</div>}
       {/* One row on phones, so it keeps the height of the "What they said" box that replaces it. */}
       {hand ? (
         // One hand: the box has the full width; the buttons are in the half that hand reaches.

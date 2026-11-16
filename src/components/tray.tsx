@@ -6,12 +6,16 @@ import { useWatchLayoutShift } from "@/harness/input/layout-shift";
 
 /**
  * The card at the bottom of the conversation: replies, then the type row. Docked to the bottom edge below 1024 px;
- * from 1024 px it is the right-hand column beside the thread (40% of the width, at most 520 px).
+ * from 1024 px it is the right-hand column beside the thread (40% of the width, at most 520 px), and so it is on a phone on its side (`html[data-side]`, set by the screen).
+ * On a tablet in portrait it keeps to a readable 40rem, centred.
  * Below 1024 px it takes what it needs up to 72% of the height (and never less than half of it, or 17rem) and scrolls inside itself, with the type row kept at its bottom edge (see `TrayComposer`);
  * the thread above gives way first, so at least the first reply and Speak are always on screen (UX2-F1).
  * Whatever gets focus inside is scrolled clear of the type row (`--composer-h`, measured below, is the scroll padding): WCAG 2.4.11.
- * While the first reply is cut off by the type row (`data-more-below`), the type row shows a "More replies" cue.
+ * While the first reply is cut off by the type row, the type row shows a "More replies" cue.
  */
+/** Script-driven scrolling is not covered by the stylesheet's reduced-motion rule, so it asks itself. */
+const scrollBehavior = (): ScrollBehavior => (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
 export function Tray({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   // Replies arriving or the tray changing shape move the buttons: a tap just after is not second-guessed (see "Did you mean?").
@@ -26,8 +30,7 @@ export function Tray({ children }: { children: ReactNode }) {
       // The cue is for when the first reply does not fit above the type row (a short screen, large text): it says there is more, and goes to it.
       const first = tray.querySelector<HTMLElement>("#replies ol button");
       const cut = first !== null && first.getBoundingClientRect().bottom > composer.getBoundingClientRect().top + 1;
-      if (cut) tray.setAttribute("data-more-below", "");
-      else tray.removeAttribute("data-more-below");
+      // Not a marker on the tray itself: the cue light used to shrink its label when this was set, which let the quick reactions fit on its row, which moved the first reply, which cleared the marker, and so on without end.
       // The hidden attribute, not just a style: while it is not needed it is not a button at all (a switch's scan skips it).
       const cue = tray.querySelector<HTMLElement>("[data-more-replies]");
       if (cue) cue.hidden = !cut;
@@ -48,7 +51,7 @@ export function Tray({ children }: { children: ReactNode }) {
   return (
     <div
       ref={box}
-      className="tray group/tray flex shrink-0 flex-col lg:max-h-full lg:w-2/5 lg:max-w-[32.5rem] lg:self-start lg:overflow-y-auto gap-3 max-sm:[html[data-tight]_&]:gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray sm:p-4 max-lg:-mx-4 max-lg:rounded-t-sheet max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-0 max-lg:[html[data-large-text]_&]:pt-1 max-lg:max-h-[72dvh] max-lg:min-h-[min(17rem,50dvh)] max-lg:[html[data-tight]_&]:min-h-[min(15rem,45dvh)] max-lg:[html[data-large-text]_&]:min-h-0 max-lg:shrink max-lg:overflow-y-auto max-lg:scroll-pb-[calc(var(--composer-h,6rem)+0.75rem)] short:max-h-[72dvh] short:min-h-[min(17rem,50dvh)] short:shrink short:overflow-y-auto lg:scroll-pb-[calc(var(--composer-h,0px)+0.75rem)]"
+      className="tray group/tray flex shrink-0 flex-col lg:max-h-full lg:w-2/5 lg:max-w-[32.5rem] lg:self-start lg:overflow-y-auto gap-3 [html[data-side]_&]:mx-0 [html[data-side]_&]:max-h-none [html[data-side]_&]:min-h-0 [html[data-side]_&]:w-1/2 [html[data-side]_&]:shrink-0 [html[data-side]_&]:self-stretch [html[data-side]_&]:rounded-card [html[data-side]_&]:border [html[data-side]_&]:pb-0 sm:max-lg:[html:not([data-side])_&]:mx-auto sm:max-lg:[html:not([data-side])_&]:w-full sm:max-lg:[html:not([data-side])_&]:max-w-[40rem] sm:max-lg:[html:not([data-side])_&]:border-x max-sm:[html[data-tight]_&]:gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray sm:p-4 max-lg:-mx-4 max-lg:rounded-t-sheet max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-0 max-lg:[html[data-large-text]_&]:pt-1 max-lg:max-h-[72dvh] max-lg:min-h-[min(17rem,50dvh)] max-lg:[html[data-tight]_&]:min-h-[min(15rem,45dvh)] max-lg:[html[data-large-text]_&]:min-h-0 max-lg:shrink max-lg:overflow-y-auto max-lg:scroll-pb-[calc(var(--composer-h,6rem)+0.75rem)] short:max-h-[72dvh] short:min-h-[min(17rem,50dvh)] short:shrink short:overflow-y-auto lg:scroll-pb-[calc(var(--composer-h,0px)+0.75rem)]"
     >
       {children}
     </div>
@@ -59,7 +62,7 @@ export function Tray({ children }: { children: ReactNode }) {
 // Everything in the type row is always on screen (it is pinned), so focusing it never scrolls the tray: its own scroll margin cancels the tray's scroll padding.
 export function TrayComposer({ children }: { children: ReactNode }) {
   return (
-    <div data-tray-composer className="**:scroll-mb-[calc(-1*(var(--composer-h,0px)+0.75rem))] sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[html[data-tight]_&]:gap-2 bg-surface px-3 pb-1 max-lg:pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">
+    <div data-tray-composer className="**:scroll-mb-[calc(-1*(var(--composer-h,0px)+0.75rem))] sticky bottom-0 z-10 -mx-3 flex flex-col gap-3 max-sm:[html[data-tight]_&]:gap-2 bg-surface px-3 pb-1 max-lg:pb-[calc(env(safe-area-inset-bottom)+12px)] sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:p-0">
       {/* A soft edge, so a reply or phrase that runs under the type row fades out instead of being cut off mid-line; and a way to the rest. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-5 h-5 bg-gradient-to-t from-surface to-transparent lg:hidden" />
       <button
@@ -69,9 +72,10 @@ export function TrayComposer({ children }: { children: ReactNode }) {
         onClick={(e) => {
           const tray = e.currentTarget.closest<HTMLElement>(".tray");
           // Brings the first reply to the top of what shows above the type row; the replies after it are a scroll further.
-          tray?.querySelector<HTMLElement>("#replies ol button")?.scrollIntoView({ block: "start", behavior: "smooth" });
+          tray?.querySelector<HTMLElement>("#replies ol button")?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
         }}
-        className="absolute -top-[52px] right-3 flex h-[44px] items-center gap-2 rounded-full border-2 border-ink bg-ink px-4 text-[18px] font-bold text-ground shadow-lift lg:hidden"
+        // Pixel sizes on purpose: the cue sits over the strip above the type row, which does not grow with the text size, so a size in rem would grow out of the tray at large text (conversation-fit.spec at 200%).
+        className="absolute -top-[52px] right-3 flex h-[44px] items-center gap-2 rounded-full border-2 border-ground bg-ink px-4 text-note font-bold text-ground shadow-lift lg:hidden"
       >
         <ArrowDown aria-hidden="true" size={18} weight="bold" />
         More replies

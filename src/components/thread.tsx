@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, Info, SpeakerHigh, Stop } from "@phosphor-icons/react";
+import { ArrowDown, Info, Microphone, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Selectable, useScanRegion } from "@/harness/input/selectable";
 import { CAPTION_SCALE, type CaptionSize } from "@/lib/settings";
@@ -38,10 +38,11 @@ interface Props {
  * (and a line typed on their phone, which has its own banner), so nothing above or below can cover it.
  */
 function thinThreadClass(hasLines: boolean, banner: boolean): string {
-  // Room for the newest line as measured (--thread-need), never less than the floor and never more than 30% of the screen, so the tray keeps its type row; a taller line scrolls to its first word.
-  // "Short" is 43.75rem, not 700px: at larger text sizes the screen is short in rems, so the thread gives way sooner (UX2-F3).
-  if (banner) return "max-sm:min-h-[min(30dvh,max(15rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(30dvh,max(10rem,var(--thread-need,0px)))]";
-  if (hasLines) return "max-sm:min-h-[min(30dvh,max(9.5rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(16dvh,max(4.5rem,var(--thread-need,0px)))] max-sm:[html[data-large-text]_&]:min-h-[min(9dvh,4.5rem)]";
+  // Room for their newest line and what you said after it, as measured (--thread-need), never less than the floor and never more than about a third of the screen: a taller line scrolls inside.
+  // On a tight screen (a small phone, the keyboard up) the tray keeps priority: its first reply and Speak must stay on screen (conversation-fit.spec), so the thread keeps its old, smaller cap there.
+  // "Tight" is a screen under 43.75rem, not 700px: at larger text sizes the screen is short in rems, so the thread gives way sooner (UX2-F3).
+  if (banner) return "max-sm:min-h-[min(34dvh,max(15rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(34dvh,max(10rem,var(--thread-need,0px)))]";
+  if (hasLines) return "max-sm:min-h-[min(38dvh,max(11rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(16dvh,max(4.5rem,var(--thread-need,0px)))] max-sm:[html[data-large-text]_&]:min-h-[min(9dvh,4.5rem)]";
   return "max-sm:min-h-[11rem] max-sm:[html[data-tight]_&]:min-h-[4.5rem]";
 }
 
@@ -71,6 +72,10 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
   // Part of a line is cut off at the bottom of the list: it fades out there and the Newest button is offered, so nothing ends mid-word without a way on.
   const [clipped, setClipped] = useState(false);
   const measureClip = (el: HTMLOListElement) => setClipped(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+  // Once the Newest button has been needed, a strip at the right of the thread stays clear for it (until you press it), so it never lies over a word and the lines do not re-wrap as it comes and goes.
+  const [strip, setStrip] = useState(false);
+  if (!strip && (behind || clipped) && hasLines) setStrip(true);
+  else if (strip && !hasLines) setStrip(false);
   // A line typed on the other person's phone is pinned above the thread until it is seen: it must not wait out of sight.
   const announce = useAnnounce();
   const [gotIt, setGotIt] = useState<string | null>(null);
@@ -96,21 +101,21 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
    * Scrolls only the list, never the page, and instantly, so reduced motion is respected.
    */
   const follow = (el: HTMLOListElement) => {
-    // On a phone the thread asks for room for their newest line (see thinThreadClass): measured here, read by the CSS.
+    // On a phone the thread asks for room for their newest line and what you said after it (see thinThreadClass): measured here, read by the CSS.
     const section = el.closest("section");
-    const newestTheirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
-    const newestLine = newestTheirs[newestTheirs.length - 1];
-    const banner = section?.querySelector<HTMLElement>("[data-typed-banner]");
-    section?.style.setProperty("--thread-need", `${(newestLine?.offsetHeight ?? 0) + (banner ? banner.offsetHeight + 8 : 0) + 24}px`);
     const theirs = el.querySelectorAll<HTMLElement>("[data-theirs]");
     const latest = theirs[theirs.length - 1];
-    const yoursRightAfter = latest !== undefined && latest.nextElementSibling === el.lastElementChild && latest !== el.lastElementChild;
+    const banner = section?.querySelector<HTMLElement>("[data-typed-banner]");
+    const from = latest ? Array.prototype.indexOf.call(el.children, latest) : -1;
+    let need = 24 + (banner ? banner.offsetHeight + 8 : 0);
+    if (from >= 0) for (let i = from; i < el.children.length; i++) need += (el.children[i] as HTMLElement).offsetHeight + (i > from ? 16 : 0);
+    section?.style.setProperty("--thread-need", `${need}px`);
     const theirTop = latest ? latest.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - FOLLOW_MARGIN_PX : 0;
-    // Their line, when it is the newest and taller than the room there is, starts at the top: what they asked is read from its first word.
-    // At most one thing (your own reply, or a waiting line) after it: more than that and you are well into your answer.
-    const trailing = latest ? el.children.length - 1 - Array.prototype.indexOf.call(el.children, latest) : 0;
-    const tooTall = latest !== undefined && trailing <= 1 && latest.offsetHeight > el.clientHeight - FOLLOW_MARGIN_PX;
-    el.scrollTop = yoursRightAfter || tooTall ? Math.min(el.scrollHeight, Math.max(0, theirTop)) : el.scrollHeight;
+    // Their line, when it is the newest, nothing of yours is after it and it is taller than the room there is, starts at the top: what they asked is read from its first word.
+    // Once you have said something after it, the end is shown instead: what you just said is always on the screen, with as much of their line above it as fits.
+    const alone = latest !== undefined && from === el.children.length - 1;
+    const tooTall = alone && latest.offsetHeight > el.clientHeight - FOLLOW_MARGIN_PX;
+    el.scrollTop = tooTall ? Math.min(el.scrollHeight, Math.max(0, theirTop)) : el.scrollHeight;
     followedTo.current = el.scrollTop;
   };
   // A cleared conversation starts again at the newest line, wherever you had scrolled to.
@@ -164,6 +169,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
     following.current = true;
     setBehind(false);
     setClipped(false);
+    setStrip(false);
   };
 
   return (
@@ -174,8 +180,8 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
       className={`-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0 ${thinThreadClass(hasLines, typedBanner !== null)}`}
     >
-      {/* On phones only the heading is kept, for screen readers: New conversation is in the menu there. */}
-      <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only">
+      {/* On phones (and on a phone on its side) only the heading is kept, for screen readers: New conversation is in the menu there. */}
+      <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only [html[data-side]_&]:sr-only">
         <h2 id="conversation-heading" className="text-label font-bold text-muted">
           Conversation
         </h2>
@@ -214,11 +220,11 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
         </div>
       )}
       {!hasLines ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-2 text-center">
+          <Microphone aria-hidden="true" size={32} weight="bold" className="text-muted" />
           <p className="text-reply font-bold max-sm:text-card">Ready when you are</p>
-          <p className="max-w-[32rem] text-body text-muted max-sm:text-label max-sm:[@media(height<700px)]:hidden">
-            Press <strong className="text-ink">Listen</strong> and their words will show up here in large text. You can also type them with{" "}
-            <strong className="text-ink">+ They said</strong>.
+          <p className="max-w-[32rem] text-note text-muted max-sm:[@media(height<700px)]:hidden">
+            Press <strong className="text-ink">Listen</strong> and their words show up here in large text, or tap <strong className="text-ink">They said</strong> to type them.
           </p>
         </div>
       ) : (
@@ -240,16 +246,16 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               // A tab stop, so keyboard users can scroll back through earlier lines with the arrow keys.
               tabIndex={0}
               aria-label="Conversation lines"
-              className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-1 pb-3 ${clipped ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]" : ""}`}
+              className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pl-1 pb-3 ${strip ? "pr-14" : "pr-1"} ${clipped ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]" : ""}`}
             >
               {turns.map((t) =>
                 t.speaker === "partner" ? (
-                  <li key={t.id} data-theirs className="max-w-[min(92%,calc(100%-3.75rem))] self-start border-l-4 border-partner pl-4">
+                  <li key={t.id} data-theirs className="max-w-[92%] self-start border-l-4 border-partner pl-4">
                     <span className="block text-label font-bold text-partner">{t.via ?? partnerName}</span>
                     <span className="cap-theirs block font-medium [overflow-wrap:anywhere]">{t.text}</span>
                   </li>
                 ) : (
-                  <li key={t.id} className="flex max-w-[80%] flex-col items-end gap-1 self-end lg:max-w-[72%]">
+                  <li key={t.id} className="flex max-w-[88%] flex-col items-end gap-1 self-end sm:max-w-[80%] lg:max-w-[72%]">
                     <div className="flex max-w-full min-w-0 flex-col gap-1 rounded-[1.25rem] rounded-br-md bg-bubble px-4 py-3 text-on-bubble shadow-lift">
                       <span className="flex flex-wrap items-center gap-2 text-label font-bold">
                         <span className="flex items-center gap-2 opacity-80">
@@ -271,16 +277,16 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                         )}
                       </span>
                       <span className="cap-yours block [overflow-wrap:anywhere]">{t.text}</span>
+                      {notPlayed[t.id] && (
+                        <p role="status" className="flex flex-wrap items-center gap-2 border-t-2 border-on-bubble/30 pt-2 text-label font-bold">
+                          <Info aria-hidden="true" size={16} />
+                          Not played
+                          <Selectable group="top" order={51} onSelect={() => onTryAgain?.({ id: t.id, text: t.text })} className="min-h-12 rounded-control border-2 border-ink bg-raised px-4 text-label font-bold text-ink">
+                            Try again
+                          </Selectable>
+                        </p>
+                      )}
                     </div>
-                    {notPlayed[t.id] && (
-                      <p role="status" className="flex flex-wrap items-center gap-2 text-label font-bold">
-                        <Info aria-hidden="true" size={16} />
-                        Not played
-                        <Selectable group="top" order={51} onSelect={() => onTryAgain?.({ id: t.id, text: t.text })} className="min-h-12 rounded-control border-2 border-ink bg-raised px-4 text-label font-bold">
-                          Try again
-                        </Selectable>
-                      </p>
-                    )}
                     {lineNotes[t.id] && (
                       <p className="flex items-center gap-1 text-label text-muted">
                         <Info aria-hidden="true" size={16} />
@@ -291,7 +297,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                 ),
               )}
               {partial && (
-                <li data-theirs className="max-w-[min(92%,calc(100%-3.75rem))] self-start border-l-4 border-dashed border-partner pl-4">
+                <li data-theirs className="max-w-[92%] self-start border-l-4 border-dashed border-partner pl-4">
                   <span className="block text-label font-bold text-partner">
                     {partnerName} <span className="font-medium text-muted">(still talking)</span>
                   </span>
@@ -299,14 +305,14 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                 </li>
               )}
             </ol>
-            {/* A round button in the strip on the right that their lines never reach, so it never covers what they said. */}
+            {/* A round button in the strip on the right that the list keeps clear once it has been needed (`strip`), so it never covers what they said or what you said. */}
             {(behind || clipped) && (
               <button
                 type="button"
                 onClick={toNewest}
                 aria-label="Newest"
                 title="Newest"
-                className="absolute right-3 bottom-3 grid size-12 place-items-center rounded-full bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
+                className="absolute right-1 bottom-2 grid size-12 place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
               >
                 <ArrowDown aria-hidden="true" size={22} weight="bold" />
               </button>

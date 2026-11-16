@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { FileText, QrCode, Sparkle, UsersThree } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
@@ -84,7 +84,7 @@ import { Composer } from "./composer";
 import { usePredict } from "@/lib/predict/use-predict";
 import { usePredictOn } from "@/lib/predict/setting";
 import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
-import { DemoChip } from "./demo-chip";
+import { DemoChip, DemoStrip, useIsLargeText } from "./demo-chip";
 import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
@@ -157,9 +157,15 @@ export function ConversationScreen() {
 /** What fills the page. The conversation stays mounted underneath the others. */
 type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "summary" | "read-fill" | "scripts" | "conversation";
 
+/** Offline, replies cannot be made; the banner says what to do instead (the reply list says it too). */
+const REPLIES_PAUSED = "Replies are paused. You can still type, and use your phrases.";
+/** A phone on its side. */
+const SIDE_BY_SIDE = "(min-width: 40rem) and (max-height: 30rem)";
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
 /** The "won't be saved" notice is one line that hides itself after this long (UX-25). */
 const UNSAVED_NOTICE_MS = 8000;
+/** "Deleted Dana. Now using Sam." stays this long: long enough to read, and it can be closed. */
+const PROFILE_NOTICE_MS = 6000;
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
 const VOICE_BACKUP = "Said in the backup voice: yours wasn't ready in time.";
 const VOICE_FALLBACK = "Said in your device's voice: yours wasn't ready in time.";
@@ -183,13 +189,23 @@ function Screen() {
   const [state, dispatch] = useReducer(conversationReducer, initialConversation);
   // Short for its text size (a small phone, a phone with the keyboard up, larger text): lets the layout give the replies the room.
   useTightScreen();
+  const largeText = useIsLargeText();
   const wide = useMedia(WIDE);
   const online = useOnline();
   /** Room at each side of the conversation column: the emergency button and the situation sit there. */
   const gutter = useMedia(GUTTER);
   /** The top bar has room for the chips, Listen, Ask and More in its one row; narrower, Listen goes under it beside Where and who. */
   const roomy = gutter;
+  /** A phone on its side (wide, but under 30rem tall): thread and tray sit side by side and the bar keeps to one row, so a reply is on screen. */
+  const side = useMedia(SIDE_BY_SIDE, false);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute("data-side", side);
+    return () => root.removeAttribute("data-side");
+  }, [side]);
   const [theySaidOpen, setTheySaidOpen] = useState(false);
+  /** What changed after switching to another profile or deleting one, so the screen never changes without saying so. */
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
   /** The "Share on their phone" sheet, opened from More (or the phone menu). */
   const [shareOpen, setShareOpen] = useState(false);
   /** The last spoken line, full screen and very large, for a person sitting opposite. */
@@ -851,16 +867,34 @@ function Screen() {
     showMemory(store, profileId);
   };
 
-  const switchTo = async (id: string) => {
+  /** After a switch or a delete the menu has closed and the screen has changed under the person: focus goes to the menu button (not the type box, which would open the keyboard), so keys and a switch start from a known place. */
+  const focusMenuButton = () => {
+    let left = 60;
+    const look = () => {
+      const button = document.querySelector<HTMLElement>("[data-scan-menu-button]");
+      if (button) button.focus({ preventScroll: true });
+      else if (--left > 0) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  };
+
+  const switchTo = async (id: string, said?: (name: string) => string) => {
     if (!registry) return;
     await registry.setActive(id);
     const store = await openProfileMemory(registry, id);
     // Only once the new profile has opened, before anything can be spoken for it; the
     // current-voice effect keeps it in step afterwards.
-    setCurrentVoice(profileVoice(registry.active()));
+    const profile = registry.active();
+    setCurrentVoice(profileVoice(profile));
     setDemo(null);
     bumpProfiles();
     showMemory(store, id);
+    // The screen has changed to someone else's notes: say whose, where it can be read (and heard).
+    const name = profile?.name ?? "this profile";
+    const text = said ? said(name) : `Now using ${name}.`;
+    setProfileNotice(text);
+    announce(text);
+    focusMenuButton();
   };
 
   const startDemo = async (persona: Persona) => {
@@ -995,8 +1029,8 @@ function Screen() {
     discardSession();
     bumpProfiles();
     const next = registry.active();
+    if (next) return switchTo(next.id, (now) => `Deleted ${active.name}. Now using ${now}.`);
     announce(`Deleted ${active.name}`);
-    if (next) return switchTo(next.id);
     client?.cancel();
     if (state.speaking) stop();
     dispatch({ type: "reset" });
@@ -1084,7 +1118,20 @@ function Screen() {
   const listen = (
     <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
   );
-  const openTheySaid = () => setTheySaidOpen(true);
+  /** Words was open when "They said" was opened: it is put away (two ways of typing at once is one too many) and comes back when "They said" closes. */
+  const wordsPutAway = useRef(false);
+  const openTheySaid = () => {
+    if (words.open) {
+      wordsPutAway.current = true;
+      words.toggle();
+    }
+    setTheySaidOpen(true);
+  };
+  useEffect(() => {
+    if (theySaidOpen || !wordsPutAway.current) return;
+    wordsPutAway.current = false;
+    if (!words.open) words.toggle();
+  }, [theySaidOpen, words]);
   /** Settings, scrolled to the Research study section (it is there a frame after the panel opens). */
   const openResearch = () => {
     setSettingsOpen(true);
@@ -1122,6 +1169,17 @@ function Screen() {
               <ContextChips {...contextProps} onPack={undefined} />
               {listen}
             </div>
+          ) : inConversation && side ? (
+            // On its side there is room in the first row for Where and who and Listen, so the bar is one row and the screen is for the conversation.
+            <>
+              {emergencyButton}
+              <div className="flex min-w-0 flex-1 basis-60 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <ContextButton {...contextProps} />
+                </div>
+                {listen}
+              </div>
+            </>
           ) : (
             // Next to the mark, in the bar's first row, which holds only the mark, Stop, this and the menu, so it is one row with or without Stop.
             emergencyButton
@@ -1169,7 +1227,7 @@ function Screen() {
           </>
         }
         below={
-          inConversation && !roomy ? (
+          inConversation && !roomy && !side ? (
             <div className="typing-hide flex items-start gap-2 px-4 pb-3 [html[data-tight]_&]:pb-2 [html[data-large-text]_&]:px-2">
               <div className="min-w-0 flex-1">
                 <ContextButton {...contextProps} />
@@ -1237,11 +1295,13 @@ function Screen() {
               onSkip={capacity.skipCheckIn}
             />
           )}
+          {demo && inConversation && !roomy && !largeText && <DemoStrip name={demo.name} />}
           {unsavedNotice && <Notice text={unsavedNotice} autoHideMs={UNSAVED_NOTICE_MS} onDismiss={() => setUnsavedDismissed(true)} />}
           {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
+          {profileNotice && <Notice text={profileNotice} autoHideMs={PROFILE_NOTICE_MS} onDismiss={() => setProfileNotice(null)} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
           {/* Offline, one banner names what still works; the replies-offline notice is for a service that is down while you are online. */}
-          {!online && <Notice text={NO_INTERNET_NOTICE} />}
+          {!online && <Notice text={`${NO_INTERNET_NOTICE} ${REPLIES_PAUSED}`} />}
           {online && replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
         </div>
         {view === "setup" && (
@@ -1440,7 +1500,7 @@ function Screen() {
           </div>
         )}
         {/* From 1024 px two columns: the thread on the left (about 60%), the reply tray on the right (40%, at most 520 px). Below, one column with the tray docked to the bottom. */}
-        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:max-w-[80rem] lg:flex-row lg:gap-6 lg:pb-4 min-[72rem]:max-w-[min(80rem,calc(100%-13rem))]" hidden={conversationHidden || (runningScript !== null && scriptStepping)}>
+        <div className="mx-auto flex min-h-0 w-full max-w-[54rem] flex-1 flex-col gap-3 px-4 pt-3 lg:max-w-[80rem] lg:flex-row lg:gap-6 lg:pb-4 [html[data-side]_&]:flex-row [html[data-side]_&]:gap-4 [html[data-side]_&]:pb-2 min-[72rem]:max-w-[min(80rem,calc(100%-13rem))]" hidden={conversationHidden || (runningScript !== null && scriptStepping)}>
           <Thread
             turns={state.turns}
             partnerName={partnerName}
@@ -1454,7 +1514,7 @@ function Screen() {
               speak(turn.text, { quick: true, savePhrase: false });
             }}
             onStop={stop}
-            onNewConversation={wide ? newConversation : undefined}
+            onNewConversation={wide && !side ? newConversation : undefined}
             captionSize={settings.captionSize}
           />
           <Tray>
@@ -1471,9 +1531,10 @@ function Screen() {
               onStop={stop}
               onPrefetch={(text) => voice?.prepareReply(text)}
               aside={<ReactionBar reactions={reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
+              unavailable={!online || replyService === "offline"}
+              above={<HeldCue line={asking} />}
               below={
                 <>
-                  <HeldCue line={asking} />
                   <PhraseRow phrases={quickPhrases} onSpeak={(text) => speak(text, { quick: true })} />
                   <PackPhrases packId={packId} onSpeak={(text) => speak(text, { quick: true })} />
                 </>

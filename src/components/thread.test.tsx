@@ -106,24 +106,26 @@ describe("Thread", () => {
     expect(screen.queryByRole("button", { name: "Newest" })).toBeNull();
   });
 
-  it("keeps their latest line in view when your reply after it would push it off the top", () => {
+  it("keeps their latest line at the top while nothing of yours is after it, and shows your line once you have spoken", () => {
     const { rerender } = render(<Thread turns={turns.slice(0, 1)} partnerName="Sam" />);
     const list = screen.getByRole("list", { name: "Conversation lines" });
     const top = fakeScroll(list);
-    // Their line starts 500 px down the thread; the thread shows 200 px at a time.
+    // Their line starts 500 px down the thread and is taller than the 200 px it shows.
     list.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
     const theirs = () => screen.getAllByRole("listitem")[0];
     theirs().getBoundingClientRect = () => ({ top: 100 + 500 - top.get() }) as DOMRect;
+    Object.defineProperty(theirs(), "offsetHeight", { configurable: true, get: () => 400 });
 
-    rerender(<Thread turns={turns} partnerName="Sam" />);
-    // Scrolled to the top of their line, not to the end where only your bubble would show.
+    rerender(<Thread turns={[{ ...turns[0], text: "What size would you like?" }]} partnerName="Sam" />);
+    // Read from its first word.
     expect(top.get()).toBeLessThanOrEqual(500);
     expect(top.get()).toBeGreaterThan(450);
-    // Your line is below, so Newest is offered to reach it.
-    act(() => list.dispatchEvent(new Event("scroll")));
-    expect(screen.getByRole("button", { name: "Newest" })).toBeInTheDocument();
 
-    // It still counts as following: when they speak again, their new line is the newest, so follow to the end.
+    // You answer: what you said is on the screen (the end), not hidden below their line.
+    rerender(<Thread turns={[{ ...turns[0], text: "What size would you like?" }, turns[1]]} partnerName="Sam" />);
+    expect(top.get()).toBe(1000);
+
+    // They speak again, so their new line is the newest: follow to the end.
     rerender(<Thread turns={[...turns, { id: "3", speaker: "partner", text: "Hot or iced?", at: 3 }]} partnerName="Sam" />);
     expect(top.get()).toBe(1000);
   });

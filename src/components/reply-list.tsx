@@ -34,15 +34,19 @@ interface Props {
   onPrefetch?: (text: string) => void;
   /** Shown to the right of the cue light (quick reactions). */
   aside?: ReactNode;
-  /** Shown under the cue row (your phrases). */
+  /** Shown between the cue row and the replies (a held health question): it names what will not be answered, so it comes before them. */
+  above?: ReactNode;
+  /** Shown under the replies (your phrases), so the replies are the first thing under the cue light. */
   below?: ReactNode;
+  /** Replies cannot come right now (no internet, or the reply service is down): the empty list says what to do instead. */
+  unavailable?: boolean;
   /** How many replies there is room for (the capacity mode's option count). */
   slots?: number;
   /** The smallest tap target, in px (the capacity mode's target size). */
   targetPx?: number;
 }
 
-export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies: arrived, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, below, slots = SLOTS, targetPx = 44 }, ref) {
+export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies: arrived, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, above, below, unavailable = false, slots = SLOTS, targetPx = 44 }, ref) {
   // While a switch's highlight is in the replies they stay as they were: new ones wait until it moves on, so a press never lands on a different reply.
   const holding = useScanHolding("replies");
   const [held, setHeld] = useState<Reply[] | null>(null);
@@ -106,9 +110,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
           </ScanRegion>
         </div>
       </div>
-      <ScanRegion group="replies" order={101}>
-        {below}
-      </ScanRegion>
+      {above}
       {replies.length === 0 && status === "thinking" ? (
         // One thinking state: the same three rows the replies will fill (so nothing jumps), still, and one plain line saying what is going on. The instruction below is for when nothing is on its way.
         <div className="flex flex-col gap-3" data-thinking>
@@ -117,16 +119,21 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
           </p>
           <ol aria-hidden="true" className="flex flex-col gap-3">
             {Array.from({ length: slots }, (_, i) => (
-              <li key={i} className="min-h-16 rounded-card border-2 border-dashed border-edge bg-ground max-sm:[html[data-tight]_&]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
+              <li key={i} className="min-h-16 rounded-card border-2 border-dashed border-edge-strong bg-ground motion-safe:animate-pulse max-sm:[html[data-tight]_&]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
             ))}
           </ol>
         </div>
       ) : replies.length === 0 ? (
-        // min-h: three 4rem slots and the gaps between them.
-        <div className={`text-body text-muted ${reserve ? "min-h-[13.5rem] max-sm:[html[data-tight]_&]:min-h-[12rem] sm:min-h-[15rem]" : "max-sm:[html[data-tight]_&]:hidden"}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>
-          <p>Replies show up here when someone talks to you, or as you type.</p>
-          {/* Said once, here, rather than as a banner over the first screen (UX2-F15). */}
-          {!reserve && <p className="mt-2 text-label">Add or change notes about you any time from the profile menu.</p>}
+        // Room for three rows is kept from 640 px up (nothing jumps as replies come); a phone gives the room to the thread instead.
+        <div className={`text-body text-muted ${reserve ? "sm:min-h-[15rem]" : "max-sm:[html[data-tight]_&]:hidden"}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>
+          {unavailable ? (
+            <p role="status" className="text-ink">
+              Replies can&apos;t load right now. Type your answer, or tap a phrase.
+            </p>
+          ) : (
+            // Said once, here, rather than as a banner over the first screen (UX2-F15). The thread above says what to do first.
+            !reserve && <p className="text-label">Add or change notes about you any time from the profile menu.</p>
+          )}
         </div>
       ) : (
         <ol
@@ -154,7 +161,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                   onFocus={() => onPrefetch?.(reply.text)}
                   style={rowStyle}
                   className={`reply-in flex min-h-16 max-sm:[html[data-tight]_&]:min-h-14 sm:min-h-[4.5rem] w-full items-center ${hand ? "gap-2" : "gap-4"} rounded-card border-2 py-3 text-left ${hand ? "px-3" : "px-4"} transition-[border-color,background-color,transform] duration-150 active:translate-y-px ${
-                    isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge bg-raised text-ink shadow-lift hover:border-ink/50"
+                    isSpeaking ? "border-ink bg-cue text-on-cue" : "border-edge-strong bg-raised text-ink shadow-lift hover:border-ink"
                   }`}
                 >
                   <span
@@ -181,10 +188,13 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
             );
           })}
           {Array.from({ length: Math.max(0, slots - replies.length) }, (_, i) => (
-            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 max-sm:[html[data-tight]_&]:min-h-14 sm:min-h-[4.5rem]" style={rowStyle} />
+            <li key={`slot-${i}`} aria-hidden="true" className="min-h-16 max-sm:hidden sm:min-h-[4.5rem]" style={rowStyle} />
           ))}
         </ol>
       )}
+      <ScanRegion group="replies" order={101}>
+        {below}
+      </ScanRegion>
     </section>
   );
 });
