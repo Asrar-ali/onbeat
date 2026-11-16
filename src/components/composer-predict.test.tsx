@@ -31,11 +31,11 @@ describe("Composer with suggestions", () => {
     const box = screen.getByRole("textbox") as HTMLTextAreaElement;
     expect([box.selectionStart, box.selectionEnd]).toEqual([8, 8]);
   });
-  it("adds a row of its own height with the first letter, and none for an empty box", () => {
+  it("shows a row of its own height only while there is something to suggest (an empty one is kept, unseen, for a box in use)", () => {
     const { container, rerender } = render(<Composer {...base} value="" predictions={null} />);
-    expect(container.querySelector(".min-h-12.items-center")).toBeNull();
-    rerender(<Composer {...base} value="w" predictions={null} />);
-    expect(container.querySelector(".min-h-12.items-center")).not.toBeNull();
+    expect(container.querySelector(".min-h-12.items-center.flex")).toBeNull();
+    rerender(<Composer {...base} value="w" predictions={chip} />);
+    expect(container.querySelector(".min-h-12.items-center.flex")).not.toBeNull();
   });
   it("has no row when suggestions are off", () => {
     const { container } = render(<Composer {...base} value="w" />);

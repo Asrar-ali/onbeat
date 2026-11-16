@@ -14,8 +14,8 @@ export function TheySaidButton({ onOpen, compact = false, dense = false }: { onO
       // Focus stays in "Type a reply" until the click lands: on phones, leaving it brings the reactions back
       // and moves this button between mouse down and up.
       onMouseDown={(e) => e.preventDefault()}
-      className={`flex ${dense ? "min-h-12" : "min-h-14"} shrink-0 items-center gap-2 rounded-control border-2 border-edge bg-raised text-label font-bold text-muted transition-[border-color] duration-150 hover:border-ink ${
-        compact ? "w-14 justify-center" : "px-4"
+      className={`flex ${dense ? "min-h-12" : "min-h-14"} shrink-0 items-center gap-2 rounded-control border-2 border-edge-strong bg-raised text-label font-bold text-ink shadow-lift transition-[border-color] duration-150 hover:border-ink ${
+        compact ? "w-14 justify-center" : "px-4 max-[24rem]:px-2.5"
       }`}
     >
       <Plus aria-hidden="true" size={compact ? 22 : 18} weight="bold" />
@@ -54,14 +54,12 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
         onClose();
       }}
     >
+      {/* The same two rows as the type row (a label row with the small button, then the box with the big one), so swapping them moves nothing, and the box keeps the whole width beside Add even at 320 px. */}
       {/* typing-quiet: on short screens this label and the type box's are not shown (globals.css), so swapping them moves nothing. */}
-      {/* As tall as the type row's button row, so swapping this form for the type row moves nothing: not the replies above, not a pixel (the tray would otherwise scroll to keep the focused box clear). */}
-      <div className="flex min-h-12 items-center">
-        <label htmlFor="partner-input" className="typing-quiet text-label font-bold text-partner">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
+        <label htmlFor="partner-input" className="typing-quiet col-start-1 row-start-1 text-label font-bold text-partner">
           What they said
         </label>
-      </div>
-      <div className="flex flex-wrap gap-3">
         <input
           ref={(node) => {
             own.current = node;
@@ -72,15 +70,15 @@ export function TheySaidForm({ onSubmit, onClose }: { onSubmit: (text: string) =
           name="partner"
           type="text"
           autoComplete="off"
-          placeholder="Type what the other person said…"
+          placeholder="Type what they said…"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="min-h-14 min-w-0 flex-1 basis-0 rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted"
+          className="col-start-1 row-start-2 min-h-14 min-w-0 rounded-control border-2 border-muted bg-raised px-4 text-body text-ink placeholder:text-muted"
         />
-        <Selectable group="composer" order={1} type="submit" className="min-h-14 rounded-control border-2 border-partner bg-partner px-5 text-body font-bold text-ground">
+        <Selectable group="composer" order={1} type="submit" className="col-start-2 row-start-2 min-h-14 rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground shadow-lift transition-[transform] duration-150 active:translate-y-px">
           Add
         </Selectable>
-        <Selectable group="composer" order={2} onSelect={() => onClose()} className="min-h-14 rounded-control border-2 border-edge bg-raised px-5 text-body font-bold">
+        <Selectable group="composer" order={2} onSelect={() => onClose()} className="col-start-2 row-start-1 min-h-12 justify-self-end rounded-control border-2 border-edge-strong bg-raised px-5 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink">
           Cancel
         </Selectable>
       </div>
