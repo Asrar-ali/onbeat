@@ -84,7 +84,7 @@ import { Composer } from "./composer";
 import { usePredict } from "@/lib/predict/use-predict";
 import { usePredictOn } from "@/lib/predict/setting";
 import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
-import { DemoChip, DemoStrip } from "./demo-chip";
+import { DemoChip, DemoStrip, useIsLargeText } from "./demo-chip";
 import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
@@ -189,6 +189,7 @@ function Screen() {
   const [state, dispatch] = useReducer(conversationReducer, initialConversation);
   // Short for its text size (a small phone, a phone with the keyboard up, larger text): lets the layout give the replies the room.
   useTightScreen();
+  const largeText = useIsLargeText();
   const wide = useMedia(WIDE);
   const online = useOnline();
   /** Room at each side of the conversation column: the emergency button and the situation sit there. */
@@ -1294,7 +1295,7 @@ function Screen() {
               onSkip={capacity.skipCheckIn}
             />
           )}
-          {demo && inConversation && !roomy && <DemoStrip name={demo.name} />}
+          {demo && inConversation && !roomy && !largeText && <DemoStrip name={demo.name} />}
           {unsavedNotice && <Notice text={unsavedNotice} autoHideMs={UNSAVED_NOTICE_MS} onDismiss={() => setUnsavedDismissed(true)} />}
           {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
           {profileNotice && <Notice text={profileNotice} autoHideMs={PROFILE_NOTICE_MS} onDismiss={() => setProfileNotice(null)} />}

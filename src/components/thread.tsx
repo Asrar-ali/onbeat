@@ -312,7 +312,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                 onClick={toNewest}
                 aria-label="Newest"
                 title="Newest"
-                className="absolute right-1 bottom-2 [html[data-large-text]_&]:static [html[data-large-text]_&]:mt-1 [html[data-large-text]_&]:self-end grid size-12 place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
+                className="absolute right-1 bottom-2 [html[data-large-text]_&]:static [html[data-large-text]_&]:mt-1 [html[data-large-text]_&]:size-[44px] [html[data-large-text]_&]:self-end grid size-12 place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
               >
                 <ArrowDown aria-hidden="true" size={22} weight="bold" />
               </button>

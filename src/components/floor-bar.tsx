@@ -32,7 +32,8 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
   const taken = new Set(duplicatesOf.map(plain));
   const lines = FLOOR_LINES[tone].filter((line, i) => i === 0 || !taken.has(plain(line)));
   return (
-    <div role="group" aria-label="Say right away" className={`flex flex-wrap ${chipGap}`}>
+    // 10 px between lines on a phone, 12 px on a tablet: a tap in the gap must not speak a line. From 1024 px (a mouse, a narrow column) it is 6 px, which "Did you mean?" relies on (input.spec).
+    <div role="group" aria-label="Say right away" className={`flex flex-wrap ${chipGap} lg:gap-1.5`}>
       {lines.map((line, i) => (
         <Selectable
           key={line}

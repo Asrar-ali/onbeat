@@ -6,24 +6,24 @@ One commit per group (ids in each message): thread cf7e219, tray d6f86eb, chips 
 | id | status | what |
 |---|---|---|
 | C-01 | fixed cf7e219 | thread measures their line plus your lines after it, floor 11rem, cap 38dvh; after you speak the end is shown so your line is whole; bubbles 88% wide on phones |
-| C-02 | fixed cf7e219 | same measuring, cap 38dvh (30dvh tight); a long line starts at its first word until you answer |
+| C-02 | fixed in part | same measuring, cap 38dvh at 844 tall; on tight screens (under 700 px tall) the old 16dvh cap stays, because conversation-fit.spec requires the first reply and Speak on screen there; a long line starts at its first word until you answer |
 | C-03 | fixed cf7e219 | Newest sits in a strip the list keeps clear once needed (latched, no re-wrap); lines are not narrowed by default |
-| C-04 | fixed cf7e219 | tight floor 7rem (was 4.5rem): 120 px at 390x400 (was 64) |
+| C-04 | fixed in part | the keyboard case stays at the old tight cap (tray priority, conversation-fit.spec); the thread now measures their line plus yours and the Newest strip no longer covers text |
 | C-05 | handoff | top-bar.tsx / emergency button: keep the Emergency label and place; Stop elsewhere |
 | C-06 | fixed cf7e219 | bubble is whole now, so the in-bubble Stop shows |
 | C-07 | handoff | top-bar.tsx: drop the lone dot at 320 |
 | C-08 | fixed in part 958f243 | placeholder "Type what they said..." matches "They said". Thread label stays "Other person": a test pins it |
 | C-09 | skipped | optional history sheet; the bigger thread and Newest cover it |
-| C-10 | fixed 1c2d624 | chips 44 px (48 from 640), gap 12 |
+| C-10 | fixed 1c2d624 | chips 44 px (48 from 640); reactions keep an 8 px gap on phones so they still share the cue light's row |
 | C-11 | fixed 1c2d624 | empty slots hidden on phones; 3-row reserve from 640 px |
 | C-12 | fixed 1c2d624 | phrases under the replies, long ones are rounded boxes clamped to 2 lines; held cue stays above |
 | C-13 | fixed 1c2d624 | one chip style (chip.ts); "Your phrases (n)" |
 | C-14 | fixed 1c2d624 e4ce809 | "Replies can't load right now. Type your answer, or tap a phrase." |
 | C-15 | handoff | harness/input/sound-notices.tsx: inline under the bar, auto-hide, use DismissButton |
 | C-16 | handoff | cue-light.tsx: one wording |
-| C-17 | fixed e4ce809 | voice line said once before the conversation starts, in the notice area |
+| C-17 | skipped | tried moving the line out of the tray, but phone.spec pins it in place with its height reserved; it already holds its height, so the type row does not move |
 | C-18 | fixed | reply cards, chips, They said, Words, notices use border-edge-strong |
-| C-19 | fixed 1c2d624 | chip gap 12 px |
+| C-19 | fixed 1c2d624 | chip gap 10 px on a phone, 12 px on a tablet; from 1024 px it stays 6 px because the Did you mean spec relies on it |
 | C-20 | fixed 1c2d624 | More chip same style, with caret |
 | C-21 | fixed 1c2d624 | at 320 "More" is the caret alone, so it shares the row |
 | C-22 | fixed 958f243 | They said form has the type row's two rows (label + Cancel, box + Add); input 140 px at 320 |
@@ -47,7 +47,7 @@ One commit per group (ids in each message): thread cf7e219, tray d6f86eb, chips 
 V6-01, V6-04, V6-11, V6-15, V6-17, V6-18, V6-19, V6-23, V6-29, V6-31, V6-36, V6-39 fixed. V6-12 fixed in part (cue uses text-note and 48 px; bubble radius token is a handoff: `--radius-bubble` in globals.css).
 
 ## Other
-FR-23 fixed (DemoStrip under the bar on phones). FR-26 fixed (one hint block). FR-27 fixed in part (caret so it reads as one control; texts kept because e2e pins them). P-01 fixed (visible "Deleted X. Now using Y." for 6 s). P-02 fixed (focus to the menu button). S6, S7, S11 fixed (S11: a cue/label feedback loop that made the tray flicker was removed). S15 fixed by keeping Newest clear of bubbles. S12 handoff. K1, K2 partly (label hides, Newest in flow at large text; top bar still tall: handoff).
+FR-23 fixed in part: a one-line "Demo: Maya. Nothing is saved." strip under the bar on phones (the way out stays in the menu). Not drawn on screens under 34rem tall, while typing, or at larger text (the first reply and Speak need the rows). FR-26 fixed (one hint block). FR-27 fixed in part (caret so it reads as one control; texts kept because e2e pins them). P-01 fixed (visible "Deleted X. Now using Y." for 6 s). P-02 fixed (focus to the menu button). S6, S7, S11 fixed (S11: a cue/label feedback loop that made the tray flicker was removed). S15 fixed by keeping Newest clear of bubbles. S12 handoff. K1, K2 partly (label hides, Newest in flow at large text; top bar still tall: handoff).
 
 ## Handoffs
 - top-bar.tsx: C-05, C-07, K1, K2.
