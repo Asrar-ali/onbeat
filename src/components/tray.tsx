@@ -74,7 +74,8 @@ export function TrayComposer({ children }: { children: ReactNode }) {
           // Brings the first reply to the top of what shows above the type row; the replies after it are a scroll further.
           tray?.querySelector<HTMLElement>("#replies ol button")?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
         }}
-        className="absolute -top-14 right-3 flex min-h-12 items-center gap-2 rounded-full border-2 border-ground bg-ink px-4 text-note font-bold text-ground shadow-lift lg:hidden"
+        // Pixel sizes on purpose: the cue sits over the strip above the type row, which does not grow with the text size, so a size in rem would grow out of the tray at large text (conversation-fit.spec at 200%).
+        className="absolute -top-[52px] right-3 flex h-[44px] items-center gap-2 rounded-full border-2 border-ground bg-ink px-4 text-note font-bold text-ground shadow-lift lg:hidden"
       >
         <ArrowDown aria-hidden="true" size={18} weight="bold" />
         More replies

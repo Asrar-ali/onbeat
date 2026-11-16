@@ -246,7 +246,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               // A tab stop, so keyboard users can scroll back through earlier lines with the arrow keys.
               tabIndex={0}
               aria-label="Conversation lines"
-              className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pl-1 pb-3 ${strip ? "pr-14 [html[data-large-text]_&]:pr-1" : "pr-1"} ${clipped ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]" : ""}`}
+              className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pl-1 pb-3 ${strip ? "pr-14" : "pr-1"} ${clipped ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]" : ""}`}
             >
               {turns.map((t) =>
                 t.speaker === "partner" ? (
@@ -312,7 +312,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                 onClick={toNewest}
                 aria-label="Newest"
                 title="Newest"
-                className="absolute right-1 bottom-2 [html[data-large-text]_&]:static [html[data-large-text]_&]:mt-1 [html[data-large-text]_&]:size-[44px] [html[data-large-text]_&]:self-end grid size-12 place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
+                className="absolute right-1 bottom-2 grid size-12 place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
               >
                 <ArrowDown aria-hidden="true" size={22} weight="bold" />
               </button>
