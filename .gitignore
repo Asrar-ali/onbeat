@@ -49,3 +49,6 @@ Thumbs.db
 
 .vercel
 .env*
+
+# ONNX runtime copied from node_modules by scripts/copy-ort.mjs
+public/ort/

@@ -17,7 +17,8 @@ describe("security headers", () => {
   it("lets the model runtime work without allowing eval in production", () => {
     const script = directive(csp(), "script-src");
     expect(script).toContain("'wasm-unsafe-eval'");
-    expect(script).toContain("https://cdn.jsdelivr.net");
+    // The ONNX runtime is served from our own origin (public/ort); no CDN is allowed to run scripts.
+    expect(script).not.toContain("jsdelivr");
     expect(script).not.toContain("'unsafe-eval'");
     expect(directive(csp(true), "script-src")).toContain("'unsafe-eval'");
   });
@@ -30,7 +31,8 @@ describe("security headers", () => {
 
   it("connects to its own origin and the model hosts only", () => {
     const connect = directive(csp(), "connect-src");
-    expect(connect).toEqual(expect.arrayContaining(["'self'", "https://huggingface.co", "https://*.hf.co", "https://cdn.jsdelivr.net"]));
+    expect(connect).toEqual(expect.arrayContaining(["'self'", "https://huggingface.co", "https://*.hf.co"])); 
+    expect(connect.join(" ")).not.toContain("jsdelivr");
     expect(connect).not.toContain("*");
     expect(connect).not.toContain("https:");
   });

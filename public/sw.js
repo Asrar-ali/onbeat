@@ -118,10 +118,22 @@ async function cacheFirst(event) {
   const request = event.request;
   const cache = await caches.open(STATIC_CACHE);
   const hit = await cache.match(request, MATCH);
-  if (hit) return hit;
+  if (hit) return forWorker(request, hit);
   const response = await fetch(request);
   event.waitUntil(keep(STATIC_CACHE, request, response));
   return response;
+}
+
+/**
+ * A worker script's address carries its settings after a "#" (Next's worker bootstrap reads them from
+ * location.hash), and the cache ignores that part when matching. A stored answer would arrive with the
+ * address it was stored under, so every worker would start with the first one's settings: the speech
+ * worker came up as the memory-search worker. A copy made here has no address of its own, so the page's
+ * request address (with its own settings) is the one the worker gets.
+ */
+function forWorker(request, response) {
+  if (request.destination !== "worker" && request.destination !== "sharedworker") return response;
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
 async function cacheThenRefresh(event) {

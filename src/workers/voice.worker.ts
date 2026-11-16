@@ -1,5 +1,9 @@
 import { KokoroTTS } from "kokoro-js";
+import { serveRuntimeLocally } from "@/lib/ort-paths";
 import type { VoiceWorkerMessage, VoiceWorkerRequest } from "@/lib/voice/messages";
+
+// kokoro-js runs on the same transformers.js, so it shares the runtime setting.
+serveRuntimeLocally();
 
 const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 let tts: Promise<KokoroTTS> | null = null;

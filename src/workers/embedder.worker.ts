@@ -1,6 +1,8 @@
+import { serveRuntimeLocally } from "@/lib/ort-paths";
 import { env, pipeline, type FeatureExtractionPipeline } from "@huggingface/transformers";
 
 env.allowLocalModels = false;
+serveRuntimeLocally();
 
 // pipeline()'s overloads are too complex for TypeScript here; narrow them.
 type Factory = (

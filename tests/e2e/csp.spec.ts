@@ -37,7 +37,18 @@ test("the policy is sent on pages, scripts and the API", async ({ page, request 
   expect(res.headers()["permissions-policy"]).toContain("microphone=(self)");
   expect(res.headers()["cross-origin-embedder-policy"]).toBe("credentialless");
   expect(res.headers()["strict-transport-security"]).toMatch(/max-age=/);
+  // The ONNX runtime comes from this origin (public/ort), so no CDN is allowed to run scripts.
+  expect(csp).not.toContain("jsdelivr");
   void page;
+});
+
+test("the ONNX runtime the models start from is served by the app itself", async ({ request }) => {
+  const loader = await request.get("/ort/ort-wasm-simd-threaded.jsep.mjs", { headers: addresses() });
+  expect(loader.status()).toBe(200);
+  expect(loader.headers()["content-type"]).toMatch(/javascript/);
+  const wasm = await request.get("/ort/ort-wasm-simd-threaded.jsep.wasm", { headers: addresses() });
+  expect(wasm.status()).toBe(200);
+  expect(wasm.headers()["content-type"]).toBe("application/wasm");
 });
 
 test("no screen is blocked by the policy: main, Settings, Words, the partner page", async ({ page, browser, baseURL }) => {

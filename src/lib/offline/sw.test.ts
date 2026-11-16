@@ -7,7 +7,7 @@ const source = readFileSync(fileURLToPath(new URL("../../../public/sw.js", impor
 const ORIGIN = "https://onbeat.test";
 
 type Listener = (event: Record<string, unknown>) => void;
-type FakeRequest = { url: string; method: string; mode: string; headers: Headers };
+type FakeRequest = { url: string; method: string; mode: string; headers: Headers; destination?: string };
 
 /** A response as the worker sees one from the network: same-origin, so type "basic". */
 function reply(body: string, init: ResponseInit & { type?: ResponseType } = {}): Response {
@@ -228,6 +228,27 @@ describe("service worker: static files", () => {
     const again = sw.request(get("/_next/static/chunks/app-1a2b.js"));
     expect(await (await again.response).text()).toBe("console.log(1)");
     expect(sw.calls).toHaveLength(1);
+  });
+
+  it("hands a stored worker script back without the address it was stored under", async () => {
+    // Next's worker bootstrap reads its settings from location.hash, and a worker's location is its response's address.
+    // The cache ignores the "#..." part when matching, so a stored answer would give every worker the first one's settings
+    // (seen live: the speech worker started as the memory-search worker).
+    const withUrl = (res: Response, url: string): Response => {
+      Object.defineProperty(res, "url", { value: url });
+      const clone = res.clone.bind(res);
+      Object.defineProperty(res, "clone", { value: () => withUrl(clone(), url) });
+      return res;
+    };
+    const sw = startWorker(() => withUrl(reply("importScripts()", { headers: { "content-type": "text/javascript" } }), ORIGIN + "/_next/static/chunks/w.js#params=first"));
+    const worker = { ...get("/_next/static/chunks/w.js#params=second", "same-origin"), destination: "worker" };
+    await load(sw, worker);
+    const again = await load(sw, worker);
+    expect(await again.text()).toBe("importScripts()");
+    expect(again.url).toBe("");
+    // A script on a page keeps what it was stored with.
+    const script = await load(sw, { ...get("/_next/static/chunks/w.js", "no-cors"), destination: "script" });
+    expect(script.url).toContain("#params=first");
   });
 
   it("keeps working for those files with the network off", async () => {
