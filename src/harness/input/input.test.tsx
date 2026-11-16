@@ -211,6 +211,43 @@ describe("auto scanning", () => {
 describe("scanning the rest of the screen", () => {
   beforeEach(() => setScanMode("step"));
 
+  it("arrow right and down move on like Space, and arrow left and up are left alone", () => {
+    switchUser(
+      <>
+        {list()}
+        <FloorBar tone="polite" onSay={vi.fn()} />
+        {composer()}
+      </>,
+    );
+    const where = () => screen.getByRole("status").textContent;
+    expect(where()).toBe("Replies");
+    key("ArrowRight");
+    expect(where()).toBe("Quick phrases");
+    key("ArrowDown");
+    expect(where()).toBe("Words");
+    const up = new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true });
+    act(() => void window.dispatchEvent(up));
+    expect(up.defaultPrevented).toBe(false);
+    expect(where()).toBe("Words");
+  });
+
+  it("never takes arrow keys from a text box or a radio group", () => {
+    switchUser(
+      <>
+        {list()}
+        <input aria-label="Name" />
+        <input type="radio" aria-label="Pick" />
+      </>,
+    );
+    for (const label of ["Name", "Pick"]) {
+      const el = screen.getByLabelText(label);
+      el.focus();
+      const ev = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+      act(() => void el.dispatchEvent(ev));
+      expect(ev.defaultPrevented).toBe(false);
+    }
+  });
+
   it("scans the type row and the top bar after the replies and quick lines", () => {
     switchUser(
       <>
@@ -223,9 +260,9 @@ describe("scanning the rest of the screen", () => {
     const where = () => screen.getByRole("status").textContent;
     expect(where()).toBe("Replies");
     key(" ");
-    expect(where()).toBe("Floor lines");
+    expect(where()).toBe("Quick phrases");
     key(" ");
-    expect(where()).toBe("Type a reply");
+    expect(where()).toBe("Words");
     key(" ");
     expect(where()).toBe("Top bar: Settings");
   });
@@ -337,7 +374,7 @@ describe("scanning the rest of the screen", () => {
   it("choosing the type box with the switch goes into it, and typing keys still type", () => {
     switchUser(composer());
     key(" ");
-    expect(screen.getByRole("status")).toHaveTextContent("Type a reply");
+    expect(screen.getByRole("status")).toHaveTextContent("Words");
     key("Enter");
     key("Enter");
     const box = screen.getByLabelText("Type a reply");

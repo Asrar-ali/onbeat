@@ -84,7 +84,7 @@ describe("PartnerView", () => {
     await setup();
     await push({ t: "spoken", text: "My left knee.", at: 1 }, "1");
     await push({ t: "spoken", text: "Since Tuesday.", at: 2 }, "2");
-    const replies = screen.getByRole("log", { name: "What they say back" });
+    const replies = screen.getByRole("log", { name: "The conversation" });
     expect(within(replies).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["My left knee.", "Since Tuesday."]);
   });
 
@@ -204,7 +204,7 @@ describe("PartnerView", () => {
     expect(fake.connections).toHaveLength(2);
     expect(fake.last.headers["last-event-id"]).toBe("5");
     await push({ t: "spoken", text: "two", at: 2 }, "6");
-    expect(within(screen.getByRole("log", { name: "What they say back" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["one", "two"]);
+    expect(within(screen.getByRole("log", { name: "The conversation" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["one", "two"]);
   });
 
   it("while paused the box is read-only with the reason, Send is off and the typed text stays", async () => {
@@ -257,7 +257,7 @@ describe("PartnerView says who is sharing", () => {
   it("names the sharer in the heading and speaks from the reader's side", async () => {
     await named();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Raj is sharing this conversation with you.");
-    expect(screen.getByRole("heading", { name: "What Raj says back" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "The conversation" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "What you said" })).toBeInTheDocument();
     expect(screen.getByText("What Raj's phone heard you say.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Type to Raj" })).toBeInTheDocument();
@@ -282,7 +282,7 @@ describe("PartnerView says who is sharing", () => {
     await push({ t: "spoken", text: "My left knee.", at: 1 }, "1");
     type("Show me where");
     await send();
-    const items = within(screen.getByRole("log", { name: "What Raj says back" })).getAllByRole("listitem");
+    const items = within(screen.getByRole("log", { name: "The conversation" })).getAllByRole("listitem");
     expect(items[0].className).toContain("self-start");
     expect(items[1].className).toContain("self-end");
     expect(items[1]).toHaveTextContent("Show me where");

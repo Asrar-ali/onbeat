@@ -31,6 +31,8 @@ function visibleText(node: Node): string {
   return [...node.childNodes].map(visibleText).join(" ");
 }
 
+const clean = (t: string) => t.replace(/\s+/g, " ").trim();
+
 /** What it is called: its accessible label, else its text. */
 export function labelOf(entry: ScanEntry): string {
   const { el, label } = entry;
@@ -39,6 +41,14 @@ export function labelOf(entry: ScanEntry): string {
   if (said) return said;
   // The button that opens the menu is named for the profile ("Lena"); a switch user needs to hear what it does.
   if (entry.group === "top" && el.hasAttribute("aria-expanded") && el.hasAttribute("aria-controls") && !/^more\b/i.test(el.getAttribute("aria-label") ?? "")) return "Menu";
+  // A radio or checkbox is named by its label (the wrapping one, else label[for]), and a radio also by its group's legend.
+  if (el instanceof HTMLInputElement && (el.type === "radio" || el.type === "checkbox")) {
+    const own = el.getAttribute("aria-label") ?? clean(el.labels?.[0] ? visibleText(el.labels[0]) : "");
+    const box = el.type === "radio" ? el.closest('fieldset, [role="group"]') : null;
+    const legendEl = box?.matches("fieldset") ? box.querySelector("legend") : box?.getAttribute("aria-labelledby") ? document.getElementById(box.getAttribute("aria-labelledby") ?? "") : null;
+    const legend = clean(legendEl?.textContent ?? "");
+    if (own) return legend && !own.startsWith(legend) ? `${legend}: ${own}` : own;
+  }
   const named = el.getAttribute("aria-label") ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent : null);
   return (named ?? visibleText(el)).replace(/\s+/g, " ").trim() || "Control";
 }

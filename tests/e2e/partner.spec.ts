@@ -75,7 +75,7 @@ test("the other person scans the code and sees captions, my lines and when I typ
   await expect(partner.getByRole("status", { name: "Typing" })).toHaveText("They are typing…");
   await page.getByLabel("Type a reply").fill("My left knee.");
   await page.getByLabel("Type a reply").press("Enter");
-  const replies = partner.getByRole("log", { name: "What they say back" });
+  const replies = partner.getByRole("log", { name: "The conversation" });
   await expect(replies.getByRole("listitem")).toHaveText(["My left knee."]);
   await expect(partner.getByRole("status", { name: "Typing" })).toBeEmpty();
 
@@ -97,7 +97,7 @@ test("off the record stops the sharing at once, and what was said meanwhile neve
   await setup(page);
   const link = await startSharing(page);
   const partner = await openPartner(browser, baseURL, link);
-  const replies = partner.getByRole("log", { name: "What they say back" });
+  const replies = partner.getByRole("log", { name: "The conversation" });
 
   await page.getByLabel("Type a reply").fill("Shared line.");
   await page.getByLabel("Type a reply").press("Enter");
@@ -144,6 +144,7 @@ test("stopping the share shows This conversation has ended on their phone", asyn
 
   await fromMore(page, "Sharing on their phone");
   await page.getByRole("dialog", { name: "Share on their phone" }).getByRole("button", { name: "Stop sharing" }).click();
+  await page.getByRole("button", { name: "Yes, stop" }).click();
   await expect(partner.getByRole("status", { name: "Connection" })).toHaveText("This conversation has ended. Thank you.");
   await expect(partner.getByLabel("Your message")).toHaveCount(0);
   await settle(partner);
@@ -197,7 +198,7 @@ test("the other person's page is clean on a phone", async ({ page, browser, base
   await expect(phone.getByRole("heading", { level: 1, name: "This conversation is being shared with you." })).toBeVisible();
   await page.getByLabel("Type a reply").fill("A reasonably long line so that the caption text has to wrap on a very narrow screen.");
   await page.getByLabel("Type a reply").press("Enter");
-  await expect(phone.getByRole("log", { name: "What they say back" }).getByRole("listitem")).toHaveCount(1);
+  await expect(phone.getByRole("log", { name: "The conversation" }).getByRole("listitem")).toHaveCount(1);
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   for (const target of [phone.getByRole("button", { name: "Send" })]) {
     const box = await target.boundingBox();
@@ -228,11 +229,11 @@ for (const size of [
     await expect(phone.getByRole("heading", { level: 1 })).toHaveText("Raj is sharing this conversation with you.");
     await page.getByLabel("Type a reply").fill("A reasonably long line so that the text has to wrap on a narrow screen.");
     await page.getByLabel("Type a reply").press("Enter");
-    await expect(phone.getByRole("log", { name: "What Raj says back" }).getByRole("listitem")).toHaveCount(1);
+    await expect(phone.getByRole("log", { name: "The conversation" }).getByRole("listitem")).toHaveCount(1);
     await phone.getByLabel("Your message").fill("Show me where it hurts?");
     await phone.getByRole("button", { name: "Send" }).click();
     await expect(phone.getByText("Sent to Raj.")).toBeVisible();
-    await expect(phone.getByRole("log", { name: "What Raj says back" }).getByRole("listitem")).toHaveCount(2);
+    await expect(phone.getByRole("log", { name: "The conversation" }).getByRole("listitem")).toHaveCount(2);
     await noSideScroll(phone);
     await settle(phone);
     expect((await new AxeBuilder({ page: phone }).withTags(WCAG).analyze()).violations).toEqual([]);
@@ -251,6 +252,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(phone.getByRole("heading", { level: 1 })).toHaveText("Raj is sharing this conversation with you.");
     await fromMore(page, "Sharing on their phone");
     await page.getByRole("dialog", { name: "Share on their phone" }).getByRole("button", { name: "Stop sharing" }).click();
+  await page.getByRole("button", { name: "Yes, stop" }).click();
     await expect(phone.getByRole("status", { name: "Connection" })).toHaveText("This conversation has ended. Thank you.");
     await expect(phone.getByRole("heading", { level: 1 })).toHaveText("Raj shared this conversation with you.");
     await expect(phone.getByRole("region", { name: /Tips for talking/ })).toHaveCount(0);

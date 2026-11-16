@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { isInactive, labelOf } from "./regions";
 import type { ScanEntry } from "./scan-context";
 
@@ -11,6 +11,19 @@ function toggle(attrs: Record<string, string>): ScanEntry {
   el.textContent = "Raj";
   return { el, group: "top" } as unknown as ScanEntry;
 }
+
+describe("labelOf for radios and checkboxes", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+  it("uses the group name and the choice's label, not Control", () => {
+    document.body.innerHTML = '<div role="group" aria-labelledby="g"><p id="g">Theme</p><label><input type="radio" name="t" />Dark</label></div><label><input id="c" type="checkbox" />Read aloud</label>';
+    const radio = document.querySelector("input[type=radio]") as HTMLElement;
+    const box = document.querySelector("#c") as HTMLElement;
+    expect(labelOf({ el: radio, group: "dialog" } as unknown as ScanEntry)).toBe("Theme: Dark");
+    expect(labelOf({ el: box, group: "dialog" } as unknown as ScanEntry)).toBe("Read aloud");
+  });
+});
 
 describe("labelOf", () => {
   it("names the profile menu's toggle 'Menu', not the person", () => {

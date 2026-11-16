@@ -202,13 +202,13 @@ describe("the phone menu hands back to the scan (step)", () => {
       await settle();
       expect(document.querySelector("dialog[open]")).toBeNull();
       // The next Space moves the highlight; it never opens the menu again.
-      // (The page's own control is a group of one, called "Type a reply" here.)
-      for (let i = 0; i < 12 && where() !== "Type a reply"; i++) {
+      // (The page's own control is a group of one, called "Words" here.)
+      for (let i = 0; i < 12 && where() !== "Words"; i++) {
         key(" ");
         await settle();
         expect(document.querySelector("dialog[open]")).toBeNull();
       }
-      expect(where()).toBe("Type a reply");
+      expect(where()).toBe("Words");
       key("Enter");
       expect(screen.getByRole("button", { name: target })).toBeInTheDocument();
       expect(document.querySelector("dialog[open]")).toBeNull();
@@ -224,7 +224,7 @@ describe("Read a letter or form by switch", () => {
     await settle();
     // Enter the group and look at its choices.
     const labels: string[] = [];
-    walkTo("Type a reply");
+    walkTo("Words");
     key("Enter");
     for (let i = 0; i < 4; i++) {
       labels.push(where());
@@ -264,7 +264,7 @@ describe("an open menu is scanned (auto)", () => {
 describe("replies first", () => {
   beforeEach(() => setScanMode("step"));
   const card = { message: "I need help.", contacts: [] };
-  it("cycle: Replies, Floor lines, Type a reply, top bar, Emergency", () => {
+  it("cycle: Replies, Quick phrases, Words, top bar, Emergency", () => {
     switchUser(
       <>
         <TopBar end={<button type="button">Settings</button>} start={<EmergencyButton card={card} locale="en-CA" />} />
@@ -279,8 +279,8 @@ describe("replies first", () => {
       seen.push(where());
     }
     expect(seen[0]).toBe("Replies");
-    expect(seen[1]).toBe("Floor lines");
-    expect(seen[2]).toBe("Type a reply");
+    expect(seen[1]).toBe("Quick phrases");
+    expect(seen[2]).toBe("Words");
     expect(seen[3]).toMatch(/^Top bar: /);
     expect(seen[4]).toBe("Emergency");
   });
@@ -292,7 +292,7 @@ describe("replies first", () => {
         <FloorBar tone="polite" onSay={vi.fn()} />
       </>,
     );
-    expect(where()).toBe("Floor lines");
+    expect(where()).toBe("Quick phrases");
   });
 
   it("names the top bar group by what is in it", () => {

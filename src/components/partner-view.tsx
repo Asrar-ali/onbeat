@@ -48,7 +48,7 @@ export function partnerCopy(name: string) {
     capturesHeading: "What you said",
     capturesHint: name ? `What ${name}'s phone heard you say.` : "What their phone heard you say.",
     capturesEmpty: "Your words appear here when you speak.",
-    repliesHeading: name ? `What ${name} says back` : "What they say back",
+    repliesHeading: "The conversation",
     repliesEmpty: name ? `What ${name} says back appears here.` : "What they say back appears here.",
     typing: name ? `${name} is typing\u2026` : "They are typing\u2026",
     typeHeading: `Type to ${them}`,
@@ -188,9 +188,10 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
         </p>
         <h1 className="text-reply font-bold">{unclear ? "Live conversation" : copy.heading(effective === "ended")}</h1>
         {over ? null : <p className="text-body">{copy.intro}</p>}
-        <p role="status" aria-label="Connection" className={`text-body ${over || sharingPaused ? "font-bold" : "text-muted"} min-h-[1.875rem]`}>
+        <p role="status" aria-label="Connection" className={`text-body ${over || sharingPaused ? "font-bold" : "text-muted"} ${status ? "" : "-mt-2"}`}>
           {status}
         </p>
+        {effective === "ended" ? <p className="text-body">You can close this page.</p> : null}
       </header>
 
       {over && !caption ? null : (
@@ -199,7 +200,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
           {copy.capturesHeading}
         </h2>
         <p className="text-label text-muted">{copy.capturesHint}</p>
-        <p className={`min-h-[5rem] [overflow-wrap:anywhere] ${caption ? "text-caption font-medium" : "text-body text-muted"}`}>
+        <p aria-live="polite" className={`min-h-[5rem] [overflow-wrap:anywhere] ${caption ? "text-caption font-medium" : "text-body text-muted"}`}>
           {caption || copy.capturesEmpty}
         </p>
       </section>
@@ -243,7 +244,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
             {copy.typeHeading}
           </h2>
           <form onSubmit={(e) => void send(e)} className="flex flex-col gap-3">
-            <label htmlFor="partner-message" className="text-body">
+            <label htmlFor="partner-message" className="sr-only">
               Your message
             </label>
             <textarea
