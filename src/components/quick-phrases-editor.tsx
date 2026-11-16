@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { PHRASE_MAX } from "@/lib/assist/protocol";
 import { noteFields } from "@/lib/profiles/notes";
 import type { Note, Phrase } from "@/lib/types";
-import { fieldLabel, hint, primaryButton, secondaryButton, textField } from "./ui";
+import { dangerButton, dangerQuietButton, fieldLabel, hint, primaryButton, secondaryButton, textField } from "./ui";
 
 export type PhraseTie = { partnerId?: string; placeId?: string };
 
@@ -19,31 +19,72 @@ interface Props {
 
 const tieValue = (p?: Phrase) => (p?.context.partnerId ? `person:${p.context.partnerId}` : p?.context.placeId ? `place:${p.context.placeId}` : "");
 const toTie = (v: string): PhraseTie => (v.startsWith("person:") ? { partnerId: v.slice(7) } : v.startsWith("place:") ? { placeId: v.slice(6) } : {});
+const norm = (t: string) => t.trim().toLowerCase();
+const short = (t: string) => (t.length > 50 ? `${t.slice(0, 47).trimEnd()}...` : t);
 
-function PhraseForm({ phrase, people, places, onSave, onCancel }: { phrase?: Phrase; people: Note[]; places: Note[]; onSave: (text: string, tie: PhraseTie) => Promise<boolean>; onCancel: () => void }) {
+function PhraseForm({
+  phrase,
+  others,
+  people,
+  places,
+  onSave,
+  onCancel,
+}: {
+  phrase?: Phrase;
+  /** The other phrases, to tell "you already have this" from a failed save. */
+  others: Phrase[];
+  people: Note[];
+  places: Note[];
+  onSave: (text: string, tie: PhraseTie) => Promise<boolean>;
+  onCancel: () => void;
+}) {
   const [text, setText] = useState(phrase?.text ?? "");
   const [tie, setTie] = useState(tieValue(phrase));
-  const [taken, setTaken] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const id = phrase?.id ?? "new";
+  const left = PHRASE_MAX - text.length;
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!text.trim()) return;
-        const ok = await onSave(text.trim(), toTie(tie));
-        setTaken(!ok);
+        if (others.some((o) => o.id !== phrase?.id && norm(o.text) === norm(text))) {
+          setProblem("You already have this phrase.");
+          return;
+        }
+        let ok = false;
+        try {
+          ok = await onSave(text.trim(), toTie(tie));
+        } catch {
+          ok = false;
+        }
+        setProblem(ok ? null : "Couldn't save the phrase. Try again.");
       }}
     >
       <label htmlFor={`phrase-text-${id}`} className={fieldLabel}>
         Phrase
       </label>
-      <input id={`phrase-text-${id}`} className={textField} value={text} maxLength={PHRASE_MAX} autoFocus onChange={(e) => setText(e.target.value)} />
+      <input
+        id={`phrase-text-${id}`}
+        className={textField}
+        value={text}
+        maxLength={PHRASE_MAX}
+        autoFocus
+        aria-describedby={`phrase-count-${id}`}
+        onChange={(e) => {
+          setText(e.target.value);
+          setProblem(null);
+        }}
+      />
+      <p id={`phrase-count-${id}`} className={left <= 20 ? "text-note font-bold" : hint}>
+        {left} characters left
+      </p>
       <label htmlFor={`phrase-for-${id}`} className={fieldLabel}>
         For
       </label>
       <select id={`phrase-for-${id}`} className={textField} value={tie} onChange={(e) => setTie(e.target.value)}>
-        <option value="">Anyone</option>
+        <option value="">Everyone</option>
         {people.length > 0 && (
           <optgroup label="People">
             {people.map((n) => (
@@ -63,13 +104,18 @@ function PhraseForm({ phrase, people, places, onSave, onCancel }: { phrase?: Phr
           </optgroup>
         )}
       </select>
-      {taken && (
+      {problem && (
         <p role="alert" className="text-body font-bold">
-          You already have this phrase.
+          {problem}
+        </p>
+      )}
+      {!text.trim() && (
+        <p id={`phrase-why-${id}`} className={hint}>
+          Type a phrase to save it.
         </p>
       )}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" className={primaryButton}>
+        <button type="submit" disabled={!text.trim()} aria-describedby={!text.trim() ? `phrase-why-${id}` : undefined} className={primaryButton}>
           Save
         </button>
         <button type="button" className={secondaryButton} onClick={onCancel}>
@@ -81,7 +127,9 @@ function PhraseForm({ phrase, people, places, onSave, onCancel }: { phrase?: Phr
 }
 
 /** Quick phrases, made here or in the assistant: shown in a conversation's "Your phrases" row. */
-export function QuickPhrasesEditor({ phrases, people, places, onAdd, onUpdate, onRemove }: Props) {
+export function QuickPhrasesEditor({ phrases: given, people, places, onAdd, onUpdate, onRemove }: Props) {
+  // A to Z, so a phrase is always found in the same place.
+  const phrases = [...given].sort((a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: "base" }));
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -90,11 +138,11 @@ export function QuickPhrasesEditor({ phrases, people, places, onAdd, onUpdate, o
   const afterRemove = useRef<{ id: string; focus: string } | null>(null);
   useEffect(() => {
     const pending = afterRemove.current;
-    if (pending && !phrases.some((p) => p.id === pending.id)) {
+    if (pending && !given.some((p) => p.id === pending.id)) {
       afterRemove.current = null;
       document.getElementById(pending.focus)?.focus();
     }
-  }, [phrases]);
+  }, [given]);
   const confirmDelete = (id: string) => {
     const i = phrases.findIndex((p) => p.id === id);
     const neighbour = phrases[i + 1] ?? phrases[i - 1];
@@ -104,7 +152,7 @@ export function QuickPhrasesEditor({ phrases, people, places, onAdd, onUpdate, o
   };
   const forName = (p: Phrase) => {
     const n = [...people, ...places].find((x) => x.id === (p.context.partnerId ?? p.context.placeId));
-    return n ? noteFields(n).name || n.text : "anyone";
+    return n ? noteFields(n).name || n.text : "everyone";
   };
   const refocus = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
@@ -121,6 +169,7 @@ export function QuickPhrasesEditor({ phrases, people, places, onAdd, onUpdate, o
               {editing === p.id ? (
                 <PhraseForm
                   phrase={p}
+                  others={phrases}
                   people={people}
                   places={places}
                   onSave={async (text, tie) => {
@@ -137,31 +186,36 @@ export function QuickPhrasesEditor({ phrases, people, places, onAdd, onUpdate, o
                   }}
                 />
               ) : confirming === p.id ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-body font-bold">Delete this phrase?</p>
-                  <button type="button" className={primaryButton} autoFocus disabled={removing === p.id} onClick={() => confirmDelete(p.id)}>
-                    Delete
-                  </button>
-                  <button type="button" className={secondaryButton} 
-                    onClick={() => {
-                      setConfirming(null);
-                      setRemoving(null);
-                      afterRemove.current = null;
-                      refocus(`phrase-delete-${p.id}`);
-                    }}
-                  >
-                    Cancel
-                  </button>
+                <div className="flex flex-col gap-3">
+                  <p className="text-body font-bold break-words">{`Delete "${short(p.text)}"? This can't be undone.`}</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      className={secondaryButton}
+                      autoFocus
+                      onClick={() => {
+                        setConfirming(null);
+                        setRemoving(null);
+                        afterRemove.current = null;
+                        refocus(`phrase-delete-${p.id}`);
+                      }}
+                    >
+                      Keep
+                    </button>
+                    <button type="button" className={dangerButton} disabled={removing === p.id} onClick={() => confirmDelete(p.id)}>
+                      Delete
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <>
                   <p className="text-body break-words">{p.text}</p>
                   <p className="text-label text-muted">For: {forName(p)}</p>
-                  <div className="flex flex-wrap gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <button id={`phrase-edit-${p.id}`} type="button" aria-label={`Edit: ${p.text}`} className={secondaryButton} onClick={() => setEditing(p.id)}>
                       Edit
                     </button>
-                    <button id={`phrase-delete-${p.id}`} type="button" aria-label={`Delete: ${p.text}`} className={secondaryButton} onClick={() => setConfirming(p.id)}>
+                    <button id={`phrase-delete-${p.id}`} type="button" aria-label={`Delete: ${p.text}`} className={`${dangerQuietButton} ml-auto`} onClick={() => setConfirming(p.id)}>
                       Delete
                     </button>
                   </div>
@@ -173,6 +227,7 @@ export function QuickPhrasesEditor({ phrases, people, places, onAdd, onUpdate, o
       )}
       {adding ? (
         <PhraseForm
+          others={phrases}
           people={people}
           places={places}
           onSave={async (text, tie) => {

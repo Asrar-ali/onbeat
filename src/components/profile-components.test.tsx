@@ -28,7 +28,10 @@ describe("NoteForm", () => {
     render(<NoteForm kind="place" submitLabel="Add place" onSave={vi.fn()} />);
     await userEvent.type(screen.getByLabelText("Name"), "Home");
     expect(screen.getByText("294 characters left")).toBeInTheDocument();
-    expect(screen.getByLabelText("A few words about it")).toHaveAttribute("maxLength", "294");
+    // Never cut silently: past the limit the count says so and Add stays off.
+    await userEvent.type(screen.getByLabelText("A few words about it"), "x".repeat(300), { delay: null });
+    expect(screen.getByText(/characters too long/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add place" })).toBeDisabled();
   });
 });
 
@@ -190,7 +193,8 @@ describe("DocumentImport", () => {
     render(<DocumentImport onSave={onSave} onCancel={vi.fn()} readDocument={readDocument} />);
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "discharge.txt"));
     const box = await screen.findByLabelText("Physio twice a week.");
-    expect(box).toHaveAccessibleDescription("From your letter, 23 Sep 2026. OnBeat wrote this.");
+    expect(box).not.toHaveAccessibleDescription();
+    expect(screen.getByText(/OnBeat wrote these from your letter, 23 Sep 2026/)).toBeInTheDocument();
     expect(screen.getByText("3 more items were not suggested. Medicines and doses are left for you to add.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Edit: Physio twice a week." }));
     const field = screen.getByLabelText("Change this note");
@@ -200,7 +204,7 @@ describe("DocumentImport", () => {
     // Editing does not keep it: the person ticks it when it is right.
     expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).not.toBeChecked();
     await userEvent.click(screen.getByLabelText("Physio on Tuesdays and Fridays."));
-    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toHaveAccessibleDescription("From your letter, 23 Sep 2026. You changed this.");
+    expect(screen.getByLabelText("Physio on Tuesdays and Fridays.")).toHaveAccessibleDescription("You changed this.");
     await userEvent.click(screen.getByRole("button", { name: "Keep 1 note" }));
     expect(onSave).toHaveBeenCalledWith([{ kind: "routine", text: "Physio on Tuesdays and Fridays." }]);
   });
@@ -578,7 +582,8 @@ describe("DocumentImport source line", () => {
     const readDocument = vi.fn().mockResolvedValue({ ok: true, truncated: false, documentDate: null, notes: [{ kind: "routine", text: "Physio twice a week." }] });
     render(<DocumentImport onSave={vi.fn()} onCancel={vi.fn()} readDocument={readDocument} />);
     await userEvent.upload(screen.getByLabelText(/Choose a document/), new File(["x"], "intake-form.txt"));
-    expect(await screen.findByLabelText("Physio twice a week.")).toHaveAccessibleDescription("From your form, date not found. OnBeat wrote this.");
+    expect(await screen.findByLabelText("Physio twice a week.")).toBeInTheDocument();
+    expect(screen.getByText(/OnBeat wrote these from your form, date not found/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("intake-form");
   });
 });
