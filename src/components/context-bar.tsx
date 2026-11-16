@@ -176,7 +176,7 @@ export function ContextButton(props: Props) {
         type="button"
         aria-label={`Where and who: ${placeName}, ${personName}${packLabel ? `, ${packLabel}` : ""}${props.offTheRecord ? ", off the record" : ""}`}
         onClick={() => setOpen(true)}
-        className="relative flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-2 border-edge-strong bg-raised px-3 py-2 pr-10 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body [html[data-large-text]_&]:px-2"
+        className="relative flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-2 border-edge-strong bg-raised px-3 py-2 pr-[34px] [html[data-large-text]_&]:pr-2 text-left text-label font-semibold shadow-lift sm:px-4 sm:text-body [html[data-large-text]_&]:px-2"
       >
         {/* Each name takes the room it needs and, when the row is short of it, wraps to a second line: never cut to "N...". */}
         <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
@@ -193,7 +193,7 @@ export function ContextButton(props: Props) {
           <span>Where and who</span>
         </span>
         {/* One control that opens a sheet, not two buttons: the caret says so. */}
-        <CaretDown aria-hidden="true" size={16} className="absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
+        <CaretDown aria-hidden="true" size={16} className="absolute top-1/2 right-[10px] -translate-y-1/2 text-muted [html[data-large-text]_&]:hidden" />
         {packLabel && (
           <span className="flex max-w-full items-start gap-1.5 [html[data-tight]_&]:hidden">
             <Stethoscope aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-muted" />
