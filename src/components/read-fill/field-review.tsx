@@ -55,7 +55,7 @@ export function FieldReview({ fields, proposals, noteText, initial, onDone, onCa
       onUse={answer}
       onBlank={() => answer("")}
       onBack={at > 0 ? () => setAt(at - 1) : onCancel}
-      backLabel={at > 0 ? "Back" : "Stop filling"}
+      backLabel="Back"
     />
   );
 }
@@ -103,7 +103,7 @@ function FieldCard({ field, proposal, note, given, position, total, onUse, onBla
         <div className="flex flex-col gap-2">
           <p className={fieldLabel}>Your note says</p>
           <p className="rounded-control border-2 border-edge bg-raised px-4 py-3 text-reply font-semibold">{proposal.value}</p>
-          {note && <p className={hint}>From your note: &ldquo;{note}&rdquo;</p>}
+          {note && <p className={hint}>From your note: &ldquo;{note.length > 70 ? `${note.slice(0, 67).trimEnd()}...` : note}&rdquo;</p>}
         </div>
       )}
 
@@ -128,7 +128,7 @@ function FieldCard({ field, proposal, note, given, position, total, onUse, onBla
               {field.kind === "date" && <p className={hint}>{DATE_HINT}</p>}
             </div>
           )}
-          {!suggested && <p className={hint}>Nothing in your notes answers this, so it is your call.</p>}
+          {!suggested && <p className="text-body">Nothing in your notes answers this, so it is your call.</p>}
         </div>
       )}
 
@@ -143,9 +143,16 @@ function FieldCard({ field, proposal, note, given, position, total, onUse, onBla
             </button>
           </>
         ) : (
-          <button type="button" disabled={!draft.trim()} onClick={() => onUse(draft.trim())} className={primaryButton}>
-            Use my answer
-          </button>
+          <>
+            <button type="button" disabled={!draft.trim()} aria-describedby={!draft.trim() ? `${id}-why` : undefined} onClick={() => onUse(draft.trim())} className={primaryButton}>
+              Use my answer
+            </button>
+            {!draft.trim() && (
+              <p id={`${id}-why`} className="basis-full text-body">
+                Type an answer or leave it blank.
+              </p>
+            )}
+          </>
         )}
         <button type="button" onClick={onBlank} className={secondaryButton}>
           Leave blank

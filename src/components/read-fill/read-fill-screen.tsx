@@ -1,10 +1,13 @@
 "use client";
 
+import { CircleNotch, Warning } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAgentSession, type AgentSessionDeps } from "@/harness/client/agent-client";
 import { memoryKeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
-import { fieldLabel, hint, primaryButton, screenCard, secondaryButton } from "@/components/ui";
+import { fileInputClass } from "@/components/document-import";
+import { ScreenHeader } from "@/components/screen-header";
+import { dangerButton, fieldLabel, hint, primaryButton, screenCard, secondaryButton } from "@/components/ui";
 import { ApprovalCard } from "@/components/ask/approval-card";
 import { FieldReview, type FieldAnswer } from "./field-review";
 import { ScanRegion } from "@/harness/input/selectable";
@@ -58,6 +61,9 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
   // The text that was read, kept for "Show the original" only while this screen is open.
   const [original, setOriginal] = useState("");
   const [showOriginal, setShowOriginal] = useState(false);
+  // Close with answers or a filled copy on screen asks first; Stop (while reading) ignores a late result.
+  const [leaving, setLeaving] = useState(false);
+  const run = useRef(0);
 
   useEffect(() => {
     heading.current?.focus();
@@ -74,9 +80,11 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
+    const mine = ++run.current;
     setReading(true);
     setError(null);
     const result = await upload(file, { privateMode });
+    if (mine !== run.current) return;
     setReading(false);
     if (!result.ok) {
       setError(result.message);
@@ -94,6 +102,9 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
   };
 
   const again = () => {
+    run.current++;
+    setReading(false);
+    session.stop();
     stopReading?.();
     session.clear();
     spoken.current = null;
@@ -105,21 +116,38 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
   };
 
   const working = session.status === "running";
+  const hasWork = started && (stage === "fields" || stage === "print");
+  const close = () => {
+    stopReading?.();
+    onClose();
+  };
   const fields = results.fields ?? [];
+  // Nothing came of the read: one message, in one voice, and one way to go again.
+  const failure = started && stage === "review" && !working && !results.read && fields.length === 0 && results.waiting.length === 0;
   const noteText = (noteId: string) => memory.getNote(noteId)?.text;
 
   return (
     // Every control on this screen can be reached by a switch, so the form is not out of reach behind the menu.
     <ScanRegion group="composer">
       <section aria-labelledby={`${id}-h`} className={`${screenCard} flex max-w-[54rem] flex-col gap-5`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id={`${id}-h`} ref={heading} tabIndex={-1} className="text-caption font-bold outline-none">
-            Read a letter or form
-          </h2>
-          <button type="button" onClick={() => { stopReading?.(); onClose(); }} className={secondaryButton}>
+        <ScreenHeader id={`${id}-h`} title="Read a letter or form" headingRef={heading}>
+          <button type="button" onClick={() => (hasWork ? setLeaving(true) : close())} className={secondaryButton}>
             Close
           </button>
-        </div>
+        </ScreenHeader>
+        {leaving && (
+          <div role="group" aria-label="Close this?" className="flex flex-col gap-3 rounded-control border-2 border-ink p-4">
+            <p className="text-body font-bold">Close and lose your answers? Your filled copy is not kept.</p>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" autoFocus className={secondaryButton} onClick={() => setLeaving(false)}>
+                Keep going
+              </button>
+              <button type="button" className={dangerButton} onClick={close}>
+                Close
+              </button>
+            </div>
+          </div>
+        )}
 
         {!started && (
           <div className="flex flex-col gap-3">
@@ -146,18 +174,27 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
                   // Clearing lets the same file be chosen again after an error.
                   e.target.value = "";
                 }}
-                className="min-h-12 max-w-full text-body file:mr-3 file:min-h-12 file:rounded-control file:border-2 file:border-ink/40 file:bg-surface file:px-4 file:font-bold file:text-ink"
+                className={fileInputClass}
               />
             </div>
           </div>
         )}
 
-        <div role="status" className="text-body">
-          {reading ? "Reading your document…" : started && working && !results.read ? "Working out what it says…" : null}
+        <div role="status" className="flex flex-wrap items-center gap-3 text-body">
+          {(reading || (started && working && !results.read)) && (
+            <>
+              <CircleNotch aria-hidden="true" size={24} weight="bold" className="shrink-0 motion-safe:animate-spin" />
+              <span>{reading ? "Reading your document…" : "Working out what it says…"}</span>
+              <button type="button" onClick={again} className={secondaryButton}>
+                Stop
+              </button>
+            </>
+          )}
         </div>
         {error && (
-          <p role="alert" className="text-body font-semibold">
-            {error}
+          <p role="alert" className="flex items-start gap-2 rounded-control border-2 border-danger px-4 py-3 text-body font-bold">
+            <Warning aria-hidden="true" size={24} weight="bold" className="mt-0.5 shrink-0 text-danger" />
+            <span>{error}</span>
           </p>
         )}
 
@@ -165,7 +202,7 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
           <>
             {results.read && (
               <div className="flex flex-col gap-5">
-                <h3 className="text-reply font-bold">What it says</h3>
+                <h3 className="text-caption font-bold">What it says</h3>
                 <div className="flex flex-wrap gap-3">
                   <button type="button" onClick={() => readAloud(results.read!.plain)} className={secondaryButton}>
                     Read it again
@@ -178,8 +215,8 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
                 </div>
                 {results.read.keyPoints.length > 0 && (
                   <div className="flex flex-col gap-2">
-                    <h4 className="text-body font-bold">Main points</h4>
-                    <ul className="flex max-w-[60ch] list-disc flex-col gap-2 pl-6 text-reply leading-relaxed">
+                    <h4 className="text-reply font-bold">Main points</h4>
+                    <ul className="flex max-w-[60ch] list-disc flex-col gap-2 pl-6 text-body leading-relaxed">
                       {results.read.keyPoints.map((p, i) => (
                         <li key={i}>{p}</li>
                       ))}
@@ -188,8 +225,8 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
                 )}
                 {results.read.deadlines.length > 0 && (
                   <div className="flex flex-col gap-2">
-                    <h4 className="text-body font-bold">Dates to know</h4>
-                    <ul className="flex max-w-[60ch] list-disc flex-col gap-2 pl-6 text-reply font-bold leading-relaxed">
+                    <h4 className="text-reply font-bold">Dates to know</h4>
+                    <ul className="flex max-w-[60ch] list-disc flex-col gap-2 pl-6 text-body font-bold leading-relaxed">
                       {results.read.deadlines.map((d, i) => (
                         <li key={i}>{d}</li>
                       ))}
@@ -256,16 +293,14 @@ export function ReadFillScreen({ profileId, memory, readAloud, stopReading, priv
               </div>
             )}
 
-            {!working && !results.read && fields.length === 0 && results.waiting.length === 0 && (
-              <div className="flex flex-col gap-2">
-                <p className="text-body">{results.said.trim() || "I couldn't make a summary of that. Try again, or choose another file."}</p>
+            {failure && (
+              <div role="alert" className="flex flex-col gap-3">
+                <p className="text-body font-bold">{results.said.trim() || "OnBeat couldn't make a summary of that. Try again, or choose another file."}</p>
               </div>
             )}
 
-            {!working && results.stop?.reason === "error" && results.stop.message && <p className="text-body">{results.stop.message}</p>}
-
-            <button type="button" onClick={again} className={`${secondaryButton} self-start`}>
-              Choose another document
+            <button type="button" onClick={again} className={`${failure ? primaryButton : secondaryButton} self-start`}>
+              {failure ? "Try again" : "Choose another document"}
             </button>
           </>
         )}

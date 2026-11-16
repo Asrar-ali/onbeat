@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import { hint, primaryButton, secondaryButton } from "@/components/ui";
+import { useEffect, useRef, useState } from "react";
+import { dangerButton, hint, primaryButton, secondaryButton } from "@/components/ui";
 import type { FieldAnswer } from "./field-review";
 
 /** Set on <html> while the filled copy is on screen, so printing shows only the copy (see globals.css). */
@@ -18,6 +18,10 @@ interface Props {
  * not sent anywhere: they hand it over themselves.
  */
 export function FilledPrint({ answers, onBack, onDone }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [sure, setSure] = useState(false);
+  // The copy has just appeared: focus goes to its heading, so it is read out and a keyboard starts there.
+  useEffect(() => heading.current?.focus(), []);
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add(PRINTING_CLASS);
@@ -27,7 +31,7 @@ export function FilledPrint({ answers, onBack, onDone }: Props) {
   return (
     <div className="flex flex-col gap-4">
       <section id="filled-print" aria-labelledby="filled-print-h" className="flex flex-col gap-3 rounded-control border-2 border-edge bg-raised p-5 text-ink">
-        <h2 id="filled-print-h" className="text-reply font-bold">
+        <h2 id="filled-print-h" ref={heading} tabIndex={-1} className="text-reply font-bold outline-none">
           Your filled copy
         </h2>
         <dl className="flex flex-col gap-3">
@@ -47,10 +51,23 @@ export function FilledPrint({ answers, onBack, onDone }: Props) {
         <button type="button" onClick={onBack} className={secondaryButton}>
           Go through the questions again
         </button>
-        <button type="button" onClick={onDone} className={secondaryButton}>
+        <button type="button" onClick={() => setSure(true)} className={secondaryButton}>
           Done
         </button>
       </div>
+      {sure && (
+        <div role="group" aria-label="Done?" className="flex flex-col gap-3 rounded-control border-2 border-ink p-4">
+          <p className="text-body font-bold">Done? Your filled copy will be cleared.</p>
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" autoFocus className={secondaryButton} onClick={() => setSure(false)}>
+              Keep it
+            </button>
+            <button type="button" className={dangerButton} onClick={onDone}>
+              Clear it
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
