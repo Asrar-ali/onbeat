@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
+import { ALL_SETTINGS_SECTIONS, rememberSettingsSections } from "@/components/settings-sections";
 import { resetSessionClient } from "@/lib/session-client";
 
 // @testing-library/react's own auto-cleanup only registers when a global
@@ -13,6 +14,8 @@ afterEach(() => {
 // The session helper remembers a recent re-mint; every test starts as a fresh page.
 beforeEach(() => {
   resetSessionClient();
+  // Settings opens with its parts folded; tests look for controls in all of them (the folding has its own tests).
+  rememberSettingsSections(ALL_SETTINGS_SECTIONS);
 });
 
 // jsdom has no showModal/close. Enough of them for components built on <dialog>:

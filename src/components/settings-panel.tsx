@@ -1,7 +1,7 @@
 "use client";
 
 import { CaretDown } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AbilityProfile } from "@/harness/ability/types";
 import {
   CAPTION_SIZES,
@@ -22,7 +22,8 @@ import type { EngineChoice, VoiceChoice } from "@/lib/voice/choices";
 import { ElevenLabsVoiceSettings } from "./elevenlabs-voice-settings";
 import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
 import { SiteLinks } from "./site-footer";
-import { secondaryButton } from "./ui";
+import { hint, primaryButton, secondaryButton } from "./ui";
+import { ALL_SETTINGS_SECTIONS, SCAN_LIT, openSettingsSections, rememberSettingsSections, type SettingsSectionId } from "./settings-sections";
 import { ResearchSection } from "./research/research-section";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { PicturesSetting } from "./pictures-setting";
@@ -56,18 +57,34 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Stop speaking, or clear the text box"],
 ];
 
-/** One part of Settings: a heading (when it has none of its own) over its controls, 24 px apart. */
-function SettingsGroup({
-  title,
-  children,
-}: {
-  title?: string;
-  children: ReactNode;
-}) {
+/**
+ * One part of Settings, folded under its heading. Its controls are in the page only while it is open, so a closed
+ * part is never scanned or tabbed into, and the panel is a short list of headings instead of one very long page.
+ */
+function Section({ id, title, open, onToggle, children }: { id: SettingsSectionId; title: string; open: boolean; onToggle: (id: SettingsSectionId) => void; children: ReactNode }) {
+  const headingId = `settings-${id}-heading`;
+  const panelId = `settings-${id}-panel`;
   return (
-    <div className="flex flex-col gap-6">
-      {title && <h2 className="text-section font-bold">{title}</h2>}
-      {children}
+    <div className="scroll-mb-24 rounded-card border-2 border-edge-strong">
+      <h2 className="text-section font-bold">
+        <button
+          type="button"
+          id={headingId}
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          data-settings-section={id}
+          onClick={() => onToggle(id)}
+          className="flex min-h-14 w-full scroll-mb-24 items-center justify-between gap-3 rounded-card px-4 text-left active:bg-ground"
+        >
+          {title}
+          <CaretDown aria-hidden="true" size={22} weight="bold" className={`shrink-0 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
+        </button>
+      </h2>
+      {open && (
+        <div id={panelId} role="region" aria-labelledby={headingId} className="flex flex-col gap-6 px-4 pt-2 pb-6">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -82,6 +99,7 @@ function Segmented<T extends string>({
   onChange,
   describedBy,
   stackNarrow = false,
+  pairNarrow = false,
   children,
 }: {
   legend: string;
@@ -94,6 +112,8 @@ function Segmented<T extends string>({
   describedBy?: string;
   /** One segment per row on a phone, so a long name never wraps to three lines. */
   stackNarrow?: boolean;
+  /** Two segments per row on a very small phone, so a long name has room and the pills stay even. */
+  pairNarrow?: boolean;
   children?: ReactNode;
 }) {
   const legendId = `${name}-legend`;
@@ -109,7 +129,7 @@ function Segmented<T extends string>({
         {legend}
       </p>
       <div
-        className={`grid gap-1 rounded-card border-2 border-edge-strong bg-ground p-1 ${stackNarrow ? "max-sm:grid-cols-1!" : ""}`}
+        className={`grid gap-1 rounded-card border-2 border-edge-strong bg-ground p-1 ${stackNarrow ? "max-sm:grid-cols-1!" : ""} ${pairNarrow ? "max-[22.5rem]:grid-cols-2!" : ""}`}
         style={{
           gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))`,
         }}
@@ -117,7 +137,7 @@ function Segmented<T extends string>({
         {order.map((k) => (
           <label
             key={k}
-            className="relative grid min-h-14 cursor-pointer place-items-center rounded-control px-1 text-center text-label leading-5 font-bold has-[:checked]:bg-ink has-[:checked]:text-ground has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue"
+            className={`relative grid min-h-14 cursor-pointer place-items-center rounded-control px-2 text-center text-label leading-5 font-bold has-[:checked]:bg-ink has-[:checked]:text-ground has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue ${SCAN_LIT}`}
           >
             <input
               type="radio"
@@ -184,6 +204,10 @@ interface Props {
   onAbility?: (next: AbilityProfile) => void;
   onMetricsLog: (on: boolean) => void;
   onClearStats: () => void;
+  /** Which parts start open (tests pass "all"). Left out, Settings opens the way it was last left. */
+  sections?: readonly SettingsSectionId[] | "all";
+  /** The Done button that stays at the bottom of the panel, so closing never needs a scroll back up. */
+  onDone?: () => void;
 }
 
 export function SettingsPanel({
@@ -224,308 +248,214 @@ export function SettingsPanel({
   onAbility,
   onMetricsLog,
   onClearStats,
+  sections,
+  onDone,
 }: Props) {
+  const [open, setOpen] = useState<SettingsSectionId[]>(() => (sections === "all" ? ALL_SETTINGS_SECTIONS : sections ? [...sections] : openSettingsSections()));
+  const toggle = (id: SettingsSectionId) =>
+    setOpen((now) => {
+      const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+      rememberSettingsSections(next);
+      return next;
+    });
+  const part = (id: SettingsSectionId, title: string, children: ReactNode) => (
+    <Section id={id} title={title} open={open.includes(id)} onToggle={toggle}>
+      {children}
+    </Section>
+  );
+  // Only a switch or dwell needs these settings; for touch there is nothing to set.
+  const needsInputSettings = ability?.input === "switch" || ability?.input === "dwell";
   return (
-    <div className="flex flex-col gap-8">
-      <SettingsGroup title="Look">
-        <Segmented
-          stackNarrow
-          legend="Theme"
-          name="theme"
-          value={theme}
-          order={THEMES}
-          labels={THEME_LABELS}
-          onChange={onTheme}
-        />
-        <Segmented
-          legend="Caption size"
-          name="caption-size"
-          value={captionSize}
-          order={CAPTION_SIZES}
-          labels={SIZE_LABELS}
-          onChange={onCaptionSize}
-          describedBy="caption-size-hint"
-        >
-          <p id="caption-size-hint" className="text-note text-muted">
-            Changes the other person&apos;s captions and the lines in the
-            conversation.
-          </p>
-        </Segmented>
-      </SettingsGroup>
-      <SettingsGroup title="Voice">
-        {onVoice && (
-          <div className="flex flex-col gap-1">
-            <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex min-w-0 flex-col">
-                <span className="text-label font-bold">Voice</span>
-                <span className="text-body">{voiceLabel}</span>
-              </div>
-              <button
-                type="button"
-                onClick={onVoice}
-                aria-label="Change voice"
-                className={`${secondaryButton} ml-auto`}
-              >
-                Change
-              </button>
-            </div>
-            {voiceBasic && (
-              <p className="text-note text-muted">
-                Using your device&apos;s voice
-              </p>
-            )}
-            <p className="text-note text-muted">
-              {voiceEngine === "server"
-                ? "Lines you say are sent through OnBeat to our voice service to be spoken. They aren't stored."
-                : "Lines you say are spoken on this device. They aren't sent to our voice service."}
+    <div className="flex flex-col gap-3">
+      {part(
+        "look",
+        "Look",
+        <>
+          <Segmented stackNarrow legend="Theme" name="theme" value={theme} order={THEMES} labels={THEME_LABELS} onChange={onTheme} />
+          <Segmented legend="Caption size" name="caption-size" value={captionSize} order={CAPTION_SIZES} labels={SIZE_LABELS} onChange={onCaptionSize} describedBy="caption-size-hint" pairNarrow>
+            <p id="caption-size-hint" className={hint}>
+              Changes the other person&apos;s captions and the lines in the conversation.
             </p>
-          </div>
-        )}
-        {voiceChoice && onVoiceChoice && <ElevenLabsVoiceSettings choice={voiceChoice} onChange={onVoiceChoice} />}
-        <div
-          role="group"
-          aria-labelledby="floor-tone-legend"
-          className="flex flex-col gap-1"
-        >
-          <p id="floor-tone-legend" className="mb-1 text-label font-bold">
-            Tone of the quick lines
-          </p>
-          {FLOOR_TONES.map((tone) => (
-            <div key={tone} className="flex flex-col">
-              <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+          </Segmented>
+          {ability && onAbility && (
+            <div className="flex flex-col gap-1">
+              <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
                 <input
-                  type="radio"
-                  name="floor-tone"
-                  value={tone}
-                  checked={floorTone === tone}
-                  onChange={() => onFloorTone(tone)}
-                  aria-describedby={`floor-tone-${tone}`}
+                  type="checkbox"
+                  checked={ability.reading !== "full"}
+                  onChange={(e) => onAbility({ ...ability, reading: e.target.checked ? "short" : "full" })}
+                  aria-describedby="simple-language-hint"
                   className="size-6 shrink-0 accent-ink"
                 />
-                {TONE_LABELS[tone]}
+                Fewer, simpler replies
               </label>
-              <p
-                id={`floor-tone-${tone}`}
-                className="pl-9 text-note text-muted"
-              >
-                {holdLine(tone)}
+              <p id="simple-language-hint" className={hint}>
+                Replies are kept to fewer words, so there is less to read.
               </p>
             </div>
-          ))}
-        </div>
-      </SettingsGroup>
-      {ability && onAbility && (
-        <SettingsGroup title="How you choose things">
-          <InputSettings input={ability.input} />
-        </SettingsGroup>
+          )}
+        </>,
       )}
-      {emergency && onEmergency && (
-        <EmergencyEditor
-          key={emergencyFor}
-          card={emergency}
-          onSave={onEmergency}
-        />
-      )}
-      {!emergency && emergencyUnreadable && onEmergencyRetry && (
-        <section
-          aria-labelledby="emergency-unreadable"
-          className="flex flex-col gap-3"
-        >
-          <h2 id="emergency-unreadable" className="text-label font-bold">
-            Emergency card
-          </h2>
-          <p role="alert" className="text-body font-bold">
-            Couldn&apos;t open your emergency card. Try again.
-          </p>
-          <button
-            type="button"
-            onClick={onEmergencyRetry}
-            className={`${secondaryButton} self-start`}
-          >
-            Try again
-          </button>
-        </section>
-      )}
-      <details className="group/more flex flex-col gap-6 rounded-card border-2 border-edge-strong p-4 open:pb-6">
-        <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 text-reply font-bold">
-          More settings
-          <CaretDown
-            aria-hidden="true"
-            size={22}
-            weight="bold"
-            className="shrink-0 transition-transform group-open/more:rotate-180"
-          />
-        </summary>
-        <SettingsGroup>
-          {ability && onAbility && (
-            <section
-              aria-labelledby="abilities-heading"
-              className="flex flex-col gap-4"
-            >
-              <h2 id="abilities-heading" className="text-label font-bold">
-                Abilities
-              </h2>
-              <div className="flex flex-col gap-1">
-                <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+      {part(
+        "voice",
+        "Voice",
+        <>
+          {onVoice && (
+            <div className="flex flex-col gap-1">
+              <div className="flex min-h-12 items-center gap-3">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-label font-bold">Voice</span>
+                  <span className="truncate text-body">{voiceLabel}</span>
+                </div>
+                <button type="button" onClick={onVoice} aria-label="Change voice" className={`${secondaryButton} shrink-0`}>
+                  Change
+                </button>
+              </div>
+              {/* One sentence about where the voice is made, never two that disagree. */}
+              <p className={hint}>
+                {voiceBasic && voiceEngine === "server"
+                  ? "OnBeat's voice is not available, so your device speaks. Nothing is sent."
+                  : voiceEngine === "server"
+                    ? "Lines you say are sent through OnBeat to our voice service to be spoken. They aren't stored."
+                    : "Lines you say are spoken on this device. They aren't sent to our voice service."}
+              </p>
+            </div>
+          )}
+          {voiceChoice && onVoiceChoice && <ElevenLabsVoiceSettings choice={voiceChoice} onChange={onVoiceChoice} />}
+          <div role="group" aria-labelledby="floor-tone-legend" className="flex flex-col gap-1">
+            <p id="floor-tone-legend" className="mb-1 text-label font-bold">
+              Tone of the quick lines
+            </p>
+            {FLOOR_TONES.map((tone) => (
+              <div key={tone} className="flex flex-col">
+                <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
                   <input
-                    type="checkbox"
-                    checked={ability.reading !== "full"}
-                    onChange={(e) =>
-                      onAbility({
-                        ...ability,
-                        reading: e.target.checked ? "short" : "full",
-                      })
-                    }
-                    aria-describedby="simple-language-hint"
+                    type="radio"
+                    name="floor-tone"
+                    value={tone}
+                    checked={floorTone === tone}
+                    onChange={() => onFloorTone(tone)}
+                    aria-describedby={`floor-tone-${tone}`}
                     className="size-6 shrink-0 accent-ink"
                   />
-                  Fewer, simpler replies
+                  {TONE_LABELS[tone]}
                 </label>
-                <p id="simple-language-hint" className="text-note text-muted">
-                  Replies are kept to fewer words, so there is less to read.
+                <p id={`floor-tone-${tone}`} className={`pl-9 ${hint}`}>
+                  {holdLine(tone)}
                 </p>
               </div>
-              <p className="text-note text-muted">
-                OnBeat shows fewer, bigger choices when these make things hard.
-                They stay in this browser.
-              </p>
-              <AbilityFields
-                value={ability}
-                onChange={onAbility}
-                idPrefix="settings-ability"
-              />
-            </section>
-          )}
-        </SettingsGroup>
-        <SettingsGroup title="Replies and keys">
+            ))}
+          </div>
+        </>,
+      )}
+      {ability && onAbility && needsInputSettings && part("choose", "How you choose things", <InputSettings input={ability.input} />)}
+      {emergency && onEmergency && part("emergency", "Emergency card", <EmergencyEditor key={emergencyFor} card={emergency} onSave={onEmergency} bare />)}
+      {!emergency &&
+        emergencyUnreadable &&
+        onEmergencyRetry &&
+        part(
+          "emergency",
+          "Emergency card",
+          <>
+            <p role="alert" className="text-body font-bold">
+              Couldn&apos;t open your emergency card. Try again.
+            </p>
+            <button type="button" onClick={onEmergencyRetry} className={`${secondaryButton} self-start`}>
+              Try again
+            </button>
+          </>,
+        )}
+      {part(
+        "replies",
+        "Replies and keys",
+        <>
           <PicturesSetting />
           <div className="flex flex-col gap-1">
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-              <input
-                type="checkbox"
-                checked={autoHold}
-                onChange={(e) => onAutoHold(e.target.checked)}
-                aria-describedby="auto-hold-hint"
-                className="size-6 shrink-0 accent-ink"
-              />
+            <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
+              <input type="checkbox" checked={autoHold} onChange={(e) => onAutoHold(e.target.checked)} aria-describedby="auto-hold-hint" className="size-6 shrink-0 accent-ink" />
               Auto-hold when I start typing
             </label>
-            <p id="auto-hold-hint" className="text-note text-muted">
-              If the other person is still talking, OnBeat says &quot;
-              {holdLine(floorTone)}&quot; once for each turn they take.
+            <p id="auto-hold-hint" className={hint}>
+              If the other person is still talking, OnBeat says &quot;{holdLine(floorTone)}&quot; once for each turn they take.
             </p>
           </div>
           <PredictSetting />
           {onBuzz && (
             <div className="flex flex-col gap-1">
-              <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-                <input
-                  type="checkbox"
-                  checked={buzz}
-                  onChange={(e) => onBuzz(e.target.checked)}
-                  aria-describedby="buzz-hint"
-                  className="size-6 shrink-0 accent-ink"
-                />
+              <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
+                <input type="checkbox" checked={buzz} onChange={(e) => onBuzz(e.target.checked)} aria-describedby="buzz-hint" className="size-6 shrink-0 accent-ink" />
                 Buzz when they speak
               </label>
-              <p id="buzz-hint" className="text-note text-muted">
-                Your phone buzzes for each new line from the other person. Some
-                phones can&apos;t buzz from a web page.
+              <p id="buzz-hint" className={hint}>
+                Your phone buzzes for each new line from the other person. Some phones can&apos;t buzz from a web page.
               </p>
             </div>
           )}
           <div className="flex flex-col gap-1">
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-              <input
-                type="checkbox"
-                checked={digitKeys}
-                onChange={(e) => onDigitKeys(e.target.checked)}
-                aria-describedby="digit-keys-hint"
-                className="size-6 shrink-0 accent-ink"
-              />
+            <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
+              <input type="checkbox" checked={digitKeys} onChange={(e) => onDigitKeys(e.target.checked)} aria-describedby="digit-keys-hint" className="size-6 shrink-0 accent-ink" />
               Number keys speak replies
             </label>
-            <p id="digit-keys-hint" className="text-note text-muted">
-              Turn this off if you use voice control, so saying a number
-              doesn&apos;t speak a reply.
+            <p id="digit-keys-hint" className={hint}>
+              Turn this off if you use voice control, so saying a number doesn&apos;t speak a reply.
             </p>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-              <input
-                type="checkbox"
-                checked={joinLines}
-                onChange={(e) => onJoinLines(e.target.checked)}
-                aria-describedby="join-lines-hint"
-                className="size-6 shrink-0 accent-ink"
-              />
+            <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
+              <input type="checkbox" checked={joinLines} onChange={(e) => onJoinLines(e.target.checked)} aria-describedby="join-lines-hint" className="size-6 shrink-0 accent-ink" />
               Keep the other person&apos;s pauses in one line
             </label>
-            <p id="join-lines-hint" className="text-note text-muted">
-              When they pause for a moment and carry on, their words stay in one
-              line, so replies answer the whole thing.
+            <p id="join-lines-hint" className={hint}>
+              When they pause for a moment and carry on, their words stay in one line, so replies answer the whole thing.
             </p>
           </div>
-        </SettingsGroup>
-        <SettingsGroup title="Privacy and data">
+        </>,
+      )}
+      {ability &&
+        onAbility &&
+        part(
+          "abilities",
+          "Abilities",
+          <>
+            <p className={hint}>OnBeat shows fewer, bigger choices when these make things hard. They stay in this browser.</p>
+            <AbilityFields value={ability} onChange={onAbility} idPrefix="settings-ability" />
+          </>,
+        )}
+      {part(
+        "privacy",
+        "Privacy and data",
+        <>
           <div className="flex flex-col gap-1">
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-              <input
-                type="checkbox"
-                checked={cloudCaptions}
-                onChange={(e) => onCloudCaptions(e.target.checked)}
-                aria-describedby="cloud-captions-hint"
-                className="size-6 shrink-0 accent-ink"
-              />
+            <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
+              <input type="checkbox" checked={cloudCaptions} onChange={(e) => onCloudCaptions(e.target.checked)} aria-describedby="cloud-captions-hint" className="size-6 shrink-0 accent-ink" />
               Clearer captions
             </label>
-            <p id="cloud-captions-hint" className="text-note text-muted">
+            <p id="cloud-captions-hint" className={hint}>
               {CLOUD_CAPTIONS_HINT}
             </p>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
-              <input
-                type="checkbox"
-                checked={learning}
-                onChange={(e) => onLearning(e.target.checked)}
-                aria-describedby="learning-hint"
-                className="size-6 shrink-0 accent-ink"
-              />
+            <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
+              <input type="checkbox" checked={learning} onChange={(e) => onLearning(e.target.checked)} aria-describedby="learning-hint" className="size-6 shrink-0 accent-ink" />
               Suggest notes from my conversations
             </label>
-            <p id="learning-hint" className="text-note text-muted">
+            <p id="learning-hint" className={hint}>
               {LEARNING_HINT}
             </p>
           </div>
-          <YourNumbers
-            on={metricsLog}
-            onToggle={onMetricsLog}
-            stats={stats}
-            gaps={gaps}
-            onClear={onClearStats}
-          />
-          {ability && research && (
-            <ResearchSection
-              profileId={research.profileId}
-              kv={research.kv}
-              ability={ability}
-            />
-          )}
-          <WhatLeavesDevice voice={voiceEngine} elevenlabs={Boolean(voiceChoice?.custom)} />
-        </SettingsGroup>
-        <SettingsGroup>
-          <section
-            aria-labelledby="about-onbeat-heading"
-            className="flex flex-col gap-2"
-          >
-            <h2 id="about-onbeat-heading" className="text-label font-bold">
-              About OnBeat
-            </h2>
-            <SiteLinks newTab feedback />
-          </section>
-          <div className="flex flex-col gap-2">
-            <h2 className="text-label font-bold">Keyboard shortcuts</h2>
+          <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
+          {ability && research && <ResearchSection profileId={research.profileId} kv={research.kv} ability={ability} />}
+          <LeavesDeviceFold voice={voiceEngine} elevenlabs={Boolean(voiceChoice?.custom)} />
+        </>,
+      )}
+      {part(
+        "about",
+        "About OnBeat",
+        <>
+          <SiteLinks newTab feedback />
+          {/* A keyboard list is no use on a phone; it shows where a keyboard or mouse is the main way in. */}
+          <div className="hidden flex-col gap-2 pointer-fine:flex">
+            <h3 className="text-label font-bold">Keyboard shortcuts</h3>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-label">
               {SHORTCUTS.map(([keys, action]) => (
                 <div key={keys} className="contents">
@@ -535,8 +465,30 @@ export function SettingsPanel({
               ))}
             </dl>
           </div>
-        </SettingsGroup>
-      </details>
+        </>,
+      )}
+      {onDone && (
+        // Stays at the bottom of the panel while it scrolls (clear of the Select bar), so closing is always one press away.
+        <div className="sticky bottom-[var(--scan-bar-h,0px)] -mx-5 -mb-5 border-t border-edge bg-surface px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <button type="button" onClick={onDone} className={`${primaryButton} w-full`}>
+            Done
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What leaves this device: a plain line, and the full list behind a button so it is not a wall of text above everything else. */
+function LeavesDeviceFold({ voice, elevenlabs }: { voice: EngineChoice; elevenlabs: boolean }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-body">OnBeat sends something only when a feature needs it. Each one says so.</p>
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className={`${secondaryButton} self-start`}>
+        {shown ? "Hide what leaves this device" : "Show what leaves this device"}
+      </button>
+      {shown && <WhatLeavesDevice voice={voice} elevenlabs={elevenlabs} />}
     </div>
   );
 }

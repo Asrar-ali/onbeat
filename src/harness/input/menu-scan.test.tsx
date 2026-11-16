@@ -338,7 +338,7 @@ describe("Call 911 needs a separate confirm", () => {
   afterEach(() => document.removeEventListener("click", onDocClick));
   const watch = () => screen.getByRole("link", { name: /Call 911|Press again/ });
 
-  it("pointer: one tap asks for 4 s, a second tap calls, and anything else cancels", async () => {
+  it("pointer: one tap asks for 8 s, a second tap calls, and anything else cancels", async () => {
     vi.useFakeTimers();
     render(<EmergencyButton card={card} locale="en-CA" />);
     fireEvent.click(screen.getByRole("button", { name: "Emergency" }));
@@ -348,10 +348,10 @@ describe("Call 911 needs a separate confirm", () => {
     expect(screen.getByRole("link", { name: "Press again to call 911" })).toBeInTheDocument();
     fireEvent.click(a);
     expect(clicks).toEqual([1]);
-    // Ask again, then let 4 s pass.
+    // Ask again, then let 8 s pass.
     fireEvent.click(a);
     expect(clicks).toEqual([1]);
-    act(() => void vi.advanceTimersByTime(4100));
+    act(() => void vi.advanceTimersByTime(8100));
     expect(screen.getByRole("link", { name: "Call 911" })).toBeInTheDocument();
     fireEvent.click(a);
     expect(clicks).toEqual([1]);

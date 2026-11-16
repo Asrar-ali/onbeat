@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { fetchWithSession } from "@/lib/session-client";
+import { SCAN_LIT } from "./settings-sections";
 import {
   engineOf,
   withCustomVoice,
@@ -28,11 +29,11 @@ export async function loadElevenVoices(): Promise<ElevenVoiceInfo[] | null> {
   }
 }
 
-/** Anything but a premade voice is a voice made from a person (professional or instant clone) or generated: it gets the cloned label and the consent line. */
+/** Anything but a premade voice is a voice made from a person (professional or instant clone) or generated: it gets the "real person" label and the consent line. */
 const isCloned = (v: ElevenVoiceInfo) => v.category !== "premade";
 
 function describe(v: ElevenVoiceInfo): string | null {
-  return isCloned(v) ? "A cloned voice" : null;
+  return isCloned(v) ? "Made from a real person's voice" : null;
 }
 
 /**
@@ -90,9 +91,9 @@ export function ElevenLabsVoiceSettings({
       className="flex flex-col gap-1"
     >
       <p id={`${uid}-legend`} className="mb-1 text-label font-bold">
-        Voice from ElevenLabs
+        Other voices
       </p>
-      <label className="flex min-h-12 cursor-pointer items-center gap-3 text-body">
+      <label className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}>
         <input
           type="radio"
           name={`${uid}-eleven`}
@@ -105,7 +106,7 @@ export function ElevenLabsVoiceSettings({
       {voices.map((v) => (
         <label
           key={v.id}
-          className="flex min-h-12 cursor-pointer items-center gap-3 text-body"
+          className={`flex min-h-12 cursor-pointer items-center gap-3 text-body ${SCAN_LIT}`}
         >
           <input
             type="radio"
@@ -126,7 +127,7 @@ export function ElevenLabsVoiceSettings({
         Lines you say are sent through OnBeat to ElevenLabs to be spoken. If it
         can&apos;t speak, your OnBeat voice does.
         {anyCloned &&
-          " Use a cloned voice only with the permission of the person whose voice it is."}
+          " Use a voice made from a real person only with their permission."}
       </p>
     </div>
   );

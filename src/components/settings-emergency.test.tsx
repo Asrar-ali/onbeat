@@ -26,6 +26,7 @@ const panelProps = (over: Partial<ComponentProps<typeof SettingsPanel>> = {}): C
   onCaptionSize: () => {},
   onMetricsLog: () => {},
   onClearStats: () => {},
+  sections: "all",
   ...over,
 });
 

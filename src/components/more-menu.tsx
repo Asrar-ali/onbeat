@@ -24,7 +24,7 @@ export function MenuActions({ actions, onPick, className = "" }: { actions: Menu
             onPick?.();
             a.onSelect();
           }}
-          className={`${secondaryButton} flex w-full items-center gap-3 text-left ${className}`}
+          className={`flex min-h-14 w-full items-center gap-3 border-b border-edge bg-raised px-4 text-left text-body font-bold first:rounded-t-card last:rounded-b-card last:border-b-0 hover:bg-ground active:bg-ground ${className}`}
         >
           <span aria-hidden="true" className="shrink-0">
             {a.icon}
@@ -87,6 +87,7 @@ export function MoreMenu({ actions, note, labelled = false }: { actions: MenuAct
       </button>
       {open && (
         <div id={`${id}-panel`} data-scan-menu="" className="absolute top-full right-0 z-20 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-card border border-edge bg-surface p-3 shadow-tray">
+          <div className="flex flex-col rounded-card border border-edge">
           <MenuActions
             actions={actions}
             onPick={() => {
@@ -95,6 +96,7 @@ export function MoreMenu({ actions, note, labelled = false }: { actions: MenuAct
               setOpen(false);
             }}
           />
+          </div>
           {/* Last in the scan: a switch can always leave the menu. */}
           <button
             type="button"

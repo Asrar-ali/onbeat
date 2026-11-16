@@ -80,6 +80,8 @@ for (const theme of [undefined, "dark", "contrast"]) {
     await expect.poll(async () => (await stored(page)).length).toBeGreaterThanOrEqual(4);
     await openSettings(page);
     await expect(page.getByRole("region", { name: "Your numbers" }).getByText("Time to speak", { exact: true })).toBeVisible();
+    // Scrolled to the end, where the Done bar sits in the flow and covers nothing.
+    await page.getByRole("dialog", { name: "Settings" }).evaluate((d) => d.scrollTo(0, d.scrollHeight));
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   });

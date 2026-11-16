@@ -28,7 +28,8 @@ import { getStudyConfig } from "@/harness/research/study-config";
 import { NAME_MAX, type ProfileInfo } from "@/lib/profiles/registry";
 import type { MenuAction } from "./more-menu";
 import { Sheet } from "./sheet";
-import { fieldLabel, hint, primaryButton, secondaryButton, textField } from "./ui";
+import { showSettingsSection } from "./settings-sections";
+import { dangerButton, dangerQuietButton, fieldLabel, primaryButton, secondaryButton, textField } from "./ui";
 
 interface Props {
   profiles: ProfileInfo[];
@@ -71,19 +72,25 @@ interface Props {
 
 /** A row of a grouped list: 56 px tall, an icon, its name, and an optional caption at the right. */
 const row =
-  "relative flex min-h-14 w-full items-center gap-3 border-b border-edge bg-raised px-4 text-left text-body font-bold first:rounded-t-card last:rounded-b-card last:border-b-0 hover:bg-ground disabled:opacity-60";
+  "relative flex min-h-14 w-full items-center gap-3 border-b border-edge bg-raised px-4 text-left text-body font-bold first:rounded-t-card last:rounded-b-card last:border-b-0 hover:bg-ground active:bg-ground disabled:opacity-60";
 
-const Row = forwardRef<HTMLButtonElement, { icon: ReactNode; caption?: string; children: ReactNode } & Omit<ComponentProps<"button">, "children">>(function Row(
-  { icon, caption, children, ...rest },
+const Row = forwardRef<HTMLButtonElement, { icon: ReactNode; caption?: string; captionId?: string; danger?: boolean; children: ReactNode } & Omit<ComponentProps<"button">, "children">>(function Row(
+  { icon, caption, captionId, danger, children, ...rest },
   ref,
 ) {
   return (
-    <button ref={ref} type="button" {...rest} className={row}>
+    <button ref={ref} type="button" {...rest} className={`${row} ${danger ? "text-danger" : ""}`}>
       <span aria-hidden="true" className="grid shrink-0 place-items-center">
         {icon}
       </span>
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</span>
-      {caption && <span className="max-w-[45%] shrink-0 text-right text-label font-medium text-muted [overflow-wrap:anywhere]">{caption}</span>}
+      <span className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
+        {children}
+        {caption && (
+          <span id={captionId} className="text-label font-medium text-muted">
+            {caption}
+          </span>
+        )}
+      </span>
     </button>
   );
 });
@@ -100,7 +107,8 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const ICON = 22;
+/** In em, so the icons grow with the text at a large size. */
+const ICON = "1.4em";
 /** The entries that are about getting help; the rest of the shortcuts are about talking. */
 const HELP_IDS = new Set(["ask", "read"]);
 
@@ -187,7 +195,7 @@ export function ProfileMenu(props: Props) {
         onClick={() => (open ? close(false) : setOpen(true))}
         className={`flex min-h-12 max-w-full items-center gap-2 rounded-full border-2 ${props.note ? "border-ink" : "border-edge"} bg-raised px-4 text-label font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink sm:max-w-[16rem] sm:text-body ${props.compact ? "min-w-12 justify-center px-3" : ""}`}
       >
-        {props.compact ? <List aria-hidden="true" size={22} className="shrink-0" /> : <UserCircle aria-hidden="true" size={22} className="shrink-0" />}
+        {props.compact ? <List aria-hidden="true" size="1.4em" className="shrink-0" /> : <UserCircle aria-hidden="true" size="1.4em" className="shrink-0" />}
         <span className={props.compact ? "sr-only" : "truncate"}>{label}</span>
         {count > 0 && (
           <span aria-hidden="true" className="shrink-0 rounded-full border-2 border-ink bg-ink px-2 text-label text-surface">
@@ -203,13 +211,13 @@ export function ProfileMenu(props: Props) {
             setOpen(false);
             setMode("list");
           }}
-          title={label}
+          title={mode === "rename" ? "Rename profile" : mode === "delete" ? "Delete profile" : mode === "clear" ? "New conversation" : label}
           closeLabel="Close menu"
           closeScansLast
         >
           <div
             id={`${id}-panel`}
-            className="flex flex-col gap-3"
+            className={`flex flex-col gap-3 ${mode === "list" ? "" : "min-h-64"}`}
             onKeyDown={(e) => {
               // Escape in a step goes back to the list, before the sheet sees it and closes.
               if (e.key !== "Escape" || mode === "list") return;
@@ -289,14 +297,14 @@ export function ProfileMenu(props: Props) {
         ) : mode === "delete" && active ? (
           <div className="flex flex-col gap-3">
             <p className="text-body">
-              Delete {active.name}? Their notes and phrases will be removed from this browser. Export first if you might want them back.
+              Delete {active.name}? Their notes and phrases will be removed from this browser. This cannot be undone. Export first if you might want them back.
             </p>
             <div className="flex flex-wrap gap-3">
-              <button type="button" onClick={() => act(props.onDelete)} className={primaryButton}>
-                Delete {active.name}
-              </button>
-              <button type="button" onClick={back} autoFocus className={secondaryButton}>
+              <button type="button" onClick={back} autoFocus className={primaryButton}>
                 Keep
+              </button>
+              <button type="button" onClick={() => act(props.onDelete)} className={dangerButton}>
+                Delete {active.name}
               </button>
             </div>
           </div>
@@ -314,7 +322,7 @@ export function ProfileMenu(props: Props) {
                 </Group>
               </div>
             )}
-            {(helpExtras.length > 0 || (!demoName && active && props.onScripts)) && (
+            {(helpExtras.length > 0 || (!demoName && active)) && (
               <Group title="Help me">
                 {helpExtras.map((a) => (
                   <Row key={a.id} icon={a.icon} onClick={() => {
@@ -327,6 +335,11 @@ export function ProfileMenu(props: Props) {
                 {!demoName && active && props.onScripts && (
                   <Row icon={<Scroll size={ICON} />} onClick={() => act(props.onScripts!)}>
                     Scripts
+                  </Row>
+                )}
+                {!demoName && active && (
+                  <Row icon={<ArrowsClockwise size={ICON} />} onClick={() => act(props.onDemo)}>
+                    Try a demo
                   </Row>
                 )}
               </Group>
@@ -375,7 +388,7 @@ export function ProfileMenu(props: Props) {
                 )}
               </Group>
             )}
-            {(props.onSettings || others.length > 0 || (!demoName && active)) && (
+            {(props.onSettings || (!demoName && active && showResearch)) && (
               <Group title="Settings">
                 {props.onSettings && (
                   <Row icon={<GearSix size={ICON} />} onClick={() => act(props.onSettings!)}>
@@ -383,10 +396,21 @@ export function ProfileMenu(props: Props) {
                   </Row>
                 )}
                 {!demoName && active && showResearch && (
-                  <Row icon={<Flask size={ICON} />} onClick={() => act(props.onResearch!)}>
+                  <Row
+                    icon={<Flask size={ICON} />}
+                    onClick={() => {
+                      // The Research study part is inside Privacy and data, which opens with it.
+                      showSettingsSection("privacy");
+                      act(props.onResearch!);
+                    }}
+                  >
                     Research study
                   </Row>
                 )}
+              </Group>
+            )}
+            {(others.length > 0 || (!demoName && active)) && (
+              <Group title="Profiles">
                 {others.map((p) => (
                   <Row key={p.id} icon={<UserSwitch size={ICON} />} onClick={() => act(() => props.onSwitch(p.id))}>
                     Switch to {p.name}
@@ -407,16 +431,27 @@ export function ProfileMenu(props: Props) {
                     >
                       Rename
                     </Row>
-                    <Row icon={<DownloadSimple size={ICON} />} onClick={() => act(props.onExport)} aria-describedby={`${id}-export-hint`}>
+                    <Row
+                      icon={<DownloadSimple size={ICON} />}
+                      caption="Saves a file you can import later or on another device."
+                      captionId={`${id}-export-hint`}
+                      aria-label="Export this profile"
+                      aria-describedby={`${id}-export-hint`}
+                      onClick={() => act(props.onExport)}
+                    >
                       Export this profile
                     </Row>
                     <label htmlFor={`${id}-import`} className={`${row} cursor-pointer has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cue`}>
                       <UploadSimple aria-hidden="true" size={ICON} className="shrink-0" />
-                      <span className="min-w-0 flex-1">Import a profile</span>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        Import a profile
+                        <span className="text-label font-medium text-muted">Opens a file you saved with Export.</span>
+                      </span>
                       <input
                         id={`${id}-import`}
                         type="file"
                         accept=".json,application/json"
+                        aria-label="Import a profile"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
@@ -426,20 +461,15 @@ export function ProfileMenu(props: Props) {
                         className="absolute inset-0 size-full cursor-pointer opacity-0"
                       />
                     </label>
-                    <Row icon={<ArrowsClockwise size={ICON} />} onClick={() => act(props.onDemo)}>
-                      Try a demo
-                    </Row>
-                    <Row ref={deleteButton} icon={<Trash size={ICON} />} onClick={() => setMode("delete")}>
-                      Delete this profile
-                    </Row>
                   </>
                 )}
               </Group>
             )}
             {!demoName && active && (
-              <p id={`${id}-export-hint`} className={hint}>
-                Export saves a file you can import later or on another device.
-              </p>
+              <button ref={deleteButton} type="button" onClick={() => setMode("delete")} className={`${dangerQuietButton} flex items-center justify-center gap-2`}>
+                <Trash aria-hidden="true" size={ICON} />
+                Delete this profile
+              </button>
             )}
           </>
         )}

@@ -77,7 +77,7 @@ for (const size of SIZES) {
       await shoot(page, `setup-${size.name}-${theme}`);
     });
 
-    test(`F16/F17: Settings is a short list with More settings folded (${size.name}, ${theme})`, async ({ page }) => {
+    test(`F16/F17: Settings is a short list of folded parts (${size.name}, ${theme})`, async ({ page }) => {
       await prepare(page, theme);
       await page.setViewportSize(size);
       await startWithMaya(page);
@@ -91,7 +91,7 @@ for (const size of SIZES) {
       const sheet = page.getByRole("dialog", { name: "Settings" });
       await expect(sheet).toBeVisible();
       await expect(sheet.getByRole("heading", { name: "Look" })).toBeVisible();
-      const more = sheet.getByText("More settings");
+      const more = sheet.getByRole("button", { name: "Replies and keys" });
       await expect(more).toBeVisible();
       await expect(sheet.getByText("Number keys speak replies")).toBeHidden();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
