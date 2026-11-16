@@ -38,10 +38,11 @@ interface Props {
  * (and a line typed on their phone, which has its own banner), so nothing above or below can cover it.
  */
 function thinThreadClass(hasLines: boolean, banner: boolean): string {
-  // Room for their newest line and what you said after it, as measured (--thread-need), never less than the floor and never more than about a third of the screen (a bit more for the line you just said): a taller line scrolls inside.
+  // Room for their newest line and what you said after it, as measured (--thread-need), never less than the floor and never more than about a third of the screen: a taller line scrolls inside.
+  // On a tight screen (a small phone, the keyboard up) the tray keeps priority: its first reply and Speak must stay on screen (conversation-fit.spec), so the thread keeps its old, smaller cap there.
   // "Tight" is a screen under 43.75rem, not 700px: at larger text sizes the screen is short in rems, so the thread gives way sooner (UX2-F3).
   if (banner) return "max-sm:min-h-[min(34dvh,max(15rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(34dvh,max(10rem,var(--thread-need,0px)))]";
-  if (hasLines) return "max-sm:min-h-[min(38dvh,max(11rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(30dvh,max(7rem,var(--thread-need,0px)))] max-sm:[html[data-large-text]_&]:min-h-[min(14dvh,6rem)]";
+  if (hasLines) return "max-sm:min-h-[min(38dvh,max(11rem,var(--thread-need,0px)))] max-sm:[html[data-tight]_&]:min-h-[min(16dvh,max(4.5rem,var(--thread-need,0px)))] max-sm:[html[data-large-text]_&]:min-h-[min(9dvh,4.5rem)]";
   return "max-sm:min-h-[11rem] max-sm:[html[data-tight]_&]:min-h-[4.5rem]";
 }
 

@@ -15,18 +15,13 @@ export function DemoChip({ onSetup }: { onSetup: () => void }) {
 }
 
 /**
- * On a phone, where the bar has no room for the chip: one line under it that says this is a demo of someone else, that nothing is saved,
- * and the way out. It stays while the demo is open (it is not a notice that goes by itself).
+ * On a phone, where the bar has no room for the chip: one short line under it that says this is a demo of someone else and that nothing is saved.
+ * One line, so it costs the tray little (it steps aside while you type, and on a screen under 34rem tall, and at larger text (read out only), where the first reply and Speak need every row); the way out is "Set up your own profile" in the menu.
  */
-export function DemoStrip({ name, onSetup }: { name: string; onSetup: () => void }) {
+export function DemoStrip({ name }: { name: string }) {
   return (
-    <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border-2 border-ink bg-cue py-1 pr-1 pl-4 text-note font-bold text-on-cue">
-      <p className="min-w-0 flex-1 basis-40">
-        Demo: {name}. Nothing is saved.
-      </p>
-      <button type="button" onClick={onSetup} className="min-h-12 rounded-control border-2 border-ink bg-raised px-4 text-label font-bold text-ink">
-        Set up your own
-      </button>
-    </div>
+    <p role="note" className="typing-hide [@media(height<34rem)]:hidden [html[data-large-text]_&]:sr-only rounded-card border-2 border-ink bg-cue px-3 py-1.5 text-note font-bold text-on-cue [overflow-wrap:anywhere] [html[data-tight]_&]:py-0.5 [html[data-tight]_&]:text-label">
+      Demo: {name}. Nothing is saved.
+    </p>
   );
 }

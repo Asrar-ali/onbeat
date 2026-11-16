@@ -1139,7 +1139,7 @@ function Screen() {
 
   const voiceStatus = (
     <div className="typing-hide">
-      <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} />
+      <VoiceStatus mode={voiceMode} source={voiceSource} progress={voiceProgress} reserve={conversationStarted} />
     </div>
   );
   const keywordsPicker = (
@@ -1294,9 +1294,7 @@ function Screen() {
               onSkip={capacity.skipCheckIn}
             />
           )}
-          {demo && inConversation && !roomy && <DemoStrip name={demo.name} onSetup={() => leaveConversation("setup")} />}
-          {/* Said once, before the conversation starts, and in the same place as the other notices: it used to sit between the quick phrases and the type row and push the type row as it came and went. */}
-          {inConversation && !conversationStarted && voiceSource !== "awake" && voiceStatus}
+          {demo && inConversation && !roomy && <DemoStrip name={demo.name} />}
           {unsavedNotice && <Notice text={unsavedNotice} autoHideMs={UNSAVED_NOTICE_MS} onDismiss={() => setUnsavedDismissed(true)} />}
           {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
           {profileNotice && <Notice text={profileNotice} autoHideMs={PROFILE_NOTICE_MS} onDismiss={() => setProfileNotice(null)} />}
@@ -1544,6 +1542,7 @@ function Screen() {
             <FloorBar tone={settings.floorTone} onSay={sayFloorLine} duplicatesOf={reactions.map((r) => r.text)} />
             {/* On a phone the open picker is above the type row, which stays pinned at the tray's bottom edge. */}
             {wordsAboveTyping && keywordsPicker}
+            {wordsAboveTyping && voiceStatus}
             <TrayComposer>
             {theySaidOpen && (
               <TheySaidForm
@@ -1606,6 +1605,7 @@ function Screen() {
             </div>
             </TrayComposer>
             {!wordsAboveTyping && keywordsPicker}
+            {!wordsAboveTyping && voiceStatus}
           </Tray>
         </div>
       </main>

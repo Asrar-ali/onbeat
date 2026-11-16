@@ -1,5 +1,5 @@
 import type { Reaction } from "@/lib/language-packs/types";
-import { chip, chipGap } from "./chip";
+import { chip, reactionGap } from "./chip";
 
 /**
  * `reserve`: keep the row's height while there are no reactions, so what's below doesn't move.
@@ -8,7 +8,7 @@ import { chip, chipGap } from "./chip";
 export function ReactionBar({ reactions, onReact, reserve = false }: { reactions: Reaction[]; onReact: (text: string) => void; reserve?: boolean }) {
   if (reactions.length === 0) return reserve ? <div aria-hidden="true" className="tray-extras min-h-11 sm:min-h-12" /> : null;
   return (
-    <div role="group" aria-labelledby="reactions-label" className={`tray-extras flex flex-wrap items-center ${chipGap}`}>
+    <div role="group" aria-labelledby="reactions-label" className={`tray-extras flex flex-wrap items-center ${reactionGap}`}>
       <span id="reactions-label" className="sr-only">
         Quick reactions
       </span>
