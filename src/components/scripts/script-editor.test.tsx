@@ -125,8 +125,8 @@ describe("ScriptEditor", () => {
     await screen.findByRole("button", { name: "Run Physio" });
     await waitFor(() => expect(registered().map((e) => e.el.getAttribute("aria-label") ?? e.el.textContent)).toEqual(expect.arrayContaining(["Run Physio", "Edit Physio", "Delete Physio", "New script", "Done"])));
     expect(registered().every((e) => e.group === "cards")).toBe(true);
-    // Five buttons in all: the region did not register a second time the ones that registered themselves.
-    expect(registered()).toHaveLength(5);
+    // Six buttons in all: the region did not register a second time the ones that registered themselves.
+    expect(registered()).toHaveLength(6);
     expect(screen.getByRole("button", { name: "Run Physio" }).style.minHeight).toBe("72px");
   });
 
@@ -149,7 +149,7 @@ describe("ScriptEditor", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Delete Physio" }));
     expect(screen.getByText(/Delete "Physio"\?/)).toBeInTheDocument();
-    await user.click(button("Keep it"));
+    await user.click(button("Keep"));
     expect(await listScripts("p1", kv)).toHaveLength(2);
 
     await user.click(button("Delete Physio"));

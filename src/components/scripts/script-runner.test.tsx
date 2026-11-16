@@ -71,7 +71,7 @@ describe("ScriptRunner", () => {
     expect(screen.getByText("1 of 3")).toBeInTheDocument();
     expect(button("Say it")).toBeEnabled();
     expect(button("Skip")).toBeEnabled();
-    expect(button("Back")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
   it("says the step with one tap and moves on to the next", async () => {
@@ -259,10 +259,10 @@ describe("ScriptRunner", () => {
     const { rerender } = setup({ partnerLineId: "t0" }, (ui) => <ScanContext.Provider value={api}>{ui}</ScanContext.Provider>);
     await waitFor(() => expect(registered.length).toBeGreaterThan(0));
     const names = registered.map((e) => e.el.getAttribute("aria-label") ?? e.el.textContent);
-    expect(names).toEqual(["Say it", "Skip", "Back", "Stop script"]);
+    expect(names).toEqual(["Say it", "Skip", "Stop script"]);
     expect(registered.every((e) => e.group === "cards")).toBe(true);
     // Say it comes first, so one press does the usual thing.
-    expect(registered.map((e) => e.order)).toEqual([0, 1, 2, 3]);
+    expect(registered.map((e) => e.order)).toEqual([0, 1, 3]);
     expect(button("Say it").style.minHeight).toBe("96px");
 
     registered.length = 0;

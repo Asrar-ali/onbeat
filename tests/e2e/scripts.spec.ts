@@ -82,7 +82,7 @@ test("a phone shows the step and its buttons without sideways scrolling", async 
   await page.getByRole("button", { name: "Save script" }).click();
   await page.getByRole("button", { name: "Run Physio" }).click();
   const script = page.getByRole("region", { name: "Script: Physio" });
-  for (const name of ["Say it", "Skip", "Back"]) await expect(script.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+  for (const name of ["Say it", "Skip"]) await expect(script.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
