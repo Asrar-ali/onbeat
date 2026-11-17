@@ -110,7 +110,7 @@ test("Kokoro is requested after the voice server fails once, and that line is sa
   await expect.poll(() => kokoro.length).toBeGreaterThan(0);
 });
 
-test("a missing session (401) is said by the device voice at once and never downloads Kokoro", async ({ page }) => {
+test("a missing session (401) is said by the device voice at once, and the backup voice starts loading for the next line", async ({ page }) => {
   await prepare(page);
   const kokoro = await watchKokoro(page);
   await voiceServer(page, "session");
@@ -122,7 +122,21 @@ test("a missing session (401) is said by the device voice at once and never down
   await expect.poll(() => spoken(page), { timeout: 5000 }).toContain("Hello there");
   expect(Date.now() - asked).toBeLessThan(1500);
   await page.waitForTimeout(1500);
-  // A refusal is about the request, not an outage: the wake call and the line were both refused, and nothing downloaded.
+  // The wake call was refused at open: the backup voice loads at once, so a later line need not wait for it.
+  await expect.poll(() => kokoro.length).toBeGreaterThan(0);
+});
+
+test("a data saver keeps Kokoro away when the voice server refuses the session", async ({ page }) => {
+  await prepare(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true }, configurable: true }));
+  const kokoro = await watchKokoro(page);
+  await voiceServer(page, "session");
+  await page.goto("/");
+  await setUpTom(page);
+  await page.getByLabel("Type a reply").fill("Hello there");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => spoken(page), { timeout: 5000 }).toContain("Hello there");
+  await page.waitForTimeout(1500);
   expect(kokoro).toEqual([]);
 });
 

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, settle } from "./helpers";
+import { openMore, prepare, settle } from "./helpers";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const rates = (page: Page) => page.evaluate(() => (window as unknown as { __rates: number[] }).__rates);
@@ -55,6 +55,7 @@ test("choose a voice in setup, hear a sample, change it later", async ({ page })
 
   // And from Settings.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openMore(page);
   await page.getByRole("button", { name: "Change voice" }).click();
   await expect(page.getByRole("heading", { name: "Your voice" })).toBeFocused();
   await page.getByRole("button", { name: "Cancel" }).click();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, startWithMaya, theySaid } from "./helpers";
+import { openMore, prepare, startWithMaya, theySaid } from "./helpers";
 
 const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
 
@@ -81,6 +81,7 @@ test.describe("emergency card", () => {
 
     // The message and a contact are written while online, in Settings.
     await page.getByRole("button", { name: "Settings" }).click();
+    await openMore(page);
     await page.getByRole("textbox", { name: "Emergency message" }).fill("I had a stroke. Please call Omar.");
     await page.getByRole("button", { name: "Add a contact" }).click();
     await page.getByRole("textbox", { name: "Contact 1 name" }).fill("Omar");

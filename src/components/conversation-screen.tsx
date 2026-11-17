@@ -1333,7 +1333,6 @@ function Screen() {
           {inConversation && switchIntro && (
             <Notice
               text={SWITCH_INTRO}
-              scanFirst
               autoHideMs={20_000}
               onDismiss={() => {
                 setSwitchIntro(false);

@@ -145,7 +145,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       )}
       {/* The row appears with the first letter and then keeps its height while typing (an empty box keeps the tray as small as it was). */}
       {/* While the box is in use the row is kept, even with nothing to suggest (except on a short screen, where every row counts), so the suggestions coming and going do not move the buttons above it. */}
-      {predictions !== undefined && <div className={`min-h-12 items-center ${predictions ? "flex" : "hidden group-has-[#composer:focus]/composer:flex [html[data-tight]_&]:group-has-[#composer:focus]/composer:hidden"}`}>{!composing && predictions}</div>}
+      {predictions !== undefined && <div className={`min-h-12 items-center ${predictions || value !== "" ? "flex" : "hidden group-has-[#composer:focus]/composer:flex [html[data-tight]_&]:group-has-[#composer:focus]/composer:hidden"}`}>{!composing && predictions}</div>}
       {/* One row on phones, so it keeps the height of the "What they said" box that replaces it. */}
       {hand ? (
         // One hand: the box has the full width; the buttons are in the half that hand reaches.
