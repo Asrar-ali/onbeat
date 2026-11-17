@@ -1,4 +1,5 @@
 import { scrubClaims, type Allowed } from "@/harness/agent/claims";
+import { tidyReply } from "@/harness/agent/tidy";
 import type { AgentEvent, Handoff, ProposedAction } from "@/harness/agent/types";
 import type { OfferedLine, PrepSheet } from "@/harness/tools/appointments";
 
@@ -115,7 +116,7 @@ export function toItems(events: AgentEvent[]): Item[] {
       }
     }
   });
-  for (const { item, request: r } of said) item.text = scrubClaims(item.text, allowed[r]);
+  for (const { item, request: r } of said) item.text = tidyReply(scrubClaims(item.text, allowed[r]));
   return items;
 }
 
