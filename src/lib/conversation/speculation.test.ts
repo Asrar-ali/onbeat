@@ -62,6 +62,21 @@ describe("Speculation", () => {
     expect(s.needsFinal("what size would")).toBe(true);
   });
 
+  it("at a pause asks at once, unless a request already covers the words or one was just made", () => {
+    const s = new Speculation();
+    expect(s.shouldSendOnPause("What size", 10_000)).toBe(true);
+    expect(s.shouldSendOnPause("What", 10_000)).toBe(false);
+    s.sent("What size would you like", 10_000);
+    // Made less than 1.5 s ago, or covering these words (3 may be missing).
+    expect(s.shouldSendOnPause("What size would you like today", 10_800)).toBe(false);
+    expect(s.shouldSendOnPause("What size would you like today", 12_000)).toBe(false);
+    expect(s.shouldSendOnPause("What size would you like today then please sir", 12_000)).toBe(true);
+    s.finished("What size would you like", true);
+    expect(s.shouldSendOnPause("What size would you like", 12_000)).toBe(false);
+    // The request is then kept for the finished line, as for any speculative one.
+    expect(s.needsFinal("What size would you like?")).toBe(false);
+  });
+
   it("on a line carried on after a pause, counts only the new words", () => {
     const s = new Speculation();
     s.newTurn("So the physio");

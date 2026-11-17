@@ -6,6 +6,7 @@ import { SuggestSkippedError, SuggestUnavailableError, type SuggestClient, type 
 import { guardReplies } from "@/lib/suggest/guard";
 import { answerFromNotes } from "@/lib/suggest/local-answers";
 import type { Reply } from "@/lib/types";
+import { trace } from "@/lib/perf/trace";
 import { replyHistory, type ConversationAction, type ConversationState } from "./reducer";
 import { coversStart, SPECULATE_EVERY_MS, Speculation } from "./speculation";
 
@@ -76,9 +77,11 @@ interface Args {
   debounceMs?: number;
   /** The situation pack the person picked, by id. Replies are asked for in that setting. */
   pack?: string;
+  /** The partner paused and the words so far were just read: their turn may be over, so ask now. */
+  paused?: boolean;
 }
 
-export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300, pack }: Args): { replyService: ReplyService } {
+export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300, pack, paused = false }: Args): { replyService: ReplyService } {
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
@@ -275,6 +278,7 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     const needed = speculation.needsFinal(said);
     const answered = speculation.answeredFor(said);
     speculation.turnDone();
+    trace(needed ? "ask.final" : "ask.covered");
     if (needed) void run("replies+reactions", s.typed, said, "final");
     else {
       // The newest replies for these words were held to keep the screen steady: show them now.
@@ -310,10 +314,11 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
       speculation.newTurn(carried);
     }
     const now = Date.now();
-    if (!speculation.shouldSend(soFar, now)) return;
+    if (!(paused ? speculation.shouldSendOnPause(soFar, now) : speculation.shouldSend(soFar, now))) return;
+    trace("ask.speculative");
     speculation.sent(soFar, now);
     void run("replies+reactions", stateRef.current.typed, soFar, "speculative").then((ok) => speculation.finished(soFar, ok));
-  }, [soFar, carried, run, speculation]);
+  }, [soFar, carried, run, speculation, paused]);
 
   // Typing: instant matches from the user's phrases, model after a pause.
   const typed = state.typed;

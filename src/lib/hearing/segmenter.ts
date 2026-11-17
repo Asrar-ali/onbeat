@@ -7,6 +7,11 @@ export interface SegmenterOptions {
   exitThreshold: number;
   /** This much silence ends the partner's turn. */
   endSilenceMs: number;
+  /**
+   * This much silence in a turn sends a "pause" event, ahead of the end: the page reads what was said
+   * and starts asking for replies while the rest of endSilenceMs runs out. 0 turns it off.
+   */
+  pauseHintMs: number;
   /** Segments with less speech than this are noise and are dropped. */
   minSpeechMs: number;
   /** Audio kept from before speech started, and after it ended. */
@@ -28,6 +33,7 @@ export const DEFAULT_SEGMENTER: SegmenterOptions = {
   speechThreshold: 0.3,
   exitThreshold: 0.1,
   endSilenceMs: 600,
+  pauseHintMs: 250,
   minSpeechMs: 250,
   padMs: 96,
   partialEveryMs: 500,
@@ -40,6 +46,7 @@ export const DEFAULT_SEGMENTER: SegmenterOptions = {
 
 /**
  * start: speech began. partial: time for a live caption of what's pending.
+ * pause: a short silence in the turn, which may be its end (once per silence).
  * chunk: a finished piece of the turn, to transcribe once; later pieces don't include it.
  *   `forced`: it was cut for length rather than at a pause, so it may end mid-sentence.
  * end: the turn is over; `audio` is all of it, `tail` the part after the last chunk (empty when it holds no speech).
@@ -47,6 +54,7 @@ export const DEFAULT_SEGMENTER: SegmenterOptions = {
 export type SegmentEvent =
   | { type: "start" }
   | { type: "partial" }
+  | { type: "pause" }
   | { type: "chunk"; audio: Float32Array; forced: boolean }
   | { type: "end"; audio: Float32Array; tail: Float32Array; silenceMs: number }
   | { type: "discard" };
@@ -84,6 +92,8 @@ export class Segmenter {
   private cut = 0;
   /** Frames in a row under the speech threshold, up to the newest. */
   private pauseFrames = 0;
+  /** A pause event was sent for the silence now running. */
+  private hinted = false;
 
   constructor(private readonly o: SegmenterOptions = DEFAULT_SEGMENTER) {}
 
@@ -105,6 +115,7 @@ export class Segmenter {
       this.sincePartial = 0;
       this.cut = 0;
       this.pauseFrames = 0;
+      this.hinted = false;
       return [{ type: "start" }];
     }
 
@@ -116,6 +127,7 @@ export class Segmenter {
     if (probability >= this.o.exitThreshold) {
       this.voiced += frame.length;
       this.silence = 0;
+      this.hinted = false;
     } else {
       this.silence += frame.length;
     }
@@ -129,6 +141,10 @@ export class Segmenter {
       return [this.finish()];
     }
     const events: SegmentEvent[] = [];
+    if (this.o.pauseHintMs > 0 && !this.hinted && this.silence >= toSamples(this.o.pauseHintMs) && this.voiced >= toSamples(this.o.minSpeechMs)) {
+      this.hinted = true;
+      events.push({ type: "pause" });
+    }
     const chunk = this.chunk();
     if (chunk) events.push(chunk);
     if (this.sincePartial >= toSamples(this.o.partialEveryMs) && this.voiced >= toSamples(this.o.minSpeechMs)) {

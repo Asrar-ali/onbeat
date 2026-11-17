@@ -16,7 +16,7 @@ export interface LiveTranscriberDeps {
 type Job =
   | { type: "start" }
   | { type: "chunk"; audio: Float32Array; forced: boolean }
-  | { type: "end"; audio: Float32Array; tail: Float32Array; endedAt: number };
+  | { type: "end"; audio: Float32Array; tail: Float32Array; endedAt: number; detectedAt: number };
 
 /**
  * Turns microphone frames into live captions and finished turns. Each piece of a long turn is
@@ -29,6 +29,8 @@ export class LiveTranscriber {
   private frames: { frame: Float32Array; at: number }[] = [];
   private jobs: Job[] = [];
   private partialWanted = false;
+  /** The wanted caption is for a pause: say so, so the page can start asking for replies. */
+  private pauseWanted = false;
   /** The current turn's finished pieces. */
   private pieces: { text: string; forced: boolean }[] = [];
   /** The latest live reading of the piece being spoken, without the finished pieces. */
@@ -53,6 +55,7 @@ export class LiveTranscriber {
     this.frames = [];
     this.jobs = [];
     this.partialWanted = false;
+    this.pauseWanted = false;
     this.pieces = [];
     this.live = "";
     this.segmenter.reset();
@@ -92,7 +95,9 @@ export class LiveTranscriber {
       }
       if (this.partialWanted) {
         this.partialWanted = false;
-        await this.partial(gen);
+        const pause = this.pauseWanted;
+        this.pauseWanted = false;
+        await this.partial(gen, pause);
         continue;
       }
       return;
@@ -103,10 +108,15 @@ export class LiveTranscriber {
     for (const e of events) {
       if (e.type === "start") this.jobs.push({ type: "start" });
       else if (e.type === "partial") this.partialWanted = true;
+      else if (e.type === "pause") {
+        this.partialWanted = true;
+        this.pauseWanted = true;
+      }
       else if (e.type === "chunk") this.jobs.push({ type: "chunk", audio: e.audio, forced: e.forced });
       else if (e.type === "end") {
         this.partialWanted = false;
-        this.jobs.push({ type: "end", audio: e.audio, tail: e.tail, endedAt: at - e.silenceMs });
+        this.pauseWanted = false;
+        this.jobs.push({ type: "end", audio: e.audio, tail: e.tail, endedAt: at - e.silenceMs, detectedAt: Date.now() });
       }
     }
   }
@@ -146,11 +156,11 @@ export class LiveTranscriber {
     const text = joinPieces([...this.pieces, { text: tail, forced: false }]);
     this.pieces = [];
     // Sent even when empty, so the page can clear a live caption. The audio goes along for cloud captions.
-    this.deps.post({ type: "turnEnd", text, endedAt: job.endedAt, ms, audio: job.audio }, [job.audio.buffer as ArrayBuffer]);
+    this.deps.post({ type: "turnEnd", text, endedAt: job.endedAt, ms, audio: job.audio, detectedAt: job.detectedAt }, [job.audio.buffer as ArrayBuffer]);
   }
 
   /** A live caption: the finished pieces, then the piece being spoken, read as it is now. */
-  private async partial(gen: number): Promise<void> {
+  private async partial(gen: number, pause: boolean): Promise<void> {
     const audio = this.segmenter.pending();
     if (!audio) return;
     try {
@@ -158,7 +168,7 @@ export class LiveTranscriber {
       if (gen !== this.generation) return;
       this.live = text;
       const caption = joinPieces([...this.pieces, { text, forced: false }]);
-      if (caption) this.deps.post({ type: "partial", text: caption, ms });
+      if (caption) this.deps.post({ type: "partial", text: caption, ms, ...(pause ? { pause: true } : {}) });
     } catch (err) {
       this.deps.onError?.("partial", err);
     }

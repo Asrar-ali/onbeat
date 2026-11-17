@@ -1,3 +1,4 @@
+import { trace } from "@/lib/perf/trace";
 import { en } from "@/lib/language-packs/en";
 import type { WorkerLike } from "@/lib/worker-like";
 import { DEFAULT_VOICE, engineOf, speakVoice, speedValue, voiceId, type VoiceChoice, type EngineChoice } from "./choices";
@@ -199,13 +200,18 @@ async function reasonOf(res: Response): Promise<string | undefined> {
 export async function speakViaServer(req: { text: string; voice: string; speed: number }, signal: AbortSignal): Promise<Pcm> {
   for (;;) {
     const format: AudioFormat = (audioFormat ??= preferredFormat());
+    trace("speak.fetch");
     const res = await fetchWithSession("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...req, format, ...(req.voice.startsWith("eleven:") ? { fallback: current.fallback } : {}) }), signal });
     if (!res.ok) throw new SpeakError(res.status, await reasonOf(res));
     const type = res.headers.get("content-type") ?? "";
     // A body that doesn't arrive is a network failure, not a format the browser can't decode.
+    trace("speak.headers", { status: res.status });
     const bytes = await res.arrayBuffer();
+    trace("speak.bytes", { bytes: bytes.byteLength });
     try {
-      return await decodeClip(bytes, type);
+      const pcm = await decodeClip(bytes, type);
+      trace("speak.decoded");
+      return pcm;
     } catch (err) {
       const next = NEXT_FORMAT[format];
       if (!isCompressed(type) || !next || signal.aborted) throw err;

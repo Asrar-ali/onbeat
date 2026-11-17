@@ -23,6 +23,7 @@ import { ledgerHow, useSpokenLedger } from "@/lib/conversation/use-ledger";
 import { appendLedgerEvent } from "@/harness/ledger/events";
 import { useReplyShortcuts } from "@/lib/conversation/use-shortcuts";
 import { focusWhenPresent } from "@/lib/focus-when-present";
+import { trace } from "@/lib/perf/trace";
 import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
 import { useTightScreen } from "@/lib/use-tight-screen";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
@@ -293,6 +294,8 @@ function Screen() {
   const subscribeHearing = useCallback((cb: () => void) => (hearing ? hearing.on("status", cb) : () => {}), [hearing]);
   const hearingStatus = useSyncExternalStore<HearingStatus>(subscribeHearing, () => hearing?.status ?? "off", () => "off");
   const [hearingProgress, setHearingProgress] = useState(0);
+  // The partner paused and the words so far were just read: their turn may be over (replies are asked for now).
+  const [paused, setPaused] = useState(false);
   // The language model is woken together with the voice (which warms itself when the engine loads), so the first reply does not wait for it.
   useEffect(() => {
     warmLanguageModel();
@@ -374,11 +377,19 @@ function Screen() {
       hearing.on("progress", setHearingProgress),
       hearing.on("speechStart", (at) => {
         speechStartedAt = at;
+        setPaused(false);
         gapTimer.speechStarted(at);
       }),
-      hearing.on("partial", (text) => dispatch({ type: "partnerPartial", text, startedAt: speechStartedAt, join: getSettings().joinLines })),
+      hearing.on("partial", (text) => {
+        // A pause is announced right after its words, so this only clears the pause of earlier words.
+        setPaused(false);
+        dispatch({ type: "partnerPartial", text, startedAt: speechStartedAt, join: getSettings().joinLines });
+      }),
+      hearing.on("pause", () => setPaused(true)),
       hearing.on("turnEnd", ({ text, startedAt, endedAt }) => {
         speechStartedAt = undefined;
+        trace("screen.turnEnd");
+        setPaused(false);
         partnerEndedAt.current = Date.now();
         dispatch({ type: "partnerSaid", id: crypto.randomUUID(), text, at: Date.now(), heard: { startedAt, endedAt }, join: getSettings().joinLines });
         gapTimer.turnEnded(endedAt);
@@ -510,7 +521,7 @@ function Screen() {
   const replyListRef = useRef<HTMLElement>(null);
   const releaseHeld = useCallback(() => dispatch({ type: "releaseHeld" }), []);
   const isHolding = useStableTargets(replyListRef, releaseHeld);
-  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding, pack: packId });
+  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding, pack: packId, paused });
   useEffect(() => {
     if (replyService === "offline") announce(OFFLINE_NOTICE);
   }, [replyService, announce]);
@@ -528,6 +539,7 @@ function Screen() {
   const showingAsk = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     gapTimer.repliesShown(Date.now(), state.replies, state.repliesAskedAt);
+    if (state.replies.length) trace("screen.repliesShown", { count: state.replies.length });
     if (metricsActive()) shown.add(state.replies.map((r) => r.text));
     if (state.replies.length === 0) showingAsk.current = undefined;
     else if (showingAsk.current !== state.repliesAskedAt) {
@@ -588,6 +600,7 @@ function Screen() {
       overTheirTalk.current = opts?.isReaction ? t : null;
       // A line the device could not play is not a line that was said: it is recorded once it has been (the voice puts
       // "Couldn't play the sound" on screen when it fails).
+      trace("tap");
       const said = voice.speak(t);
       // Every spoken line goes in the ledger: when, how it was chosen, and whether the AI drafted it. The words
       // only with "keep my words" (the ledger drops them otherwise). Not off the record, and not twice for a

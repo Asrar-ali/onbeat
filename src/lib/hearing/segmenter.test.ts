@@ -15,11 +15,19 @@ describe("Segmenter", () => {
 
   it("starts, sends a partial every half second and ends after a 600 ms pause", () => {
     const events = feed(new Segmenter(), [0.9, ...repeat(0.9, 30), ...repeat(0.02, 19)]);
-    expect(types(events)).toEqual(["start", "partial", "partial", "partial", "end"]);
+    expect(types(events)).toEqual(["start", "partial", "partial", "pause", "partial", "end"]);
     const end = events.at(-1) as Extract<SegmentEvent, { type: "end" }>;
     // 50 frames, minus the trailing silence beyond 96 ms of padding.
     expect(end.audio.length).toBe(50 * FRAME - (19 * FRAME - 3 * FRAME));
     expect(end.silenceMs).toBeCloseTo(608);
+  });
+
+  it("sends one pause after 250 ms of silence, and again for the next silence", () => {
+    const events = feed(new Segmenter(), [...repeat(0.9, 20), ...repeat(0.02, 12), 0.9, ...repeat(0.02, 12)]);
+    expect(types(events).filter((t) => t === "pause")).toHaveLength(2);
+    // Not for a pause too short to matter, nor for a turn that is only noise.
+    expect(types(feed(new Segmenter(), [...repeat(0.9, 20), ...repeat(0.02, 7), ...repeat(0.9, 5)]))).not.toContain("pause");
+    expect(types(feed(new Segmenter(), [0.9, ...repeat(0.05, 12)]))).not.toContain("pause");
   });
 
   it("keeps a little audio from just before speech started", () => {
@@ -81,7 +89,7 @@ describe("Segmenter", () => {
 
     it("ends with the whole turn and the part after the last cut", () => {
       const events = feed(new Segmenter(quiet), [...repeat(0.9, 70), ...repeat(0.2, 5), ...repeat(0.9, 20), ...repeat(0.02, 19)]);
-      expect(types(events)).toEqual(["start", "chunk", "end"]);
+      expect(types(events)).toEqual(["start", "chunk", "pause", "end"]);
       // The trailing silence beyond 96 ms of padding is dropped from both.
       expect(end(events).audio.length).toBe((70 + 5 + 20 + 3) * FRAME);
       expect(end(events).tail.length).toBe((20 + 3) * FRAME);
@@ -89,7 +97,7 @@ describe("Segmenter", () => {
 
     it("ends with no tail when nothing was said after the last cut", () => {
       const events = feed(new Segmenter(quiet), [...repeat(0.9, 70), ...repeat(0.02, 19)]);
-      expect(types(events)).toEqual(["start", "chunk", "end"]);
+      expect(types(events)).toEqual(["start", "chunk", "pause", "end"]);
       expect(chunk(events).audio.length).toBe(75 * FRAME);
       expect(end(events).audio.length).toBe((70 + 3) * FRAME);
       expect(end(events).tail.length).toBe(0);

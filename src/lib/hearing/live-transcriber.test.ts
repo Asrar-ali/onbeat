@@ -29,6 +29,17 @@ const texts = (posted: HearingWorkerMessage[], type: "partial" | "turnEnd") =>
   posted.flatMap((m) => (m.type === type ? [m.text] : []));
 
 describe("LiveTranscriber", () => {
+  it("reads the words so far at a short silence and says it was a pause", async () => {
+    const { transcriber, posted, feed } = setup();
+    feed([...repeat(0.9, 20), ...repeat(0.02, 9)]);
+    await transcriber.idle();
+    expect(posted.filter((m) => m.type === "partial")).toEqual([expect.objectContaining({ text: "w29", pause: true })]);
+    // The turn then ends as before.
+    feed(repeat(0.02, 12));
+    await transcriber.idle();
+    expect(texts(posted, "turnEnd")).toHaveLength(1);
+  });
+
   it("reads each piece of a long turn once and joins them", async () => {
     const { transcriber, posted, heard, feed } = setup();
     feed([...repeat(0.9, 70), ...repeat(0.2, 5), ...repeat(0.9, 70), ...repeat(0.2, 5), ...repeat(0.9, 20)]);

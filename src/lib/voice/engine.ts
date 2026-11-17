@@ -1,3 +1,4 @@
+import { trace } from "@/lib/perf/trace";
 import type { WorkerLike } from "@/lib/worker-like";
 import type { EngineChoice } from "./choices";
 import type { VoiceSource, VoiceWorkerMessage } from "./messages";
@@ -208,6 +209,7 @@ export class VoiceEngine {
     const t = text.trim();
     if (!t) return;
     this.stop();
+    trace("voice.play");
     const token = ++this.token;
     const now = { text: t, sample: as !== undefined };
     this.playing = now;
@@ -216,6 +218,7 @@ export class VoiceEngine {
     const sounding = () => {
       if (sounded || now.sample) return;
       sounded = true;
+      trace("voice.audioStart");
       this.emit("audioStart", t);
     };
     try {
@@ -228,6 +231,7 @@ export class VoiceEngine {
         if (!(await this.nextPart(entry, 0, waitMs))) entry = null;
       }
       if (token !== this.token) return;
+      trace(entry ? "voice.clipReady" : "voice.clipMissed");
       this.setWaiting(false);
       if (entry) {
         let toldBackup = false;

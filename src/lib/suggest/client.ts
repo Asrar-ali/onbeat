@@ -1,3 +1,4 @@
+import { trace } from "@/lib/perf/trace";
 import { contextLine } from "@/lib/context";
 import type { LanguagePack, Reaction } from "@/lib/language-packs/types";
 import type { MemoryStore } from "@/lib/memory/store";
@@ -121,7 +122,9 @@ export class SuggestClient {
     const generation = this.generation;
     const isCurrent = () => generation === this.generation && !controller.signal.aborted;
 
+    trace("suggest.build");
     const { body, sources } = await buildSuggestRequest({ memory, pack, input: clamped, simple: false, maxWords });
+    trace("suggest.built");
     if (!isCurrent()) return null;
 
     let outcome = await this.stream(body, sources, controller, isCurrent, onUpdate);
@@ -160,6 +163,7 @@ export class SuggestClient {
       throw new SuggestUnavailableError(err instanceof Error ? err.message : "network error");
     }
     if (!isCurrent()) return null;
+    trace("suggest.headers", { status: res.status });
     if (!res.ok || !res.body) {
       await res.body?.cancel().catch(() => {});
       if (res.status === 429) this.budget.drain();
@@ -200,7 +204,10 @@ export class SuggestClient {
         // Unbacked answers to such a question become "One moment, let me type that.", shown once.
         replies = shapeReplies(guardReplies(accepted, sources).slice(0, 3), sources.partnerSaid, sources.typed, routeFor(body.pack).health);
       }
-      if (isCurrent()) onUpdate({ replies: [...replies], reactions, done: false });
+      if (isCurrent()) {
+        trace("suggest.update", { replies: replies.length });
+        onUpdate({ replies: [...replies], reactions, done: false });
+      }
     };
     const splitter = createObjectSplitter(
       (obj) => {

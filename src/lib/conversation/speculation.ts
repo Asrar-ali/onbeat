@@ -4,6 +4,9 @@ import { tokenize } from "@/lib/text";
 export const SPECULATE_EVERY_MS = 5000;
 export const SPECULATE_AFTER_WORDS = 3;
 
+/** At a pause, the 5 s spacing is waived, but not a request made less than this long ago. */
+export const PAUSE_SPACING_MS = 1500;
+
 /** A request made while they talked still answers their finished line when at most this many words came after it (C9). */
 export const MERGE_MISSING_WORDS = 3;
 
@@ -38,6 +41,19 @@ export class Speculation {
   shouldSend(partial: string, now: number): boolean {
     const words = tokenize(partial).length;
     return words - this.wordsAtLast >= SPECULATE_AFTER_WORDS && now - this.lastAt >= SPECULATE_EVERY_MS;
+  }
+
+  /**
+   * True when the partner paused (their turn may be over) and no request on its way or answered already covers
+   * what they have said so far. Asking now, instead of once the turn is confirmed and its last piece is read,
+   * lets the model work through the rest of the silence; if their line then reads the same, that request stands.
+   */
+  shouldSendOnPause(partial: string, now: number): boolean {
+    if (tokenize(partial).length < 2 || now - this.lastAt < PAUSE_SPACING_MS) return false;
+    if (this.pending !== null && coversStart(this.pending, partial)) return false;
+    // Like needsFinal: replies for fewer words are not for this line.
+    if (this.answered !== null && same(partial, this.answered)) return false;
+    return true;
   }
 
   sent(partial: string, now: number): void {

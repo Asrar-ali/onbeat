@@ -12,6 +12,7 @@ const h = vi.hoisted(() => {
     level: new Set(),
     speechStart: new Set(),
     partial: new Set(),
+    pause: new Set(),
     turnEnd: new Set(),
     turnRevised: new Set(),
   };

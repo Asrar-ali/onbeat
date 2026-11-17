@@ -2,6 +2,7 @@ import { tokenize } from "@/lib/text";
 import type { WorkerLike } from "@/lib/worker-like";
 import { SAMPLE_RATE } from "./audio";
 import type { HearingWorkerMessage } from "./messages";
+import { trace } from "@/lib/perf/trace";
 import { MicError, type MicSource } from "./mic";
 
 /** "interrupted": the microphone stopped on its own (unplugged, permission revoked, a phone call). */
@@ -26,6 +27,8 @@ export type HearingEvents = {
   speechStart: number;
   /** Live caption so far; "" clears it. */
   partial: string;
+  /** The words so far were read at a short silence that may be the end of their turn (ms since epoch). Follows that `partial`. */
+  pause: number;
   turnEnd: TurnEnd;
   /** Cloud captions heard a finished line differently: the line shown as `from` should read `to`. */
   turnRevised: { from: string; to: string };
@@ -70,6 +73,7 @@ export class HearingEngine implements Hearing {
     level: new Set(),
     speechStart: new Set(),
     partial: new Set(),
+    pause: new Set(),
     turnEnd: new Set(),
     turnRevised: new Set(),
   };
@@ -260,15 +264,20 @@ export class HearingEngine implements Hearing {
       case "speechStart":
         if (!this.active) return;
         this.speechStartedAt = this.deps.now?.() ?? Date.now();
+        trace("hear.speechStart");
         this.emit("speechStart", this.speechStartedAt);
         return;
       case "partial":
         if (!this.active) return;
         this.hasPartial = true;
+        trace("hear.partial", { chars: msg.text.length });
         this.emit("partial", msg.text);
+        if (msg.pause) this.emit("pause", this.deps.now?.() ?? Date.now());
         return;
       case "turnEnd": {
         if (!this.active) return;
+        // Last word, silence heard, tail read, here: the stages of the wait after the last word.
+        trace("hear.turnEnd", { lastWord: msg.endedAt, detected: msg.detectedAt ?? 0, readMs: msg.ms });
         // The audio runs up to when the last word ended (with a little padding either side).
         const startedAt = msg.audio?.length ? msg.endedAt - (msg.audio.length / SAMPLE_RATE) * 1000 : this.speechStartedAt;
         this.speechStartedAt = undefined;
