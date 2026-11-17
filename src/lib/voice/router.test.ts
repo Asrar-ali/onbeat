@@ -676,13 +676,47 @@ describe("VoiceRouter and Kokoro's 90 MB download", () => {
     await vi.waitFor(() => expect(loads(t)).toHaveLength(1));
   });
 
-  it("a refused wake call because the voice is paused marks the voice down without loading Kokoro", async () => {
+  it("a refused wake call because the voice is paused marks the voice down and loads Kokoro at once, before any line", async () => {
     const t = setUp();
     t.router.postMessage({ type: "load" });
     t.refuse(new SpeakError(503, "paused"));
     await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
+    // The backup starts loading with no line asked for yet, so the first line does not wait for the model.
+    expect(loads(t)).toHaveLength(1);
+    t.kokoro.emit({ type: "ready" });
+    t.gen(1, "One", true);
+    expect(t.kokoro.gens().map((g) => g.id)).toEqual([1]);
+  });
+
+  it("a wake call that fails (not a refusal) loads Kokoro at once too", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "load" });
+    t.wake(false);
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
+    expect(loads(t)).toHaveLength(1);
+  });
+
+  it("the data saver stops the early load after a refused wake call, and a line asked for later still does not download", async () => {
+    const t = setUp({ canDownload: () => false });
+    t.router.postMessage({ type: "load" });
+    t.refuse(new SpeakError(503, "unconfigured"));
+    await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
     t.gen(1, "One", true);
     expect(answered(t.got)).toEqual([1]);
+    expect(t.kokoro.sent).toEqual([]);
+  });
+
+  it("the device voice chosen: a refused wake call is never asked, and nothing downloads", async () => {
+    const t = setUp();
+    t.router.postMessage({ type: "engine", engine: "device" });
+    t.router.postMessage({ type: "load" });
+    expect(t.warm).not.toHaveBeenCalled();
+    expect(t.kokoro.sent).toEqual([]);
+  });
+
+  it("an awake voice server never loads Kokoro early", async () => {
+    const t = setUp();
+    await awake(t);
     expect(t.kokoro.sent).toEqual([]);
   });
 
@@ -731,24 +765,23 @@ describe("VoiceRouter and Kokoro's 90 MB download", () => {
     error.mockRestore();
   });
 
-  it("a refused wake call (401, 429) marks the voice down for a minute without loading Kokoro", async () => {
+  it("a refused wake call (401, 429) marks the voice down for a minute and starts the backup", async () => {
     const t = setUp();
     t.router.postMessage({ type: "load" });
     t.refuse(new SpeakError(401));
     await vi.waitFor(() => expect(types(t.got)).toContain("source:down"));
-    // Nothing is coming to speak: the engine is told so, rather than waiting on a download that won't start.
-    expect(t.got.at(-1)).toMatchObject({ type: "error", message: "No natural voice is available" });
-    expect(t.got.at(-1)).not.toHaveProperty("id");
+    expect(loads(t)).toHaveLength(1);
+    // While it loads, lines are answered at once for the device voice.
     t.gen(1, "One", true);
     t.gen(2, "Two");
     expect(answered(t.got)).toEqual([1, 2]);
-    expect(t.kokoro.sent).toEqual([]);
+    expect(t.kokoro.gens()).toEqual([]);
     // And the minute's retry goes through, and brings the voice back once the session is there.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(t.warm).toHaveBeenCalledTimes(2);
     t.wake(true);
     await vi.waitFor(() => expect(t.got.at(-1)).toEqual({ type: "source", source: "awake" }));
-    expect(t.kokoro.sent).toEqual([]);
+    expect(loads(t)).toHaveLength(1);
   });
 
   it("uses Kokoro for lines once it has loaded", async () => {

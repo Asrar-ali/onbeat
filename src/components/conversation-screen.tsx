@@ -1334,6 +1334,7 @@ function Screen() {
             <Notice
               text={SWITCH_INTRO}
               scanFirst
+              autoHideMs={20_000}
               onDismiss={() => {
                 setSwitchIntro(false);
                 try {

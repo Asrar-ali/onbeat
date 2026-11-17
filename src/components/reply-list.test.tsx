@@ -112,9 +112,9 @@ describe("ReplyList thinking", () => {
     expect(container.querySelectorAll("[data-thinking] li")).toHaveLength(3);
   });
 
-  it("says the instruction, and where notes live, only when nothing is on its way", () => {
+  it("keeps one hint at a time: no second instruction in the replies area", () => {
     render(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
     expect(screen.queryByText(/Replies show up here/)).toBeNull();
-    expect(screen.getByText(/any time from the profile menu/)).toBeInTheDocument();
+    expect(screen.queryByText(/any time from the profile menu/)).toBeNull();
   });
 });

@@ -11,7 +11,7 @@ export const importedNotice = (name: string) => `Imported ${name}'s profile.`;
  * A screen-wide notice under the top bar. Ones that can be dismissed have a close button; with `autoHideMs` they also
  * go by themselves, so a passing remark does not sit on the first screen with the other questions.
  */
-export function Notice({ text, onDismiss, autoHideMs, scanFirst = false }: { text: string; onDismiss?: () => void; autoHideMs?: number; /** A notice a switch user must be able to answer: its Dismiss is scanned first, as a card. */ scanFirst?: boolean }) {
+export function Notice({ text, onDismiss, autoHideMs, scanFirst = false }: { text: string; onDismiss?: () => void; autoHideMs?: number; /** A notice a switch user must be able to dismiss: its Dismiss is a choice in "This screen". */ scanFirst?: boolean }) {
   const dismiss = useRef(onDismiss);
   useEffect(() => {
     dismiss.current = onDismiss;
@@ -26,7 +26,7 @@ export function Notice({ text, onDismiss, autoHideMs, scanFirst = false }: { tex
     <div className="flex items-center gap-3 rounded-card border-2 border-edge-strong bg-surface py-1 pr-2 pl-4 text-note shadow-lift">
       <Info aria-hidden="true" size={22} weight="fill" className="shrink-0 text-ink" />
       <p className="min-w-0 flex-1 py-2 [overflow-wrap:anywhere]">{text}</p>
-      {onDismiss && <DismissButton onDismiss={onDismiss} scan={scanFirst ? { group: "cards", order: -1 } : undefined} />}
+      {onDismiss && <DismissButton onDismiss={onDismiss} scan={scanFirst ? { group: "screen", order: -1 } : undefined} />}
     </div>
   );
 }
@@ -37,7 +37,7 @@ const dismissClass = "grid size-12 shrink-0 place-items-center rounded-full bord
  * The one way a notice is dismissed (an X in a 48 px circle): the sound notices use it too.
  * `scan` makes it its own switch choice (the sound notices sit outside any scanned region and must be reachable first).
  */
-export function DismissButton({ onDismiss, scan }: { onDismiss: () => void; scan?: { group: "cards"; order: number } }) {
+export function DismissButton({ onDismiss, scan }: { onDismiss: () => void; scan?: { group: "cards" | "screen"; order: number } }) {
   const icon = <X aria-hidden="true" size={20} weight="bold" />;
   if (scan) {
     return (

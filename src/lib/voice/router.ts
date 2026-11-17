@@ -83,8 +83,8 @@ type InFlight = { job: Generate; parts: number; ctrl: AbortController; deadline:
 
 /**
  * Sits where the Kokoro worker used to: lines go to Chatterbox through /api/speak. Kokoro, the
- * backup, is not downloaded until Chatterbox has a real outage once (a 5xx, a network error or a
- * timeout; never a 4xx, which is about the request, nor a 503 that says the voice is paused or not set up) and never with the data saver on. From then on
+ * backup, is not downloaded until Chatterbox has let the app down once: the wake call at start is refused (a 4xx, or a 503 that says
+ * the voice is paused or not set up) or fails, or a line fails with a 5xx, a network error or a timeout (a line refused with a 4xx does not count). Never with the data saver on. From then on
  * it makes lines in each voice's Kokoro partner while Chatterbox is down.
  * A line that Chatterbox can't make while Kokoro isn't ready is answered with an error at once,
  * so the engine's device voice says it.
@@ -99,6 +99,8 @@ export class VoiceRouter implements WorkerLike {
   private kokoroRequested = false;
   /** Chatterbox has had a real outage (not a refusal) in this session: the backup is worth its download. */
   private outageSeen = false;
+  /** The voice server did not answer the wake call (refused or failed): the backup is the voice the first line will need, so it loads now, not at that line. */
+  private backupWanted = false;
   private stopped = false;
   /** Where lines are made. "device" never reaches the router (the engine speaks those itself). */
   private pick: EngineChoice = "server";
@@ -288,6 +290,12 @@ export class VoiceRouter implements WorkerLike {
   /** `outage`: false when the voice server refused the call rather than being unreachable or failing. */
   private setDown(outage = true): void {
     if (outage) this.noteOutage();
+    // Down for any reason, a refusal included (not set up, paused): the first line is about to need the backup voice, and its ~90 MB
+    // model takes seconds to load. Start now, while nothing is waiting for it. The data saver still stops it (loadKokoro asks).
+    if (this.pick === "server") {
+      this.backupWanted = true;
+      this.loadKokoro();
+    }
     this.setSource("down");
     const waiting = [...this.queued, ...this.held];
     this.queued = [];
@@ -309,12 +317,12 @@ export class VoiceRouter implements WorkerLike {
     this.loadKokoro();
   }
 
-  /** Starts Kokoro's download, once. It is only worth ~90 MB after a real outage, and not on a data saver; unless the person picked it. */
+  /** Starts Kokoro's download, once. It is only worth ~90 MB once the voice server has failed or refused the wake call (or a line failed), and not on a data saver; unless the person picked it. */
   private loadKokoro(): void {
     const chosen = this.pick === "on-device-ai";
     // The device voice downloads nothing, whatever the voice server did.
     if (this.pick === "device") return;
-    if (this.stopped || !(this.outageSeen || chosen) || this.kokoroRequested || !this.deps.kokoro || this.kokoroFailed) return;
+    if (this.stopped || !(this.outageSeen || this.backupWanted || chosen) || this.kokoroRequested || !this.deps.kokoro || this.kokoroFailed) return;
     if (!chosen && this.deps.canDownload && !this.deps.canDownload()) return;
     this.kokoroRequested = true;
     try {

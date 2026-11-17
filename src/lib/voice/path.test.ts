@@ -88,17 +88,16 @@ describe("the person's choice of voice engine", () => {
     return { engine, spoken, speak, warm, audio };
   }
 
-  it("with no voice server, the on-device AI voice downloads once picked and then speaks the lines", async () => {
+  it("with no voice server, the backup voice starts loading at open, so the first line is not made to wait; picking the on-device AI voice keeps it", async () => {
     const kokoro = new WorkingKokoro();
     const t = setUp(kokoro);
     t.engine.load();
     await vi.advanceTimersByTimeAsync(0);
-    // Without a server voice the line is the device's, as before, and nothing downloaded.
-    expect(t.engine.mode).toBe("basic");
-    expect(kokoro.sent).toEqual([]);
+    // The wake call was refused: Kokoro loads now, once, before any line is asked for.
+    expect(kokoro.sent).toEqual([{ type: "load" }]);
     t.engine.setEngine("on-device-ai");
     await vi.advanceTimersByTimeAsync(0);
-    expect(kokoro.sent[0]).toEqual({ type: "load" });
+    expect(kokoro.sent.filter((m) => m.type === "load")).toHaveLength(1);
     expect(t.engine.mode).toBe("natural");
     void t.engine.speak("Hello there");
     await vi.advanceTimersByTimeAsync(50);
@@ -122,15 +121,16 @@ describe("the person's choice of voice engine", () => {
     expect(kokoro.sent).toEqual([]);
   });
 
-  it("the voice server keeps its rule: a refusal never downloads Kokoro", async () => {
+  it("a refused wake call loads Kokoro at open, and the first line is then made by it, not the device voice", async () => {
     const kokoro = new WorkingKokoro();
     const t = setUp(kokoro);
     t.engine.load();
     await vi.advanceTimersByTimeAsync(0);
+    expect(kokoro.sent).toEqual([{ type: "load" }]);
     void t.engine.speak("Hello there");
     await vi.advanceTimersByTimeAsync(50);
-    expect(t.spoken).toEqual(["Hello there"]);
-    expect(kokoro.sent).toEqual([]);
+    expect(t.audio.play).toHaveBeenCalledTimes(1);
+    expect(t.spoken).toEqual([]);
   });
 
   it("a server that was down at open, then the device voice chosen: no Kokoro and no more server requests", async () => {
@@ -184,8 +184,8 @@ describe("the person's choice of voice engine", () => {
     expect(t.engine.mode).toBe("basic");
     t.engine.setEngine("server");
     await vi.advanceTimersByTimeAsync(0);
-    // The server voice is asked again, and it is still not set up: the device voice speaks, as before.
+    // The server voice is asked again, and it is still not set up: the backup voice, already loaded, speaks.
     expect(t.warm).toHaveBeenCalledTimes(2);
-    expect(t.engine.mode).toBe("basic");
+    expect(t.engine.mode).toBe("natural");
   });
 });

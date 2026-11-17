@@ -513,6 +513,7 @@ describe("ConversationScreen", () => {
     const prepare = vi.spyOn(h.voice, "prepareReplies");
     await user.click(screen.getByRole("button", { name: "Priya" }));
     await user.click(screen.getByRole("button", { name: /^Voice:/ }));
+    await user.click(screen.getByRole("button", { name: "Change" }));
     await user.click(screen.getByRole("radio", { name: "Faster" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByRole("heading", { name: "Replies" });

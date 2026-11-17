@@ -295,7 +295,7 @@ export function setHearingOn(on: boolean): void {
 export function getBrowserVoice(): VoiceEngine {
   if (engine) return engine;
   if (typeof document !== "undefined") unlockAudioOnFirstGesture(audioContext);
-  // Kokoro, the backup voice, is only made (and its model only downloaded) after the voice server has failed once.
+  // Kokoro, the backup voice, is made (and its model downloaded) as soon as the wake call at start is refused or fails, or a line fails: so the first line does not wait for the model. Never on a data saver.
   const kokoro =
     typeof Worker === "undefined" ? null : lazyWorker(() => new Worker(new URL("../../workers/voice.worker.ts", import.meta.url), { type: "module" }));
   // The engine's load() sends the wake call, so the voice server starts when the app opens.
