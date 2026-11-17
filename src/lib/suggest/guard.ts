@@ -493,13 +493,23 @@ const gradedPart = (note: string, topics: string[]) =>
     .join(". ");
 
 /**
+ * Words that ask about, or tell of, a change: "has the dose changed?", "anything different?",
+ * "raised to 20 mg", "same dose since March".
+ */
+const CHANGE_ASKED = /\b(?:chang\w*|different|differently|switch\w*|adjust\w*|increas\w*|decreas\w*|rais(?:e|ed|ing)|lower(?:ed|ing)?|reduc\w*|cut (?:back|down)|go(?:ne)? (?:up|down)|went (?:up|down)|stopp?(?:ed|ing)?|new)\b/i;
+const CHANGE_TOLD = new RegExp(`${CHANGE_ASKED.source}|\\b(?:unchanged|same|since|started|starting|from \\d|no longer|any more|anymore)\\b`, "i");
+
+/**
  * A cited note speaks to the answer: it shares a health topic or word with what was asked or with the
  * reply, and does not point the other way (a note that you take baclofen does not back "No, none.",
- * and "no known allergies" does not back "Yes, penicillin."). This is topical, not proof: a note on the
- * same topic with the same polarity is accepted, so a wrong note can still back a wrong answer.
+ * and "no known allergies" does not back "Yes, penicillin."). Asked whether something changed, only a
+ * note that tells of a change (or of none) speaks to it: "Baclofen 10 mg at night" says what they take,
+ * not whether the doctor changed it. This is topical, not proof: a note on the same topic with the same
+ * polarity is accepted, so a wrong note can still back a wrong answer.
  */
 function noteSpeaksTo(note: string, partnerSaid: string, reply: string): boolean {
   const question = sentences(partnerSaid).filter(asksAboutThem).join(" ");
+  if (CHANGE_ASKED.test(question) && !CHANGE_TOLD.test(note)) return false;
   const asked = topicsOf(question);
   for (const t of topicsOf(reply)) asked.add(t);
   const shared = [...topicsOf(note, true)].filter((t) => asked.has(t));

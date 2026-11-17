@@ -254,3 +254,30 @@ describe("fix round 3: both, all, either are always held", () => {
     expect(shown(line, "Yes, tea please.")).toBe("Yes, tea please.");
   });
 });
+
+describe("questions about a change", () => {
+  // Seen with a cloud model in the demo recording: notes that name the drug backed an answer about whether it changed.
+  const q = "And has the doctor changed your dose at all?";
+  const note = "Baclofen 10 mg at night for the stiffness";
+
+  it("holds an answer about the change when the note only says what they take", () => {
+    expect(isSensitiveQuestion(q)).toBe(true);
+    expect(withNote(q, "No, the dose is the same.", note)).toBe(HOLD_ON_REPLY);
+    expect(withNote(q, "Still taking my usual baclofen at night.", note)).toBe(HOLD_ON_REPLY);
+    expect(withNote(q, "Yes, it went up.", note)).toBe(HOLD_ON_REPLY);
+    expect(withNote("Is your medication any different since last time?", "No, nothing's different.", note)).toBe(HOLD_ON_REPLY);
+  });
+
+  it("keeps a neutral reply", () => {
+    expect(withNote(q, "I'm not sure.", note)).toBe("I'm not sure.");
+  });
+
+  it("keeps an answer a note about the change backs", () => {
+    expect(withNote(q, "Yes, it went up to 20 mg.", "Doctor raised baclofen to 20 mg in October")).toBe("Yes, it went up to 20 mg.");
+    expect(withNote(q, "No, the dose is the same.", "Baclofen 10 mg at night, same dose since March")).toBe("No, the dose is the same.");
+  });
+
+  it("leaves questions that are not about a change as they were", () => {
+    expect(withNote("Are you taking anything for the stiffness?", "Yes, baclofen at night.", note)).toBe("Yes, baclofen at night.");
+  });
+});
