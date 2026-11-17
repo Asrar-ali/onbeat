@@ -262,7 +262,16 @@ describe("/api/speak with only ElevenLabs set up", () => {
   beforeEach(async () => {
     vi.stubEnv("MODAL_SPEAK_URL", "");
     vi.stubEnv("ELEVENLABS_API_KEY", KEY);
+    vi.stubEnv("ELEVENLABS_STAND_IN", "1");
     (await import("@/lib/server/elevenlabs")).resetVoiceCache();
+  });
+
+  it("stays unconfigured unless the operator opts in, so lines don't go to ElevenLabs unannounced", async () => {
+    vi.stubEnv("ELEVENLABS_STAND_IN", "");
+    const fn = mocks();
+    const res = await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.9" }));
+    expect(res.status).toBe(503);
+    expect(spoken(fn)).toEqual([]);
   });
 
   // Without this the default voice answered "unconfigured" and every line fell to the slow backup voice.
@@ -294,6 +303,7 @@ describe("/api/speak with only ElevenLabs set up", () => {
     vi.unstubAllEnvs();
     vi.stubEnv("MODAL_SPEAK_URL", "");
     vi.stubEnv("ELEVENLABS_API_KEY", KEY);
+    vi.stubEnv("ELEVENLABS_STAND_IN", "1");
     mocks({ voices: [LIST.voices[3]] });
     const none = await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.5" }));
     expect(none.status).toBe(503);

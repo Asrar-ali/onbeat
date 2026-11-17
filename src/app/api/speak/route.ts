@@ -74,9 +74,10 @@ export async function POST(request: Request): Promise<Response> {
     const clip = await streamSpeech({ voiceId: eleven, text: line, speed, format: typeof format === "string" ? format : undefined, signal: request.signal });
     if (clip) return clip;
   }
-  // No OnBeat voice server, but ElevenLabs is on: an OnBeat voice is spoken by a stock ElevenLabs voice, so the default
-  // choice is not left to the slow in-browser backup voice.
-  if (!modalSet && !eleven && elevenLabsOn()) {
+  // No OnBeat voice server, but ElevenLabs is on and the operator opted in (ELEVENLABS_STAND_IN=1): an OnBeat voice is
+  // spoken by a stock ElevenLabs voice, so the default choice is not left to the slow in-browser backup voice. Opt-in
+  // because the privacy copy names ElevenLabs only for ElevenLabs voices; update it before turning this on for real users.
+  if (!modalSet && !eleven && elevenLabsOn() && process.env.ELEVENLABS_STAND_IN === "1") {
     const stand = await standInVoice(voice as string);
     if (stand) {
       const clip = await streamSpeech({ voiceId: stand, text: line, speed, format: typeof format === "string" ? format : undefined, signal: request.signal });
