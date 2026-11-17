@@ -7,6 +7,7 @@ import { memoryKeyValue } from "@/lib/profiles/kv";
 import type { MemoryStore } from "@/lib/memory/store";
 import { fileInputClass } from "@/components/document-import";
 import { ScreenHeader } from "@/components/screen-header";
+import { useDocumentTitle } from "@/lib/use-document-title";
 import { dangerButton, fieldLabel, hint, primaryButton, screenCard, secondaryButton } from "@/components/ui";
 import { ApprovalCard } from "@/components/ask/approval-card";
 import { FieldReview, type FieldAnswer } from "./field-review";
@@ -45,6 +46,7 @@ type Stage = "review" | "fields" | "print";
  * person's notes. Each field needs its own tap. The copy is printed by the person; nothing is sent.
  */
 export function ReadFillScreen({ profileId, memory, readAloud, stopReading, privateMode, announce, onClose, upload = uploadDocument, agentDeps }: Props) {
+  useDocumentTitle("Read a letter or form");
   const id = useId();
   const kv = useMemo(() => memoryKeyValue(), []);
   // The conversation stays in memory only: a letter is not kept on this device.

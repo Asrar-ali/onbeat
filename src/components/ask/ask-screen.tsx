@@ -13,6 +13,7 @@ import { conversationContext, pendingApprovals, toItems } from "./model";
 import { AskPrepSheet } from "./ask-prep-sheet";
 import { ReceiptCard } from "./receipt-card";
 import { ScreenHeader } from "../screen-header";
+import { useDocumentTitle } from "@/lib/use-document-title";
 import { fieldLabel, hint, primaryButton, screenCard, secondaryButton, textArea } from "../ui";
 
 export const OFFLINE_TEXT = "No internet. Scripts, words and Emergency still work.";
@@ -60,6 +61,7 @@ const isOnline = () => navigator.onLine !== false;
 
 /** The Ask OnBeat screen. Receipts (opening the person's app, the record) are handled by AgentHost, not here. */
 export function AskScreen(props: Props) {
+  useDocumentTitle("Ask OnBeat");
   return (
     <ScanRegion group="composer">
       <AskBody {...props} />

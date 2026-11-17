@@ -36,19 +36,3 @@ export function PageLink({ href, newTab = false, className, children }: { href: 
     </a>
   );
 }
-
-/** The foot of the About, Privacy, Terms and Safety pages. */
-export function SiteFooter() {
-  return (
-    <footer className="mt-10 flex flex-col gap-2 border-t-2 border-edge pt-4">
-      <nav aria-label="About OnBeat">
-        <SiteLinks />
-      </nav>
-      <p className="text-label text-muted">
-        OnBeat is a free pilot. <Link href="/" className="font-bold underline underline-offset-4">
-          Back to the app
-        </Link>
-      </p>
-    </footer>
-  );
-}

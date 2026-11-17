@@ -1347,7 +1347,8 @@ function Screen() {
           {profileNotice && <Notice text={profileNotice} autoHideMs={PROFILE_NOTICE_MS} onDismiss={() => setProfileNotice(null)} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
           {/* Offline, one banner names what still works; the replies-offline notice is for a service that is down while you are online. */}
-          {!online && <Notice text={`${NO_INTERNET_NOTICE} ${REPLIES_PAUSED}`} />}
+          {/* Ask says it is offline itself, in its own status line: one banner, not two. */}
+          {!online && view !== "ask" && <Notice text={`${NO_INTERNET_NOTICE} ${REPLIES_PAUSED}`} />}
           {online && replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
         </div>
         {view === "setup" && (

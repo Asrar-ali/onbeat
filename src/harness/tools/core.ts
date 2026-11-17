@@ -78,15 +78,12 @@ const noDraft = (d: { dropped: number; kept: number }, ctx: ToolContext) => {
 const draftNotice = (text: string, ctx: ToolContext) => noDraft(ownFirst(text, ctx), ctx);
 const draftWith = <A extends { text: string }>(a: A, kept: string[]): A => ({ ...a, text: joinLines(keptLines(kept)) });
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /**
- * "My script, 9 Nov": a plain script title that still tells one script from another, on the person's
- * clock (the browser's localNow). Without it, plain "My script": never the server's clock.
+ * The plain script title: just "My script". It once carried the date ("My script, 9 Nov"), a date the person never wrote,
+ * so it is not added; scripts are told apart in the list by their lines. Kept as a function so every caller still asks the same place.
  */
-export function datedScriptTitle(ctx: ToolContext): string {
-  const m = ctx.localNow ? /^\d{4}-(\d{2})-(\d{2})/.exec(ctx.localNow) : null;
-  return m ? `My script, ${Number(m[2])} ${MONTHS[Number(m[1]) - 1]}` : "My script";
+export function datedScriptTitle(_ctx?: ToolContext): string {
+  return "My script";
 }
 const DATED_SCRIPT = /^my script(?:,? \d{1,2} [a-z]{3,9})?\.?$/i;
 

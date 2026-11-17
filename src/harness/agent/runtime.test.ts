@@ -519,9 +519,9 @@ describe("the no-invention gate (UX-01)", () => {
       if (ask?.t !== "needs_approval") throw new Error("expected approval");
       return ask.action.args;
     };
-    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "Raj's stroke recovery")).toEqual({ title: "My script, 9 Nov", lines: ["my arm is worse at night"] });
+    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "Raj's stroke recovery")).toEqual({ title: "My script", lines: ["my arm is worse at night"] });
     // A model title in the dated form carries the model's date, not the person's: replaced.
-    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "My script, 2 Jan")).toEqual({ title: "My script, 9 Nov", lines: ["my arm is worse at night"] });
+    expect(await plain({ ...raj(), localNow: "2026-11-09T10:00" }, "My script, 2 Jan")).toEqual({ title: "My script", lines: ["my arm is worse at night"] });
     // No clock from the person: no date at all (never the server's).
     expect(await plain(raj(), "Raj's stroke recovery")).toEqual({ title: "My script", lines: ["my arm is worse at night"] });
   });
