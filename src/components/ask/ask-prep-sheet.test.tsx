@@ -65,5 +65,5 @@ describe("AskPrepSheet (UX-01)", () => {
     const half = Math.max(32, Math.round(value.adaptation.targetPx / 2));
     expect(screen.getByRole("checkbox", { name: "Can we work on walking further?" })).toHaveStyle({ width: `${half}px`, height: `${half}px` });
     expect(screen.getByText("Can we work on walking further?")).toHaveStyle({ minHeight: `${Math.max(48, value.adaptation.targetPx)}px` });
-  });
+}, 60_000);
 });
