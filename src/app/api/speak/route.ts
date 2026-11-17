@@ -1,4 +1,4 @@
-import { elevenLabsOn, elevenVoiceId, isServedVoice, streamSpeech } from "@/lib/server/elevenlabs";
+import { elevenLabsOn, elevenVoiceId, isServedVoice, standInVoice, streamSpeech } from "@/lib/server/elevenlabs";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { VOICE_IDS } from "@/lib/voice/choices";
@@ -73,6 +73,15 @@ export async function POST(request: Request): Promise<Response> {
   if (eleven && (await isServedVoice(eleven))) {
     const clip = await streamSpeech({ voiceId: eleven, text: line, speed, format: typeof format === "string" ? format : undefined, signal: request.signal });
     if (clip) return clip;
+  }
+  // No OnBeat voice server, but ElevenLabs is on: an OnBeat voice is spoken by a stock ElevenLabs voice, so the default
+  // choice is not left to the slow in-browser backup voice.
+  if (!modalSet && !eleven && elevenLabsOn()) {
+    const stand = await standInVoice(voice as string);
+    if (stand) {
+      const clip = await streamSpeech({ voiceId: stand, text: line, speed, format: typeof format === "string" ? format : undefined, signal: request.signal });
+      if (clip) return clip;
+    }
   }
   if (!modalSet) return json({ error: eleven && elevenLabsOn() ? "unavailable" : "unconfigured" }, 503);
   const spoken = eleven ? ((fallback as string | undefined) ?? DEFAULT_FALLBACK) : voice;

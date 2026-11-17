@@ -87,6 +87,9 @@ export interface ElevenVoice {
   name: string;
   /** ElevenLabs' category: "cloned", "professional", "premade", "generated", ... */
   category: string;
+  /** From ElevenLabs' labels, when it gives them: "female", "male"; "american", "british", ... */
+  gender?: string;
+  accent?: string;
 }
 
 /** The only category offered by default. Professional (a Professional Voice Clone of a real person), cloned and generated voices are offered only when named in ELEVENLABS_VOICE_IDS. */
@@ -121,7 +124,7 @@ async function fetchAccountVoices(
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
-      voices?: { voice_id?: unknown; name?: unknown; category?: unknown }[];
+      voices?: { voice_id?: unknown; name?: unknown; category?: unknown; labels?: { gender?: unknown; accent?: unknown } | null }[];
     };
     const voices: ElevenVoice[] = [];
     for (const v of data.voices ?? []) {
@@ -135,6 +138,8 @@ async function fetchAccountVoices(
         id: v.voice_id,
         name: v.name.slice(0, 80),
         category: typeof v.category === "string" ? v.category : "other",
+        ...(typeof v.labels?.gender === "string" ? { gender: v.labels.gender } : {}),
+        ...(typeof v.labels?.accent === "string" ? { accent: v.labels.accent } : {}),
       });
     }
     return voices;
@@ -178,4 +183,26 @@ export async function isServedVoice(
 ): Promise<boolean> {
   const voices = await listVoices(opts);
   return Boolean(voices?.some((v) => v.id === id));
+}
+
+/**
+ * The ElevenLabs voice that stands in for an OnBeat voice ("f_us_bright", "m_gb_calm") when the OnBeat voice
+ * server is not set up: ELEVENLABS_DEFAULT_VOICE_FEMALE or _MALE when named (and served), else the first stock
+ * voice of the same gender, preferring the same accent (Canadian takes American). Null when none is served.
+ */
+export async function standInVoice(
+  onBeatVoice: string,
+  opts: { env?: Env; fetchImpl?: typeof fetch; now?: () => number } = {},
+): Promise<string | null> {
+  const female = onBeatVoice.startsWith("f_");
+  if (!female && !onBeatVoice.startsWith("m_")) return null;
+  const env = opts.env ?? process.env;
+  const voices = await listVoices(opts);
+  if (!voices) return null;
+  const named = (female ? env.ELEVENLABS_DEFAULT_VOICE_FEMALE : env.ELEVENLABS_DEFAULT_VOICE_MALE)?.trim();
+  if (named && voices.some((v) => v.id === named)) return named;
+  const gender = female ? "female" : "male";
+  const accent = onBeatVoice.slice(2, 4) === "gb" ? "british" : "american";
+  const same = voices.filter((v) => v.category === "premade" && v.gender === gender);
+  return (same.find((v) => v.accent === accent) ?? same[0])?.id ?? null;
 }

@@ -240,3 +240,62 @@ describe("/api/speak with an ElevenLabs voice", () => {
     expect(fn).not.toHaveBeenCalled();
   });
 });
+
+describe("/api/speak with only ElevenLabs set up", () => {
+  const KEY = "test-key-not-real";
+  const label = (gender: string, accent: string) => ({ gender, accent });
+  const LIST = {
+    voices: [
+      { voice_id: "clonedvoice0001", name: "Sam", category: "cloned", labels: label("female", "american") },
+      { voice_id: "femaleBritish1", name: "Alice", category: "premade", labels: label("female", "british") },
+      { voice_id: "femaleAmerican1", name: "Bella", category: "premade", labels: label("female", "american") },
+      { voice_id: "maleAmerican001", name: "Roger", category: "premade", labels: label("male", "american") },
+      { voice_id: "maleBritish0001", name: "George", category: "premade", labels: label("male", "british") },
+    ],
+  };
+  const mocks = (list: unknown = LIST) => {
+    const fn = vi.fn(async (url: string) => (url.includes("/v2/voices") ? Response.json(list) : new Response(new Uint8Array([73, 68, 51]), { status: 200 })));
+    vi.stubGlobal("fetch", fn);
+    return fn;
+  };
+  const spoken = (fn: ReturnType<typeof mocks>) => fn.mock.calls.map((c) => (c as unknown as [string])[0]).filter((u) => u.includes("/text-to-speech/"));
+  beforeEach(async () => {
+    vi.stubEnv("MODAL_SPEAK_URL", "");
+    vi.stubEnv("ELEVENLABS_API_KEY", KEY);
+    (await import("@/lib/server/elevenlabs")).resetVoiceCache();
+  });
+
+  // Without this the default voice answered "unconfigured" and every line fell to the slow backup voice.
+  it("speaks an OnBeat voice from a stock ElevenLabs voice of the same gender and accent", async () => {
+    const fn = mocks();
+    expect((await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.1" }))).status).toBe(200);
+    expect((await POST(req({ text: "Hello", voice: "m_gb_gentle", speed: 1 }, { ip: "8.8.1.2" }))).status).toBe(200);
+    expect((await POST(req({ text: "Hello", voice: "m_ca_warm", speed: 1 }, { ip: "8.8.1.6" }))).status).toBe(200);
+    const urls = spoken(fn);
+    expect(urls[0]).toContain("/text-to-speech/femaleAmerican1/");
+    expect(urls[1]).toContain("/text-to-speech/maleBritish0001/");
+    expect(urls[2]).toContain("/text-to-speech/maleAmerican001/");
+  });
+
+  it("the operator can name the voices to use", async () => {
+    vi.stubEnv("ELEVENLABS_DEFAULT_VOICE_FEMALE", "clonedvoice0001");
+    vi.stubEnv("ELEVENLABS_VOICE_IDS", "clonedvoice0001");
+    const fn = mocks();
+    await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.3" }));
+    expect(spoken(fn)[0]).toContain("/text-to-speech/clonedvoice0001/");
+  });
+
+  it("is still unconfigured when ElevenLabs is off, or serves no stock voice of that gender", async () => {
+    vi.stubEnv("ELEVENLABS_DISABLED", "1");
+    mocks();
+    const off = await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.4" }));
+    expect(off.status).toBe(503);
+    expect(await off.json()).toEqual({ error: "unconfigured" });
+    vi.unstubAllEnvs();
+    vi.stubEnv("MODAL_SPEAK_URL", "");
+    vi.stubEnv("ELEVENLABS_API_KEY", KEY);
+    mocks({ voices: [LIST.voices[3]] });
+    const none = await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.5" }));
+    expect(none.status).toBe(503);
+  });
+});
