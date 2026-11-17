@@ -329,7 +329,7 @@ function LineBox({ id, row, order, size, onToggle, children }: { id: string; row
         <Check aria-hidden="true" size={26} weight="bold" className="pointer-events-none absolute inset-0 m-auto hidden text-ground peer-checked:block" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <label htmlFor={id} style={size} className="flex w-full cursor-pointer items-center text-reply font-semibold break-words">
+        <label htmlFor={id} style={size} className="flex w-full cursor-pointer items-center text-reply font-bold break-words">
           {row.text}
         </label>
         <p id={`${id}-tag`} className={`flex items-start gap-1.5 text-label ${warn ? "font-bold" : "text-muted"}`}>

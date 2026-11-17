@@ -42,7 +42,7 @@ export function FloorBar({ tone, onSay, duplicatesOf = [] }: { tone: FloorTone; 
           onSelect={() => onSay(line)}
           // The hidden attribute (not a class): a switch's scan skips what is hidden, so it never lands on, or says, a phrase that is not on screen.
           hidden={i > 0 && !open}
-          className={`${chip} min-w-11 font-semibold max-[24rem]:px-3`}
+          className={`${chip} min-w-11 font-bold max-[24rem]:px-3`}
         >
           <PictureCue text={line} line className="mr-2 inline-block" />
           {line}

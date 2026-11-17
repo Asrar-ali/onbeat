@@ -156,7 +156,7 @@ function Contents({ room, offTheRecord, onDone }: { room: PartnerShareRoom; offT
         </p>
       </div>
       <p className="text-label">
-        Room code: <strong className="font-extrabold tracking-widest text-ink">{room.code}</strong>
+        Room code: <strong className="font-bold tracking-widest text-ink">{room.code}</strong>
       </p>
       <details className="text-note text-muted">
         <summary className="min-h-12 cursor-pointer py-2 font-bold text-ink">More about sharing</summary>

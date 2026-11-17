@@ -102,7 +102,7 @@ function FieldCard({ field, proposal, note, given, position, total, onUse, onBla
       {suggested && !editing && (
         <div className="flex flex-col gap-2">
           <p className={fieldLabel}>Your note says</p>
-          <p className="rounded-control border-2 border-edge bg-raised px-4 py-3 text-reply font-semibold">{proposal.value}</p>
+          <p className="rounded-control border-2 border-edge bg-raised px-4 py-3 text-reply font-bold">{proposal.value}</p>
           {note && <p className={hint}>From your note: &ldquo;{note.length > 70 ? `${note.slice(0, 67).trimEnd()}...` : note}&rdquo;</p>}
         </div>
       )}

@@ -173,7 +173,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
                     {isSpeaking ? <Stop weight="fill" size={16} /> : i + 1}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-card font-semibold break-words">
+                    <span className="text-card font-bold break-words">
                       {/* No picture while the replies are out of date: nothing there is to be chosen. */}
                       {!stale && <PictureCue text={reply.text} line className="mr-2 inline-block" />}
                       {reply.text}

@@ -51,7 +51,7 @@ export function AskPrepSheet({ sheet, onPrint, onShare }: { sheet: Sheet; onPrin
                     }
                   />
                   <div className="flex min-w-0 flex-col gap-1">
-                    <label htmlFor={`${id}-o${i}`} style={{ minHeight: target }} className="flex cursor-pointer items-center text-body font-semibold break-words">
+                    <label htmlFor={`${id}-o${i}`} style={{ minHeight: target }} className="flex cursor-pointer items-center text-body font-bold break-words">
                       {o.text}
                     </label>
                     <p id={`${id}-o${i}-tag`} className="text-label text-muted">

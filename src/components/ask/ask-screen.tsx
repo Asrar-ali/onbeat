@@ -33,7 +33,7 @@ export const WORKING_TEXT = "OnBeat is working on it…";
 
 /** A starter: full width, a 16 px inset, a 20 px icon and at least 56 px tall (its own class, not secondaryButton edited). */
 const starterButton =
-  "flex min-h-12 w-full items-center gap-3 rounded-control border-2 border-edge bg-raised px-4 text-left text-body font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-60";
+  "flex min-h-12 w-full items-center gap-3 rounded-control border-2 border-edge-strong bg-raised px-4 text-left text-body font-bold shadow-lift transition-[border-color] duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-60";
 
 interface ConversationLine {
   speaker: "partner" | "user";
@@ -216,7 +216,7 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
           {shown.map((item) => (
             <li key={item.key} className="flex flex-col gap-2">
               {item.kind === "user" && (
-                <p className="text-body font-semibold break-words whitespace-pre-wrap">
+                <p className="text-body font-bold break-words whitespace-pre-wrap">
                   <span className="font-bold">You: </span>
                   {item.untrusted ? `Shared text: ${item.text}` : item.text}
                   {item.withContext && <span className={`${hint} block`}>With the conversation so far.</span>}

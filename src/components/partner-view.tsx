@@ -182,7 +182,7 @@ export function PartnerView({ code, partnerKey, sharerName }: { code: string; pa
   return (
     <main id="main" className="mx-auto flex w-full max-w-[44rem] flex-col gap-6 px-4 py-6 pb-[calc(env(safe-area-inset-bottom)+2rem)]">
       <header className="flex flex-col gap-2">
-        <p className="flex items-center gap-2 text-xl font-extrabold tracking-tight" translate="no">
+        <p className="flex items-center gap-2 text-xl font-bold tracking-tight" translate="no">
           <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)]" />
           OnBeat
         </p>

@@ -64,7 +64,7 @@ export function SitePage({
   return (
     <div className="mx-auto flex w-full max-w-[46rem] flex-col px-4 py-6 sm:py-8">
       <header className="mb-6 flex items-center gap-4 border-b border-edge pb-4">
-        <Link href="/" className="flex min-h-12 items-center gap-2 text-2xl font-extrabold tracking-tight" translate="no">
+        <Link href="/" className="flex min-h-12 items-center gap-2 text-2xl font-bold tracking-tight" translate="no">
           <span aria-hidden="true" className="size-3 rounded-full bg-cue shadow-[0_0_0_3px_color-mix(in_srgb,var(--cue)_25%,transparent)]" />
           OnBeat
         </Link>
