@@ -130,7 +130,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
     >
       {above ? (
         // The buttons stay while typing (only the words are hidden), so They said and Words are always in the same place.
-        <div className="flex items-center gap-2">
+        <div data-keyboard-hide className="flex items-center gap-2">
           {/* Visible, as it is the box's only name once the placeholder is gone (not at larger text, where the buttons need the row; the placeholder says it then): on the narrowest phones just "Reply" (the name read out is still "Type a reply"). */}
           <label htmlFor="composer" className="typing-quiet mr-auto min-w-0 text-label text-muted [html[data-large-text]_&]:sr-only">
             <span className="max-[24rem]:sr-only">Type a </span>

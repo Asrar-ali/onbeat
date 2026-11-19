@@ -248,3 +248,28 @@ test.describe("nothing peeks out from under the type row", () => {
     });
   }
 });
+
+test.describe("short screen with the keyboard open (C-25)", () => {
+  for (const size of [{ width: 390, height: 400 }, { width: 768, height: 400 }, { width: 844, height: 390 }]) {
+    test(`${size.width}x${size.height}: replies are one row above the type row, nothing over them`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await scene(page, "light");
+      await page.getByLabel("Type a reply").focus();
+      await page.waitForTimeout(500);
+      // The first reply is whole, in view, above the type row, and its middle is its own.
+      expect(await fullyShown(page, '[aria-keyshortcuts="1"]'), "reply 1 whole").toMatchObject({ ok: true });
+      expect(await reachable(page, '[aria-keyshortcuts="1"]'), "reply 1").toMatchObject({ inside: true, hit: true });
+      expect(await reachable(page, SPEAK), "Speak").toMatchObject({ inside: true, hit: true });
+      // Replies are one row, they slide sideways, and no floating cue is drawn.
+      const r1 = await page.locator('[aria-keyshortcuts="1"]').boundingBox();
+      const r2 = await page.locator('[aria-keyshortcuts="2"]').boundingBox();
+      expect(Math.abs(r1!.y - r2!.y), "reply 2 is beside reply 1").toBeLessThan(2);
+      expect(r1!.height, "a tap target").toBeGreaterThanOrEqual(44);
+      await expect(page.getByRole("button", { name: "More replies" })).toBeHidden();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      // Tapping the reply still speaks it.
+      await page.locator('[aria-keyshortcuts="1"]').click();
+      await expect(page.getByText("Large, please.").first()).toBeVisible();
+    });
+  }
+});
