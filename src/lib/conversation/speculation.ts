@@ -4,6 +4,12 @@ import { tokenize } from "@/lib/text";
 export const SPECULATE_EVERY_MS = 5000;
 export const SPECULATE_AFTER_WORDS = 3;
 
+/**
+ * Requests made while the partner is still talking, per turn at most. A long speech used to cost one every 5 s;
+ * with 30 people on one free model quota that adds up, and the pause request and the final one still follow.
+ */
+export const SPECULATE_MAX_PER_TURN = 2;
+
 /** At a pause, the 5 s spacing is waived, but not a request made less than this long ago. */
 export const PAUSE_SPACING_MS = 1500;
 
@@ -26,6 +32,7 @@ export class Speculation {
   private wordsAtLast = 0;
   private pending: string | null = null;
   private answered: string | null = null;
+  private midTurn = 0;
 
   /**
    * The partner started a new turn. Word counts restart; the 5 s spacing carries over.
@@ -35,12 +42,13 @@ export class Speculation {
     this.wordsAtLast = tokenize(carried).length;
     this.pending = null;
     this.answered = null;
+    this.midTurn = 0;
   }
 
   /** True when this partial transcript should be sent now. */
   shouldSend(partial: string, now: number): boolean {
     const words = tokenize(partial).length;
-    return words - this.wordsAtLast >= SPECULATE_AFTER_WORDS && now - this.lastAt >= SPECULATE_EVERY_MS;
+    return this.midTurn < SPECULATE_MAX_PER_TURN && words - this.wordsAtLast >= SPECULATE_AFTER_WORDS && now - this.lastAt >= SPECULATE_EVERY_MS;
   }
 
   /**
@@ -57,6 +65,7 @@ export class Speculation {
   }
 
   sent(partial: string, now: number): void {
+    this.midTurn++;
     this.lastAt = now;
     this.wordsAtLast = tokenize(partial).length;
     this.pending = partial;
@@ -86,6 +95,7 @@ export class Speculation {
 
   /** The turn is over; forget its words so the same line said again later is asked again. */
   turnDone(): void {
+    this.midTurn = 0;
     this.wordsAtLast = 0;
     this.pending = null;
     this.answered = null;

@@ -141,6 +141,6 @@ describe("POST /api/keywords", () => {
     const { POST } = await import("./route");
     const res = await POST(post(base));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "unavailable" });
+    expect(await res.json()).toEqual({ error: "unavailable", reason: "busy" });
   });
 });

@@ -228,3 +228,15 @@ test("offline, Ask OnBeat says so at once: no spinner, no Something went wrong (
   await expect(page.getByLabel("What do you need?")).toHaveCount(0);
   await context.setOffline(false);
 });
+
+test("when the model's allowance is used up, says plainly it can't answer and when to try again", async ({ page }) => {
+  await setUp(page);
+  const message = "OnBeat can't answer right now. Please try again later today. Typing and your phrases still work.";
+  await page.route("**/api/agent", (route) => route.fulfill({ status: 200, contentType: "application/x-ndjson", body: `${JSON.stringify({ t: "stop", reason: "error", message })}\n` }));
+  await say(page, "hello there");
+  await expect(page.getByText(message)).toBeVisible();
+  await page.unroute("**/api/agent");
+  // Nothing is stuck: the box is usable and the next ask goes through.
+  await say(page, "hello again");
+  await expect(page.getByText("You said: hello again").first()).toBeVisible();
+});

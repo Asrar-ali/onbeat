@@ -1,4 +1,5 @@
 import { trace } from "@/lib/perf/trace";
+import { pauseOf, type PauseInfo } from "@/lib/limit-wording";
 import { contextLine } from "@/lib/context";
 import type { LanguagePack, Reaction } from "@/lib/language-packs/types";
 import type { MemoryStore } from "@/lib/memory/store";
@@ -32,6 +33,8 @@ export class SuggestUnavailableError extends Error {
   constructor(
     detail: string,
     readonly status?: number,
+    /** Why the server had no answer (a rate limit, the day's allowance, or just busy), when it said. */
+    readonly pause?: PauseInfo,
   ) {
     super(`Suggestions unavailable: ${detail}`);
     this.name = "SuggestUnavailableError";
@@ -165,9 +168,10 @@ export class SuggestClient {
     if (!isCurrent()) return null;
     trace("suggest.headers", { status: res.status });
     if (!res.ok || !res.body) {
+      const pause = await pauseOf(res);
       await res.body?.cancel().catch(() => {});
       if (res.status === 429) this.budget.drain();
-      throw new SuggestUnavailableError(`HTTP ${res.status}`, res.status);
+      throw new SuggestUnavailableError(`HTTP ${res.status}`, res.status, pause ?? undefined);
     }
 
     const reactionsById = new Map(this.deps.pack.reactions.map((r) => [r.id, r]));

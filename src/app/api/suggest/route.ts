@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/server/unavailable";
 import { AllProvidersFailedError, createCooldown, providerConfigs, providerOrder, streamCompletion } from "@/lib/server/providers";
 import { checkReply, claimCheckEndpoint } from "@/lib/server/claim-check";
 import { filterReplies } from "@/lib/server/claim-filter";
@@ -92,7 +93,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch (err) {
     if (err instanceof AllProvidersFailedError) {
       logRoute(task, null, Date.now() - started, "fail");
-      return json({ error: "unavailable" }, 503);
+      return unavailable(err);
     }
     throw err;
   }

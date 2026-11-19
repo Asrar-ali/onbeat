@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/server/unavailable";
 import { expandKeywords } from "@/harness/keywords/expand";
 import { KEYWORDS_BODY_MAX, KeywordsRequestSchema, type KeywordsResponse } from "@/harness/keywords/protocol";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
@@ -32,7 +33,7 @@ export async function POST(request: Request): Promise<Response> {
     const sentences = await expandKeywords(parsed.data, { cooldown, signal: request.signal });
     return json({ sentences } satisfies KeywordsResponse, 200);
   } catch (err) {
-    if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);
+    if (err instanceof AllProvidersFailedError) return unavailable(err);
     throw err;
   }
 }

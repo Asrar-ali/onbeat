@@ -580,3 +580,34 @@ describe("the no-invention gate (UX-01)", () => {
     expect(out[0]).toMatchObject({ t: "tool_result", ok: false, error: "The person didn't approve this, so nothing was done." });
   });
 });
+
+describe("when the model is rate limited", () => {
+  const { APICallError } = require("ai") as typeof import("ai");
+  const limited = (status: number, body: string, headers: Record<string, string> = {}) =>
+    new APICallError({ message: "x", url: "https://api.groq.com", requestBodyValues: {}, statusCode: status, responseHeaders: headers, responseBody: body });
+  const cloud = (id: string, provider: "groq" | "cloudflare"): ModelEntry => ({ ...entry(id), provider, privacy: "cloud" });
+
+  it("says plainly it can't answer, and to try later today, for the day's allowance", async () => {
+    models.push({ entry: cloud("g", "groq"), model: scripted([limited(429, "Rate limit reached ... on tokens per day (TPD): Limit 200000", { "retry-after": "700" })]) });
+    const first = stopOf(await collect(request()));
+    expect(first).toMatchObject({ t: "stop", reason: "error" });
+    expect((first as { message: string }).message).toMatch(/can't answer right now.*later today.*Typing and your phrases still work/);
+    // The next ask does not call the model at all, and says the same.
+    const calls = models[0].model.doStreamCalls.length;
+    const again = stopOf(await collect(request()));
+    expect((again as { message: string }).message).toMatch(/later today/);
+    expect(models[0].model.doStreamCalls.length).toBe(calls);
+  });
+
+  it("says to try in a minute for a per-minute limit", async () => {
+    models.push({ entry: cloud("c", "cloudflare"), model: scripted([limited(429, "tokens per minute (TPM)", { "retry-after": "9" })]) });
+    const stop = stopOf(await collect(request()));
+    expect((stop as { message: string }).message).toMatch(/try again in a minute/);
+  });
+
+  it("says the message was too long for a 413", async () => {
+    models.push({ entry: entry("a"), model: scripted([limited(413, "Request too large")]) });
+    const stop = stopOf(await collect(request()));
+    expect((stop as { message: string }).message).toMatch(/too much|shorter/);
+  });
+});

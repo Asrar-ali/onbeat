@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/server/unavailable";
 import { buildDocumentMessages, parseDocumentNotes, parseSkipped } from "@/lib/profiles/document-notes";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MAX_CHARS, documentKind, extractDocumentText } from "@/lib/server/document-text";
 import { AllProvidersFailedError, createCooldown, providerConfigs } from "@/lib/server/providers";
@@ -58,7 +59,7 @@ export async function POST(request: Request): Promise<Response> {
     // The document's own date (never today's), or null when the document gives none.
     return json({ notes, truncated, documentDate: date ? date.toISOString().slice(0, 10) : null, ...(notSuggested ? { notSuggested } : {}) }, 200);
   } catch (err) {
-    if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);
+    if (err instanceof AllProvidersFailedError) return unavailable(err);
     throw err;
   }
 }
