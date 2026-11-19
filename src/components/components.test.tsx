@@ -426,6 +426,22 @@ describe("SettingsPanel", () => {
     expect(screen.getByText("Lines you say are spoken on this device. They aren't sent to our voice service.")).toBeVisible();
   });
 
+  it("says in Settings where lines go when ElevenLabs speaks the OnBeat voice (stand-in), and only then", async () => {
+    const said = () => within(screen.getByRole("region", { name: "What leaves this device" })).getByText("Your voice", { selector: "dt" }).nextElementSibling?.textContent;
+    const { rerender } = render(<SettingsPanel {...panelProps()} voiceLabel="Female, American, bright" onVoice={vi.fn()} standIn />);
+    expect(screen.getByText(/sent through OnBeat to ElevenLabs, a voice service, to be spoken in a voice like this one/)).toBeVisible();
+    expect(screen.queryByText(/to our voice service to be spoken/)).toBeNull();
+    await showLeaves();
+    expect(said()).toMatch(/to a voice service, which makes the audio in a voice like the one you picked/);
+    // A voice made on this device sends nothing, whatever the server has.
+    rerender(<SettingsPanel {...panelProps()} voiceLabel="Your device's voice" voiceEngine="device" onVoice={vi.fn()} standIn />);
+    expect(screen.getByText("Lines you say are spoken on this device. They aren't sent to our voice service.")).toBeVisible();
+    expect(said()).toBe("Each line you speak is made by this device's built-in voice. Nothing is sent.");
+    // The server says no stand-in: the voice service.
+    rerender(<SettingsPanel {...panelProps()} voiceLabel="Female, American, bright" onVoice={vi.fn()} standIn={false} />);
+    expect(screen.getByText(/sent through OnBeat to our voice service to be spoken/)).toBeVisible();
+  });
+
   it("lists what leaves the device, feature by feature, behind a button next to the toggles", async () => {
     render(<SettingsPanel {...panelProps()} />);
     expect(screen.queryByRole("region", { name: "What leaves this device" })).toBeNull();

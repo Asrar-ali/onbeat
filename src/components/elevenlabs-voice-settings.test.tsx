@@ -106,6 +106,13 @@ describe("ElevenLabsVoiceSettings", () => {
     ).not.toHaveAccessibleDescription(/permission/);
   });
 
+  it("says the OnBeat voice goes to ElevenLabs too when the server speaks it from there", async () => {
+    render(<ElevenLabsVoiceSettings choice={DEFAULT_VOICE} onChange={() => {}} load={async () => VOICES} standIn />);
+    await screen.findByRole("radiogroup");
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleDescription(/whichever you pick here, the OnBeat voice too/);
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleDescription(/a voice on this device does/);
+  });
+
   it("names ElevenLabs in the privacy note and keeps every control reachable by keyboard", async () => {
     render(<Harness load={async () => VOICES} />);
     await screen.findByRole("radiogroup");

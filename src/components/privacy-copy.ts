@@ -23,22 +23,37 @@ export const REPLIES_SHORT = "To suggest replies, OnBeat sends what they said, y
  */
 export const REPLIES_HINT = `Each time replies are asked for, OnBeat's server passes to its AI service what the other person just said, the last ${HISTORY_TURNS} turns of the conversation (both of you), what you have typed, a line about the situation (the day and time of day, the place, and the name of the person you are talking with, when you have set them), the few notes that match, and a few of your saved phrases as style examples. It asks while the other person talks and while you type, and the AI service drafts three replies.`;
 
+/**
+ * Who makes the audio when the voice is made by a server. false: OnBeat's voice service. true: the voice the person picked
+ * from ElevenLabs. "stand-in": the operator has no voice service, so a stock ElevenLabs voice speaks the OnBeat voice.
+ * The copy says each plainly; nothing here is a claim the server did not confirm.
+ */
+export type ServerVoiceMaker = boolean | "stand-in" | "picked-no-service";
+
+/** The maker for a profile: its picked ElevenLabs voice, or the stand-in when the server says it speaks OnBeat voices; a picked voice with no voice service has nothing but the device to fall back to. */
+export function voiceMaker(picked: boolean, standIn: boolean): ServerVoiceMaker {
+  if (picked) return standIn ? "picked-no-service" : true;
+  return standIn ? "stand-in" : false;
+}
+
 /** What happens to each spoken line, by where the person's voice is made (Settings, "What leaves this device"). */
-export function yourVoiceHint(engine: EngineChoice = "server", elevenlabs = false): string {
+export function yourVoiceHint(engine: EngineChoice = "server", elevenlabs: ServerVoiceMaker = false): string {
   switch (engine) {
     case "device":
       return "Each line you speak is made by this device's built-in voice. Nothing is sent.";
     case "on-device-ai":
       return "Each line you speak is made on this device by a voice downloaded once. Nothing is sent.";
     default:
+      if (elevenlabs === "stand-in")
+        return "Each line you speak is sent through OnBeat's server to ElevenLabs, which makes the audio in a stock voice like the OnBeat voice you picked. OnBeat doesn't store or log it. ElevenLabs handles it under its own terms and the operator's account. If ElevenLabs can't speak, a voice on this device does.";
       return elevenlabs
-        ? "Each line you speak is sent through OnBeat's server to ElevenLabs, which makes the audio in the voice you picked. OnBeat doesn't store or log it. ElevenLabs handles it under its own terms and the operator's account. If ElevenLabs can't speak, your OnBeat voice does, through the voice service."
+        ? `Each line you speak is sent through OnBeat's server to ElevenLabs, which makes the audio in the voice you picked. OnBeat doesn't store or log it. ElevenLabs handles it under its own terms and the operator's account. If ElevenLabs can't speak, ${elevenlabs === "picked-no-service" ? "a voice on this device does." : "your OnBeat voice does, through the voice service."}`
         : "Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.";
   }
 }
 
 /** The same in one sentence for the first-Listen sheet. */
-export function yourVoiceSheetHint(engine: EngineChoice = "server", elevenlabs = false): string {
+export function yourVoiceSheetHint(engine: EngineChoice = "server", elevenlabs: ServerVoiceMaker = false): string {
   const list = "The full list is in Settings, under What leaves this device.";
   switch (engine) {
     case "device":
@@ -46,8 +61,27 @@ export function yourVoiceSheetHint(engine: EngineChoice = "server", elevenlabs =
     case "on-device-ai":
       return `Your voice is made on this device, so nothing is sent for it. ${list}`;
     default:
+      if (elevenlabs === "stand-in") return `Your voice also goes through OnBeat's server to ElevenLabs, which speaks it in a stock voice. ${list}`;
       return elevenlabs ? `Your voice also goes through OnBeat's server to ElevenLabs. ${list}` : `Your voice also goes through OnBeat's server. ${list}`;
   }
+}
+
+/** Settings, Voice: the one line under the current voice, by where it is made. */
+export function settingsVoiceLine(engine: EngineChoice, basic: boolean, elevenlabs: ServerVoiceMaker = false): string {
+  if (engine !== "server") return "Lines you say are spoken on this device. They aren't sent to our voice service.";
+  if (basic) return "OnBeat's voice is not available, so your device speaks. Nothing is sent.";
+  if (elevenlabs === "stand-in") return "Lines you say are sent through OnBeat to ElevenLabs, a voice service, to be spoken in a voice like this one. OnBeat doesn't store them.";
+  return elevenlabs
+    ? `Lines you say are sent through OnBeat to ElevenLabs, a voice service, to be spoken. OnBeat doesn't store them.${elevenlabs === "picked-no-service" ? " If it can't speak, a voice on this device does." : ""}`
+    : "Lines you say are sent through OnBeat to our voice service to be spoken. They aren't stored.";
+}
+
+/** Settings, Voice, under the list of ElevenLabs voices. */
+export function elevenVoicePickerHint(standIn: boolean, anyCloned: boolean): string {
+  const where = standIn
+    ? "Lines you say are sent through OnBeat to ElevenLabs to be spoken, whichever you pick here, the OnBeat voice too. If ElevenLabs can't speak, a voice on this device does."
+    : "Lines you say are sent through OnBeat to ElevenLabs to be spoken. If it can't speak, your OnBeat voice does.";
+  return anyCloned ? `${where} Use a voice made from a real person only with their permission.` : where;
 }
 
 /** Off the record: for this page only. What the switch does, and the line shown and announced while it is on. */
@@ -89,7 +123,7 @@ export const SERVICE_FOR_ENV: Record<string, string> = {
 };
 
 const SERVICES_SENTENCE =
-  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal. If the operator set up ElevenLabs and you pick one of its voices, that voice is made by ElevenLabs.";
+  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal. If the operator set up ElevenLabs and you pick one of its voices, that voice is made by ElevenLabs. If the operator has no voice service of their own and turned on the stand-in, ElevenLabs makes OnBeat's voices too, in a stock voice like the one you picked, and Settings says so.";
 
 /**
  * Every way words or sound leave the device, in plain sentences: the rows of "What leaves this device" in
@@ -97,11 +131,11 @@ const SERVICES_SENTENCE =
  * Suggested notes and Clearer captions paragraphs; if one of those changes, this does too. A feature that
  * sends something new adds its row here.
  */
-export const leavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs = false): [feature: string, sentence: string][] =>
+export const leavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs: ServerVoiceMaker = false): [feature: string, sentence: string][] =>
   allLeavesDeviceItems(voice, elevenlabs).filter(([feature]) => studyJoinable || feature !== "Research study");
 
 /** `studyJoinable` false leaves out the Research study row: no study can be joined, so there is nothing to describe. */
-const allLeavesDeviceItems = (voice: EngineChoice, elevenlabs: boolean): [feature: string, sentence: string][] => [
+const allLeavesDeviceItems = (voice: EngineChoice, elevenlabs: ServerVoiceMaker): [feature: string, sentence: string][] => [
   ["Captions", "They are made on this device from the microphone. The sound stays here unless Clearer captions is on."],
   [
     "Clearer captions",
@@ -160,14 +194,15 @@ const VENDORS = /Deepgram|Cloudflare|ElevenLabs|Sentry|Groq|Anthropic|OpenAI|Goo
  * "What leaves this device" for Settings: the same rows and the same facts, in plain words with no company names
  * (the privacy page has the full list, names included). Each row is the privacy page's sentence with the names put as what they do.
  */
-export const plainLeavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs = false): [feature: string, sentence: string][] =>
+export const plainLeavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs: ServerVoiceMaker = false): [feature: string, sentence: string][] =>
   leavesDeviceItems(voice, studyJoinable, elevenlabs).map(([feature, sentence]) => {
     if (feature === "Services that handle your data") {
       return [feature, "OnBeat runs on a hosting service that sees the addresses people connect from. Other services draft replies, make captions clearer, make the voice and keep Partner view lines for 2 hours at most. Each is sent only what the rows above list, and that can include names and notes you wrote. The privacy page names each one."];
     }
     const plain = sentence
       .replace(/ to Deepgram, on Cloudflare/g, " to a caption service")
-      .replace(/ to ElevenLabs, which makes the audio in the voice you picked\. OnBeat doesn't store or log it\. ElevenLabs handles it under its own terms and the operator's account\. If ElevenLabs can't speak, your OnBeat voice does, through the voice service\./, " to a voice service, which makes the audio in the voice you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, your OnBeat voice does.")
+      .replace(/ to ElevenLabs, which makes the audio in the voice you picked\. OnBeat doesn't store or log it\. ElevenLabs handles it under its own terms and the operator's account\. If ElevenLabs can't speak, (?:your OnBeat voice does, through the voice service|a voice on this device does)\./, (_m, ..._r) => _m.includes("on this device") ? " to a voice service, which makes the audio in the voice you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, a voice on this device does." : " to a voice service, which makes the audio in the voice you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, your OnBeat voice does.")
+      .replace(/ to ElevenLabs, which makes the audio in a stock voice like the OnBeat voice you picked\. OnBeat doesn't store or log it\. ElevenLabs handles it under its own terms and the operator's account\. If ElevenLabs can't speak, a voice on this device does\./, " to a voice service, which makes the audio in a voice like the one you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, a voice on this device does.")
       .replace(/ and, if the operator set it up, to Sentry\./, " and, if the operator set it up, to an error-reporting service.");
     return [feature, VENDORS.test(plain) ? plain.replace(new RegExp(VENDORS.source, "g"), "a service") : plain];
   });

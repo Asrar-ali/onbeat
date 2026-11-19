@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { leavesDeviceItems, PARTNER_VIEW_HINT, yourVoiceHint } from "@/components/privacy-copy";
+import { standInEnabled } from "@/lib/server/elevenlabs";
 import { contactLine, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
+
+// Read at each request, not at build: whether ElevenLabs speaks OnBeat voices is a setting of this deployment.
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Privacy – OnBeat",
@@ -23,6 +27,7 @@ const SECTIONS: (string | [string, string])[] = [
 
 export default function PrivacyPage() {
   const contact = contactLine();
+  const standIn = standInEnabled();
   return (
     <SitePage title="Privacy" current="privacy" contents={contact ? SECTIONS : SECTIONS.slice(0, -1)}>
       <P>This page says what OnBeat does with your words. It describes what the app does today. It does not say that OnBeat meets any particular law.</P>
@@ -37,7 +42,7 @@ export default function PrivacyPage() {
       <Section title="What leaves this device" id="leaves-device">
         <P>These are all the ways words or sound leave your device. Each one happens only for the feature named.</P>
         <dl className="flex max-w-[65ch] flex-col gap-4 text-body">
-          {leavesDeviceItems("server").map(([feature, sentence]) => (
+          {leavesDeviceItems("server", true, standIn ? "stand-in" : false).map(([feature, sentence]) => (
             <div key={feature}>
               <dt className="font-bold">{feature}</dt>
               <dd>{sentence}</dd>
@@ -70,6 +75,13 @@ export default function PrivacyPage() {
           If your voice is made by OnBeat&apos;s voice service, each line you speak goes through OnBeat&apos;s server to that service, which makes
           the audio. The operator runs it. It isn&apos;t stored or logged. If you choose a voice made on this device, nothing is sent for it.
         </P>
+        {standIn && (
+          <P>
+            This copy of OnBeat has no voice service of its own. Instead, each line you speak in an OnBeat voice goes through OnBeat&apos;s server to
+            ElevenLabs, which speaks it in a stock voice of the same kind. OnBeat doesn&apos;t store or log it. ElevenLabs handles it under its own
+            terms and the operator&apos;s account. If it can&apos;t speak, a voice on this device does.
+          </P>
+        )}
       </Section>
 
       <Section title="Partner view">

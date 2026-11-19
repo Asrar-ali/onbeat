@@ -78,6 +78,22 @@ describe("/privacy", () => {
     expect(screen.getByText(yourVoiceHint("on-device-ai"))).toBeInTheDocument();
   });
 
+  it("names ElevenLabs as the maker of OnBeat's voices only when the stand-in is on", () => {
+    const { unmount } = render(<PrivacyPage />);
+    expect(screen.queryByText(/has no voice service of its own/)).toBeNull();
+    expect(screen.getByText(leavesDeviceItems("server").find(([f]) => f === "Your voice")![1], { selector: "dd" })).toBeInTheDocument();
+    unmount();
+    vi.stubEnv("ELEVENLABS_API_KEY", "test-key-not-real");
+    vi.stubEnv("ELEVENLABS_STAND_IN", "1");
+    try {
+      render(<PrivacyPage />);
+      expect(screen.getByText(leavesDeviceItems("server", true, "stand-in").find(([f]) => f === "Your voice")![1], { selector: "dd" })).toBeInTheDocument();
+      expect(screen.getByText(/has no voice service of its own/)).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("covers the AI services, the voice service, the partner view relay, the cookie, export and delete, children and a contact", () => {
     const { container } = render(<PrivacyPage />);
     const text = container.textContent ?? "";

@@ -237,7 +237,8 @@ describe("/api/speak with an ElevenLabs voice", () => {
     vi.stubEnv("ELEVENLABS_API_KEY", KEY);
     const fn = mocks();
     expect((await POST(req(undefined, { warm: true, ip: "9.9.5.1" }))).status).toBe(204);
-    expect(fn).not.toHaveBeenCalled();
+    // Only the voice list is read (so the first line is quick); nothing is woken.
+    for (const call of fn.mock.calls) expect((call as unknown as [string])[0]).toContain("api.elevenlabs.io/v2/voices");
   });
 });
 
@@ -307,5 +308,33 @@ describe("/api/speak with only ElevenLabs set up", () => {
     mocks({ voices: [LIST.voices[3]] });
     const none = await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.5" }));
     expect(none.status).toBe(503);
+  });
+
+  it("reads the voice list when the app wakes the voice, so the first line is not the one that pays for it", async () => {
+    const fn = mocks();
+    const res = await POST(req(undefined, { warm: true, ip: "8.8.1.20" }));
+    expect(res.status).toBe(204);
+    expect(fn.mock.calls.map((c) => (c as unknown as [string])[0]).some((u) => u.includes("/v2/voices"))).toBe(true);
+    // The wake call says the stand-in is in use, as a header only: no key, no voice id.
+    expect(res.headers.get("x-onbeat-stand-in")).toBe("1");
+    const before = fn.mock.calls.length;
+    expect((await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.21" }))).status).toBe(200);
+    // The line used the list the wake call read: one call more, for the speech.
+    expect(fn.mock.calls.length).toBe(before + 1);
+  });
+
+  it("does not say the stand-in is in use when it is off", async () => {
+    vi.stubEnv("ELEVENLABS_STAND_IN", "");
+    mocks();
+    const res = await POST(req(undefined, { warm: true, ip: "8.8.1.23" }));
+    expect(res.status).toBe(204);
+    expect(res.headers.get("x-onbeat-stand-in")).toBeNull();
+  });
+
+  it("answers unavailable, not unconfigured, when ElevenLabs fails a stand-in line, so the app treats it as an outage and loads the backup voice", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("/v2/voices") ? Response.json(LIST) : new Response("no", { status: 500 }))));
+    const res = await POST(req({ text: "Hello", voice: "f_us_bright", speed: 1 }, { ip: "8.8.1.22" }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "unavailable" });
   });
 });

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { EngineChoice } from "@/lib/voice/choices";
-import { CLOUD_CAPTIONS_HINT, CLOUD_CAPTIONS_SHORT, LEARNING_HINT, LEARNING_SHORT, REPLIES_HINT, REPLIES_SHORT, yourVoiceSheetHint } from "./privacy-copy";
+import { CLOUD_CAPTIONS_HINT, CLOUD_CAPTIONS_SHORT, LEARNING_HINT, LEARNING_SHORT, REPLIES_HINT, REPLIES_SHORT, yourVoiceSheetHint, type ServerVoiceMaker } from "./privacy-copy";
 import { Sheet } from "./sheet";
 import { primaryButton, secondaryButton } from "./ui";
 
@@ -15,8 +15,8 @@ interface Props extends PrivacyChoices {
   open: boolean;
   /** Where the voice is made; the sheet says whether it leaves the device. Default: the voice service. */
   voiceEngine?: EngineChoice;
-  /** The voice is one from ElevenLabs. */
-  elevenlabs?: boolean;
+  /** Who makes the audio: true, the ElevenLabs voice picked; "stand-in", a stock ElevenLabs voice speaking the OnBeat voice. */
+  elevenlabs?: ServerVoiceMaker;
   /** The two choices, saved. Nothing has changed before this. */
   onConfirm: (choices: PrivacyChoices) => void;
   /** Closed without saving. */

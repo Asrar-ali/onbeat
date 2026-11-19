@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerLike } from "@/lib/worker-like";
+import { resetStandIn, standInKnown } from "./stand-in";
 import { lazyWorker, resetWarmRefusal, unlockAudioOnFirstGesture, warmServer } from "./browser";
 
 afterEach(() => {
@@ -32,6 +33,17 @@ describe("warmServer", () => {
     ctrl.abort();
     expect(await result).toBe(false);
     timeout.mockRestore();
+  });
+
+  it("learns from the wake call whether ElevenLabs speaks OnBeat voices, without another request", async () => {
+    resetStandIn();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204, headers: { "x-onbeat-stand-in": "1" } })));
+    expect(await warmServer()).toBe(true);
+    expect(standInKnown()).toBe(true);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    expect(await warmServer()).toBe(true);
+    expect(standInKnown()).toBe(false);
+    resetStandIn();
   });
 
   it("is true when the server answers that it's ready", async () => {

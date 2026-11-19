@@ -28,6 +28,19 @@ export function elevenLabsOn(env: Env = process.env): boolean {
   );
 }
 
+/** The OnBeat voice server (Modal) is set up. Then OnBeat voices are spoken by it, never by a stand-in. */
+export function voiceServerSet(env: Env = process.env): boolean {
+  return Boolean(env.MODAL_SPEAK_URL && env.MODAL_TOKEN_ID && env.MODAL_TOKEN_SECRET);
+}
+
+/**
+ * The operator opted in (ELEVENLABS_STAND_IN=1), ElevenLabs is on and there is no OnBeat voice server: an OnBeat voice
+ * is then spoken by a stock ElevenLabs voice. This is a setting only; see `standInActive` for whether a voice is there to speak.
+ */
+export function standInEnabled(env: Env = process.env): boolean {
+  return env.ELEVENLABS_STAND_IN === "1" && elevenLabsOn(env) && !voiceServerSet(env);
+}
+
 /** The ElevenLabs voice id in a `voice` string from the app, or null. Only plain ids pass, as the id goes into a URL path. */
 export function elevenVoiceId(voice: unknown): string | null {
   if (typeof voice !== "string" || !voice.startsWith(ELEVEN_PREFIX))
@@ -205,4 +218,15 @@ export async function standInVoice(
   const accent = onBeatVoice.slice(2, 4) === "gb" ? "british" : "american";
   const same = voices.filter((v) => v.category === "premade" && v.gender === gender);
   return (same.find((v) => v.accent === accent) ?? same[0])?.id ?? null;
+}
+
+/**
+ * True when an OnBeat voice will really be spoken by ElevenLabs on this deployment: the stand-in is enabled and the account
+ * serves a voice for at least one gender. This is the fact the app tells people; it is a yes or no and leaks no key or id.
+ */
+export async function standInActive(
+  opts: { env?: Env; fetchImpl?: typeof fetch; now?: () => number } = {},
+): Promise<boolean> {
+  if (!standInEnabled(opts.env ?? process.env)) return false;
+  return Boolean((await standInVoice("f_us_bright", opts)) ?? (await standInVoice("m_us_calm", opts)));
 }

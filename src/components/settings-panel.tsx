@@ -28,6 +28,8 @@ import { ResearchSection } from "./research/research-section";
 import type { KeyValue } from "@/lib/profiles/kv";
 import { PicturesSetting } from "./pictures-setting";
 import { WhatLeavesDevice } from "./what-leaves-device";
+import { settingsVoiceLine, voiceMaker, type ServerVoiceMaker } from "./privacy-copy";
+import { useStandInVoice } from "@/lib/voice/stand-in";
 import { YourNumbers } from "./your-numbers";
 
 const THEME_LABELS: Record<ThemeChoice, string> = {
@@ -192,6 +194,8 @@ interface Props {
   /** The open profile's voice and a way to save it from here (for the ElevenLabs voice list). */
   voiceChoice?: VoiceChoice;
   onVoiceChoice?: (choice: VoiceChoice) => void;
+  /** The server speaks OnBeat voices from ElevenLabs. Left out, Settings asks the server. */
+  standIn?: boolean;
   onTheme: (theme: ThemeChoice) => void;
   onDigitKeys: (on: boolean) => void;
   onCloudCaptions: (on: boolean) => void;
@@ -236,6 +240,7 @@ export function SettingsPanel({
   onVoice,
   voiceChoice,
   onVoiceChoice,
+  standIn: standInGiven,
   onTheme,
   onDigitKeys,
   onCloudCaptions,
@@ -251,6 +256,9 @@ export function SettingsPanel({
   sections,
   onDone,
 }: Props) {
+  const asked = useStandInVoice(voiceEngine !== "server", standInGiven === undefined);
+  const standIn = standInGiven ?? asked;
+  const serverVoiceMaker: ServerVoiceMaker = voiceEngine === "server" ? voiceMaker(Boolean(voiceChoice?.custom), standIn) : false;
   const [open, setOpen] = useState<SettingsSectionId[]>(() => (sections === "all" ? ALL_SETTINGS_SECTIONS : sections ? [...sections] : openSettingsSections()));
   const toggle = (id: SettingsSectionId) =>
     setOpen((now) => {
@@ -313,15 +321,11 @@ export function SettingsPanel({
               </div>
               {/* One sentence about where the voice is made, never two that disagree. */}
               <p className={hint}>
-                {voiceBasic && voiceEngine === "server"
-                  ? "OnBeat's voice is not available, so your device speaks. Nothing is sent."
-                  : voiceEngine === "server"
-                    ? "Lines you say are sent through OnBeat to our voice service to be spoken. They aren't stored."
-                    : "Lines you say are spoken on this device. They aren't sent to our voice service."}
+                {settingsVoiceLine(voiceEngine, Boolean(voiceBasic), serverVoiceMaker)}
               </p>
             </div>
           )}
-          {voiceChoice && onVoiceChoice && <ElevenLabsVoiceSettings choice={voiceChoice} onChange={onVoiceChoice} />}
+          {voiceChoice && onVoiceChoice && <ElevenLabsVoiceSettings choice={voiceChoice} onChange={onVoiceChoice} standIn={standIn} />}
           <div role="group" aria-labelledby="floor-tone-legend" className="flex flex-col gap-1">
             <p id="floor-tone-legend" className="mb-1 text-label font-bold">
               Tone of the quick lines
@@ -445,7 +449,7 @@ export function SettingsPanel({
           </div>
           <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
           {ability && research && <ResearchSection profileId={research.profileId} kv={research.kv} ability={ability} />}
-          <LeavesDeviceFold voice={voiceEngine} elevenlabs={Boolean(voiceChoice?.custom)} />
+          <LeavesDeviceFold voice={voiceEngine} elevenlabs={serverVoiceMaker} />
         </>,
       )}
       {part(
@@ -480,7 +484,7 @@ export function SettingsPanel({
 }
 
 /** What leaves this device: a plain line, and the full list behind a button so it is not a wall of text above everything else. */
-function LeavesDeviceFold({ voice, elevenlabs }: { voice: EngineChoice; elevenlabs: boolean }) {
+function LeavesDeviceFold({ voice, elevenlabs }: { voice: EngineChoice; elevenlabs: ServerVoiceMaker }) {
   const [shown, setShown] = useState(false);
   return (
     <div className="flex flex-col gap-3">

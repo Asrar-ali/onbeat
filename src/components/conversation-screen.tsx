@@ -91,7 +91,8 @@ import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { importedNotice, Notice } from "./notice-banner";
 import { PackPhrases } from "./pack-picker";
-import { OFF_THE_RECORD_ON } from "./privacy-copy";
+import { OFF_THE_RECORD_ON, voiceMaker } from "./privacy-copy";
+import { useStandInVoice } from "@/lib/voice/stand-in";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
@@ -174,8 +175,9 @@ const UNSAVED_NOTICE_MS = 8000;
 /** "Deleted Dana. Now using Sam." stays this long: long enough to read, and it can be closed. */
 const PROFILE_NOTICE_MS = 6000;
 const UNSAVED_NOTICE = "Profiles and notes won't be saved in this window.";
-const VOICE_BACKUP = "Said in the backup voice: yours wasn't ready in time.";
-const VOICE_FALLBACK = "Said in your device's voice: yours wasn't ready in time.";
+// Short and calm: it happens now and then on a slow connection, and nothing is wrong.
+const VOICE_BACKUP = "Said in the backup voice this time.";
+const VOICE_FALLBACK = "Said in this device's voice this time.";
 const VOICE_BACKUP_USED_UP = "Said in the backup voice: your voice is used up for today.";
 const VOICE_FALLBACK_USED_UP = "Said in your device's voice: your voice is used up for today.";
 
@@ -550,6 +552,8 @@ function Screen() {
 
   /** The first-Listen sheet about what leaves the device is showing. */
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  // Whether the server speaks OnBeat voices from ElevenLabs: the privacy sheet says so when it does.
+  const standIn = useStandInVoice(engineOf(currentChoice) !== "server", privacyOpen);
   const toggleListening = () => {
     if (!hearing) return;
     if (hearingStatus === "listening" || hearingStatus === "loading") {
@@ -1676,7 +1680,7 @@ function Screen() {
         onClose={() => setPrivacyOpen(false)}
         onConfirm={confirmPrivacy}
         voiceEngine={engineOf(currentChoice)}
-        elevenlabs={Boolean(currentChoice.custom) && engineOf(currentChoice) === "server"}
+        elevenlabs={engineOf(currentChoice) === "server" ? voiceMaker(Boolean(currentChoice.custom), standIn) : false}
         cloudCaptions={settings.cloudCaptions}
         learning={settings.learning}
       />

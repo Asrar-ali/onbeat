@@ -81,8 +81,8 @@ describe("Thread", () => {
   });
 
   it("shows a note under the line it is about", () => {
-    render(<Thread turns={turns} partnerName="Sam" lineNotes={{ "2": "Said in your device's voice: yours wasn't ready in time." }} />);
-    expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("Said in your device's voice: yours wasn't ready in time.");
+    render(<Thread turns={turns} partnerName="Sam" lineNotes={{ "2": "Said in this device's voice this time." }} />);
+    expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("Said in this device's voice this time.");
   });
 
   it("follows new lines until you scroll back, then offers Newest instead of jumping", async () => {
