@@ -191,8 +191,8 @@ export function ContextButton(props: Props) {
           <span className="line-clamp-2 min-w-min [overflow-wrap:break-word]">{personName}</span>
         </span>
         {/* On a short screen (or with larger text) the two names give way to one short line, so the bar stays at one row of height and the replies keep the room. The sheet, and this button's name, still say who and where. */}
-        <span className={`${blank ? "flex" : "hidden"} items-center gap-2 whitespace-nowrap [html[data-large-text]_&]:whitespace-normal [html[data-tight]_&]:flex`}>
-          <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted [html[data-xlarge-text]_&]:hidden" />
+        <span className={`${blank ? "flex" : "hidden"} items-center gap-2 pr-5 [html[data-large-text]_&]:pr-0 whitespace-nowrap [html[data-large-text]_&]:whitespace-normal [html[data-tight]_&]:flex`}>
+          <MapPin aria-hidden="true" size={20} className="shrink-0 text-muted max-[24rem]:hidden [html[data-xlarge-text]_&]:hidden" />
           <span>Where and who</span>
         </span>
         {/* One control that opens a sheet, not two buttons: the caret says so. */}
