@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { counterStore, type CounterStore } from "./quota";
+import { ipLimitFactor } from "./rate-limit";
 
 export const SESSION_COOKIE = "onbeat_s";
 
@@ -161,7 +162,7 @@ export async function allowNewSession(
   if (!secret) return false;
   const store = opts.store ?? counterStore(opts.env ?? process.env, opts.fetchImpl);
   const count = await store.incr(`onbeat:mint:${sign(ip, secret)}`, 3600);
-  return count <= MINTS_PER_HOUR;
+  return count <= MINTS_PER_HOUR * ipLimitFactor(opts.env ?? process.env);
 }
 
 const ACCESS_TRIES = 10;

@@ -1,4 +1,5 @@
 import { LIMIT_MESSAGES, refusalOf } from "@/lib/limit-messages";
+import { pauseOf, whenToTry } from "@/lib/limit-wording";
 import { fetchWithSession } from "@/lib/session-client";
 import type { DraftNote } from "./notes";
 
@@ -30,6 +31,8 @@ export async function notesFromDocument(file: File, fetchImpl?: typeof fetch): P
   }
   const refusal = await refusalOf(res);
   if (refusal) return { ok: false, message: refusal === "rate_limited" ? MESSAGES.rate_limited : `${LIMIT_MESSAGES[refusal]} You can still type notes yourself.` };
+  const pause = await pauseOf(res);
+  if (pause && pause.reason !== "busy") return { ok: false, message: `Reading documents is paused. Try again ${whenToTry(pause.reason, pause.retryAfterMs)}. You can still type notes yourself.` };
   const body = (await res.json().catch(() => ({}))) as { notes?: DraftNote[]; truncated?: boolean; notSuggested?: number; documentDate?: string; error?: string };
   if (!res.ok || !Array.isArray(body.notes)) return { ok: false, message: MESSAGES[body.error ?? ""] ?? MESSAGES.unavailable };
   if (body.notes.length === 0) return { ok: false, message: "No notes came out of that document. You can type notes yourself instead." };

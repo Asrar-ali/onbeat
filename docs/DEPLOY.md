@@ -61,6 +61,8 @@ With nothing set, no replies are made and the app shows "Replies offline" (typin
 | `LOCAL_LLM_VISION_MODEL` | No | none | A local model that reads images. Without it, photos of letters go to a cloud vision model if one is set (Anthropic, OpenAI, Google or Gateway); with none, only text, PDF and Word files can be read. |
 | `GROQ_API_KEY` | One provider needed | none | Free tier, no card: console.groq.com/keys. Fast. The main hosted model. |
 | `GROQ_MODEL` | No | `qwen/qwen3.8-27b` | Model used for replies. |
+| `GROQ_FALLBACK_MODEL` | No | unset | A second Groq model, tried only when `GROQ_MODEL` answers 429 (rate limited), 413 (too large) or is cooling. Each Groq model has its own quota, so this adds room. Streamed routes only (replies, keywords, learning, assistant, notes). Check its limits in the Groq console and test a reply with it before relying on it. |
+| `IP_LIMIT_FACTOR` | No | 1 | Whole number 1 to 50. Multiplies every per-address limit (the 30 replies a minute, the 30 new sessions an hour and the others). People on one school or office network share one address; set about 10 for a class. Per-session limits and daily caps are not changed. |
 | `ASSIST_MODEL`, `LEARN_MODEL` | No | `GROQ_MODEL` | A different Groq model for the assistant or for learned notes. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | One provider needed | none | Workers AI, free tier, no card. Used as a backup for replies and also required for clearer captions. Set both or neither. |
 | `CLOUDFLARE_MODEL` | No | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Chat model. |
@@ -269,6 +271,27 @@ The agent's day is counted per model step, not per message: a request counts one
 This is a ceiling for abuse, not a likely figure; real use is a small fraction. What protects your money is a spend limit in every paid provider console (set one before adding a paid key), lower `DAILY_*_CAP` values for a pilot (for example 300 replies, 100 keywords, 100 agent steps, 20 documents), and the kill switches. Voice and captions are not priced here, but they are capped too (600 and 2,000 a day per session, and 50 voice wake-ups).
 
 Run a month at a time: look at the provider dashboards weekly in the first month and compare them with this table.
+
+### A class of 30 on the free Groq tier
+
+What a person sees when the model can't answer (since the `rb-load` change): replies pause at once with "Suggestions are paused for a moment / for a few minutes / for now. Try again later today. You can still type or use your phrases." (typing, the person's phrases and Emergency are never blocked); Ask OnBeat says "OnBeat can't answer right now. Please try again in a minute / later today. Typing and your phrases still work."; keywords say "Sentences are paused ... You can say your words as they are."; documents say "Reading documents is paused ... You can still type notes yourself." A per-day Groq 429 (body names "tokens per day") is kept cooling for 10 to 60 minutes (its Retry-After, clamped), a per-minute one for its Retry-After (30 s if missing, at most 5 minutes); while cooling the server answers without calling Groq, and replies are not asked for as the other person talks. The server's 503 carries `reason` (`minute`, `daily` or `busy`) and `retryAfterSec`.
+
+**The honest arithmetic.** One reply request is about 1,200 to 1,700 tokens (prompt about 1,100 to 1,300 plus up to 400 out), one Ask OnBeat step about 6,000 (a step's prompt is capped at 14,000 characters, about 3,500 tokens, plus about 3,000 of tool descriptions). Against Groq's free limits of about 8,000 tokens a minute and 200,000 a day per model, one model serves roughly **5 reply requests a minute and about 130 a day, or about 30 agent steps a day, for the whole deployment**. A class of 30 talking at once cannot be served by one free Groq model; each person asks several times per other-person turn. What helps, in order: a second model on its own quota (`GROQ_FALLBACK_MODEL`), a second provider (`CLOUDFLARE_*`, tried when Groq is limited), a paid key or a local model, and fewer requests per person (below). Plan the trial so the class does not all talk at the same minute, and keep the demo conversation short.
+
+Requests per person that the app makes: while the other person talks, at most 2 early requests per turn (`SPECULATE_MAX_PER_TURN`, one per 5 s), one at a pause, one when the turn ends unless an earlier one covers it, one per typing pause, none while replies are paused. Keywords: one per tap of "Make sentences". Learning, the assistant and notes from a document only when the person uses them. Warm-up calls cost no tokens on hosted providers.
+
+Suggested values for a free-Groq class (set in Vercel, redeploy):
+
+| Variable | Class value | Why |
+|---|---|---|
+| `IP_LIMIT_FACTOR` | 10 | 30 phones behind one school address share one 30-a-minute allowance and 30 new sessions an hour. |
+| `DAILY_SUGGEST_CAP` | 60 | One person cannot empty the day's pool. |
+| `DAILY_KEYWORDS_CAP` | 20 | Same. |
+| `DAILY_AGENT_CAP` | 8 | About 6,000 tokens a step. |
+| `DAILY_ASSIST_CAP`, `DAILY_LEARN_CAP`, `DAILY_NOTES_CAP`, `DAILY_DOCUMENT_CAP` | 10, 10, 3, 3 | Rarely needed in a trial. |
+| `GLOBAL_DAILY_SUGGEST` | 30000 (default) | Left high on purpose: Groq's own 429 is handled and says "later today"; a lower budget would say "tomorrow" and stop everyone. Set it to your paid provider's budget instead if you add one. |
+| `GLOBAL_DAILY_AGENT_STEPS`, `GLOBAL_DAILY_OTHER` | 6000, 16000 (defaults) | Same reasoning. |
+| `GROQ_FALLBACK_MODEL` | a second model you have tested | Own quota. |
 
 ## 5. Pre-launch checklist
 

@@ -8,7 +8,8 @@ import { registerAppointmentTools } from "@/harness/tools/appointments";
 import { registerCoreTools } from "@/harness/tools/core";
 import { registerDocumentTools } from "@/harness/tools/documents";
 import { toolForModelName } from "@/harness/tools/registry";
-import { retryAfterMs } from "@/lib/server/providers";
+import { askPausedMessage, ASK_TOO_LONG } from "@/lib/limit-wording";
+import { classifyRateLimit, worseLimit, type Limit } from "@/lib/server/providers";
 import { sessionSecret } from "@/lib/server/session";
 import { handleCall, resolvePending, type TurnState } from "./calls";
 import { appendStep, formFieldsIn, readHistory, toModelMessages, type PastCall } from "./history";
@@ -107,6 +108,12 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
     if (waiting) return yield pause(waiting, steps);
     if (signal?.aborted) return yield stop("aborted");
     if (!backends.models.length) return yield stop("error", FAILED_MESSAGE);
+    // Every model is waiting out a limit: say so now instead of asking each one to say no again.
+    const waits = backends.models.map((m) => agentCooldown.limit?.(m.entry.provider) ?? null);
+    if (waits.every((w) => w !== null)) {
+      const l = waits.reduce<Limit | undefined>((a, w) => worseLimit(a, w ?? undefined), undefined);
+      if (l) return yield stop("error", askPausedMessage(l.kind, l.retryAfterMs));
+    }
 
     const tools = modelTools();
     const instructions = buildInstructions(req, ctx.maxReplyWords);
@@ -114,6 +121,8 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
     let fellBack = false;
     let used = 0;
     let ran = 0;
+    let limit: Limit | undefined;
+    let sawTooBig = false;
 
     for (;;) {
       if (signal?.aborted) return yield stop("aborted");
@@ -130,7 +139,14 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
         outcome = yield* runStep(lm, { instructions, messages: capMessages(toModelMessages(history), instructions.length), tools, maxOutputTokens: maxOutputTokens - used, signal });
       } catch (err) {
         if (err instanceof StepAborted || signal?.aborted) return yield stop("aborted");
-        if (APICallError.isInstance(err) && err.statusCode === 429) agentCooldown.block(entry.provider, retryAfterMs(err.responseHeaders?.["retry-after"] ?? null));
+        let found: Limit | undefined;
+        let tooBig = false;
+        if (APICallError.isInstance(err) && err.statusCode === 429) {
+          found = classifyRateLimit(err.responseHeaders?.["retry-after"] ?? null, err.responseBody ?? err.message);
+          agentCooldown.block(entry.provider, found.retryAfterMs, found.kind);
+        } else if (APICallError.isInstance(err) && err.statusCode === 413) tooBig = true;
+        limit = worseLimit(limit, found);
+        sawTooBig = sawTooBig || tooBig;
         logRoute("agent.plan", entry, Date.now() - started, "fail");
         // One more model, once per turn; then the person is told.
         if (!fellBack && model + 1 < backends.models.length) {
@@ -138,7 +154,7 @@ export async function* runAgentTurn(req: AgentTurnRequest, opts: TurnOptions = {
           model++;
           continue;
         }
-        return yield stop("error", FAILED_MESSAGE);
+        return yield stop("error", limit ? askPausedMessage(limit.kind, limit.retryAfterMs) : sawTooBig ? ASK_TOO_LONG : FAILED_MESSAGE);
       }
       logRoute("agent.plan", entry, Date.now() - started, fellBack ? "fallback" : "ok");
       steps++;

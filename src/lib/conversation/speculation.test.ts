@@ -84,3 +84,19 @@ describe("Speculation", () => {
     expect(s.shouldSend("So the physio moved to Thursdays", 10_000)).toBe(true);
   });
 });
+
+describe("Speculation load limit", () => {
+  it("asks at most twice per turn while the partner is still talking, then waits for the pause or the end", () => {
+    const s = new Speculation();
+    s.newTurn();
+    expect(s.shouldSend("one two three", 10_000)).toBe(true);
+    s.sent("one two three", 10_000);
+    expect(s.shouldSend("one two three four five six", 16_000)).toBe(true);
+    s.sent("one two three four five six", 16_000);
+    expect(s.shouldSend("one two three four five six seven eight nine", 30_000)).toBe(false);
+    // The pause request is still allowed, and a new turn starts the count again.
+    expect(s.shouldSendOnPause("one two three four five six seven eight nine ten", 30_000)).toBe(true);
+    s.newTurn();
+    expect(s.shouldSend("a b c", 40_000)).toBe(true);
+  });
+});

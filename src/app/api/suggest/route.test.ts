@@ -165,7 +165,7 @@ describe("POST /api/suggest", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 500 })));
     const res = await POST(req(body));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "unavailable" });
+    expect(await res.json()).toEqual({ error: "unavailable", reason: "busy" });
   });
 
   it("surfaces a mid-stream provider error instead of silently ending the reply", async () => {
@@ -253,5 +253,14 @@ describe("POST /api/suggest in a situation pack", () => {
     await (await POST(req({ ...body, pack: "pharmacy" }))).text();
     const sent = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(JSON.stringify(sent.messages)).toContain("Setting: Pharmacy. Be careful here");
+  });
+
+  // Last: it leaves Groq cooling in this route's memory.
+  it("says the day's allowance is used up when Groq answers 429 with tokens per day", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":{"message":"Rate limit reached on tokens per day (TPD)"}}', { status: 429, headers: { "retry-after": "900" } })));
+    const res = await POST(req(body));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "unavailable", reason: "daily", retryAfterSec: 900 });
+    expect(res.headers.get("retry-after")).toBe("900");
   });
 });

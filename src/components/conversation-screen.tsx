@@ -27,6 +27,7 @@ import { trace } from "@/lib/perf/trace";
 import { GUTTER, useMedia, WIDE } from "@/lib/use-media";
 import { useTightScreen } from "@/lib/use-tight-screen";
 import { useStableTargets } from "@/lib/conversation/use-stable-targets";
+import { repliesPausedNotice } from "@/lib/limit-wording";
 import { currentLine, OFFLINE_NOTICE, useSuggestions } from "@/lib/conversation/use-suggestions";
 import { getBrowserHearing } from "@/lib/hearing/browser";
 import type { Hearing, HearingStatus } from "@/lib/hearing/engine";
@@ -523,10 +524,10 @@ function Screen() {
   const replyListRef = useRef<HTMLElement>(null);
   const releaseHeld = useCallback(() => dispatch({ type: "releaseHeld" }), []);
   const isHolding = useStableTargets(replyListRef, releaseHeld);
-  const { replyService } = useSuggestions({ client, memory, state, dispatch, isHolding, pack: packId, paused });
+  const { replyService, pause: replyPause } = useSuggestions({ client, memory, state, dispatch, isHolding, pack: packId, paused });
   useEffect(() => {
-    if (replyService === "offline") announce(OFFLINE_NOTICE);
-  }, [replyService, announce]);
+    if (replyService === "offline") announce(replyPause ? repliesPausedNotice(replyPause.reason, replyPause.retryAfterMs) : OFFLINE_NOTICE);
+  }, [replyService, replyPause, announce]);
   useEffect(() => {
     if (!online) announce(NO_INTERNET_NOTICE);
   }, [online, announce]);
@@ -1366,7 +1367,7 @@ function Screen() {
           {/* Offline, one banner names what still works; the replies-offline notice is for a service that is down while you are online. */}
           {/* Ask says it is offline itself, in its own status line: one banner, not two. */}
           {!online && view !== "ask" && <Notice text={`${NO_INTERNET_NOTICE} ${REPLIES_PAUSED}`} />}
-          {online && replyService === "offline" && <Notice text={OFFLINE_NOTICE} />}
+          {online && replyService === "offline" && <Notice text={replyPause ? repliesPausedNotice(replyPause.reason, replyPause.retryAfterMs) : OFFLINE_NOTICE} />}
         </div>
         {view === "setup" && (
           <ScanRegion group="screen">

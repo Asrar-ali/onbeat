@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/server/unavailable";
 import { AssistRequestSchema } from "@/lib/assist/protocol";
 import { AssistUnreadableError, assistTurn } from "@/lib/assist/server";
 import { compatibleOrder, rankedFor } from "@/harness/router";
@@ -46,7 +47,7 @@ export async function POST(request: Request): Promise<Response> {
     return json(await assistTurn(parsed.data, { order: compatibleOrder(entries), entries, configs, cooldown, signal: request.signal, env: effective }), 200);
   } catch (err) {
     if (err instanceof AssistUnreadableError) return json({ error: "unreadable" }, 502);
-    if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);
+    if (err instanceof AllProvidersFailedError) return unavailable(err);
     throw err;
   }
 }

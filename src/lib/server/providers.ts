@@ -19,6 +19,8 @@ export interface ProviderConfig {
   coldFirstTokenMs?: number;
   /** Local only: Ollama's "what is loaded" endpoint, at the host root while the chat URL ends in /v1. */
   psUrl?: string;
+  /** Groq only: a second model (GROQ_FALLBACK_MODEL) tried when the main one is rate limited. Each Groq model has its own quota. */
+  fallbackModel?: string;
 }
 
 /** A local model is slower to its first token than Groq (it may also be loading), so it gets longer by default. */
@@ -74,6 +76,7 @@ export function providerConfigs(env: NodeJS.ProcessEnv = process.env): Record<Pr
       model: groqModel,
       apiKey: env.GROQ_API_KEY,
       extraBody: groqExtraBody(groqModel),
+      fallbackModel: env.GROQ_FALLBACK_MODEL?.trim() || undefined,
     },
     cloudflare: {
       id: "cloudflare",
@@ -105,17 +108,41 @@ export function providerOrder(configs: Record<ProviderId, ProviderConfig>, prefe
   return prefer === "cloudflare" ? [...cloud, "local"] : ["local", ...cloud];
 }
 
+/**
+ * Why a provider turned us away: `minute` is a per-minute (or per-second) limit that clears soon,
+ * `daily` is the day's allowance used up, which does not clear until later today.
+ */
+export type LimitKind = "minute" | "daily";
+
+export interface Limit {
+  kind: LimitKind;
+  /** How long until it is worth asking again. */
+  retryAfterMs: number;
+}
+
+/** The daily limit outranks a minute one; of two alike, the longer wait wins. */
+export function worseLimit(a: Limit | undefined, b: Limit | undefined): Limit | undefined {
+  if (!a || !b) return a ?? b;
+  if (a.kind !== b.kind) return a.kind === "daily" ? a : b;
+  return a.retryAfterMs >= b.retryAfterMs ? a : b;
+}
+
 export class AllProvidersFailedError extends Error {
-  constructor(details: string) {
+  /** Set when a provider's rate limit is (part of) why nothing answered. */
+  readonly limit?: Limit;
+  constructor(details: string, limit?: Limit) {
     super(`All providers failed: ${details}`);
     this.name = "AllProvidersFailedError";
+    this.limit = limit;
   }
 }
 
 export interface ProviderCooldown {
   /** True while a provider that answered 429 (or, for the local one, timed out or refused) should be skipped. */
   isCooling(id: string): boolean;
-  block(id: string, ms: number): void;
+  block(id: string, ms: number, kind?: LimitKind): void;
+  /** What a cooling provider is waiting out, or null when it is not cooling. */
+  limit?(id: string): Limit | null;
 }
 
 /** Every cooldown made with the real clock, so the health page can ask whether a provider is cooling in any route. Held on globalThis so bundles of one server share it. */
@@ -128,10 +155,19 @@ function tracked(): Set<ProviderCooldown> {
 export function createCooldown(now?: () => number): ProviderCooldown {
   const clock = now ?? Date.now;
   const until = new Map<string, number>();
+  const kinds = new Map<string, LimitKind>();
   const cooldown: ProviderCooldown = {
     isCooling: (id) => (until.get(id) ?? 0) > clock(),
-    block: (id, ms) => {
-      until.set(id, Math.max(until.get(id) ?? 0, clock() + ms));
+    block: (id, ms, kind = "minute") => {
+      const end = clock() + ms;
+      const current = until.get(id) ?? 0;
+      // A daily limit is not turned into a minute one by a later short block.
+      kinds.set(id, kind === "daily" || (current > clock() && kinds.get(id) === "daily") ? "daily" : kind);
+      until.set(id, Math.max(current, end));
+    },
+    limit: (id) => {
+      const left = (until.get(id) ?? 0) - clock();
+      return left > 0 ? { kind: kinds.get(id) ?? "minute", retryAfterMs: left } : null;
     },
   };
   // A cooldown with its own clock belongs to a test; only the server's are tracked.
@@ -169,6 +205,25 @@ export function retryAfterMs(header: string | null): number {
   const seconds = Number(header);
   if (!header || !Number.isFinite(seconds) || seconds <= 0) return 30_000;
   return Math.min(seconds * 1000, 300_000);
+}
+
+/** A daily allowance is what Groq's 429 body names: "tokens per day (TPD)" or "requests per day (RPD)". */
+const DAILY_LIMIT = /tokens per day|requests per day|\bTPD\b|\bRPD\b/i;
+
+/** A daily limit is left alone at least this long (probes would only fail again), and at most this long before asking again. */
+export const DAILY_COOLDOWN_MIN_MS = 10 * 60_000;
+export const DAILY_COOLDOWN_MAX_MS = 60 * 60_000;
+
+/**
+ * What a 429 means, from its Retry-After header and body text (the body is only read here, never kept
+ * or logged). A per-minute limit waits what `retryAfterMs` says (30 s if missing, at most 5 minutes);
+ * a per-day one waits what the header says, but between 10 and 60 minutes.
+ */
+export function classifyRateLimit(retryAfter: string | null, body: string): Limit {
+  if (!DAILY_LIMIT.test(body.slice(0, 4000))) return { kind: "minute", retryAfterMs: retryAfterMs(retryAfter) };
+  const seconds = Number(retryAfter);
+  const asked = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+  return { kind: "daily", retryAfterMs: Math.min(DAILY_COOLDOWN_MAX_MS, Math.max(DAILY_COOLDOWN_MIN_MS, asked)) };
 }
 
 export interface StreamOptions {
@@ -300,20 +355,34 @@ export async function streamCompletion(
 ): Promise<{ provider: ProviderId; deltas: AsyncGenerator<string> }> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const failures: string[] = [];
-
+  let limit: Limit | undefined;
+  // Groq's second model (GROQ_FALLBACK_MODEL) comes right after the first, and only once the first was
+  // turned away for its limits (429, too large, or cooling): each model has its own quota.
+  const attempts: { id: ProviderId; key: string; cfg: ProviderConfig; fallback: boolean }[] = [];
   for (const id of opts.order) {
-    if (opts.signal?.aborted) throw new AllProvidersFailedError("client aborted");
-    const cfg = opts.configs[id];
+    const base = opts.configs[id];
+    attempts.push({ id, key: id, cfg: base, fallback: false });
+    if (id === "groq" && base.fallbackModel && base.fallbackModel !== base.model) {
+      attempts.push({ id, key: "groq:fallback", cfg: { ...base, model: base.fallbackModel, extraBody: groqExtraBody(base.fallbackModel) }, fallback: true });
+    }
+  }
+  let groqLimited = false;
+
+  for (const { id, key, cfg, fallback } of attempts) {
+    if (opts.signal?.aborted) throw new AllProvidersFailedError("client aborted", limit);
     if (!cfg.apiKey) {
-      failures.push(`${id}: no key`);
+      failures.push(`${key}: no key`);
       continue;
     }
-    if (opts.cooldown?.isCooling(id)) {
-      failures.push(`${id}: cooling down`);
+    if (fallback && !groqLimited) continue;
+    if (opts.cooldown?.isCooling(key)) {
+      failures.push(`${key}: cooling down`);
+      limit = worseLimit(limit, opts.cooldown.limit?.(key) ?? undefined);
+      if (id === "groq" && !fallback) groqLimited = true;
       continue;
     }
-    if (opts.deadModels?.isCooling(id)) {
-      failures.push(`${id}: model unavailable`);
+    if (opts.deadModels?.isCooling(key)) {
+      failures.push(`${key}: model unavailable`);
       continue;
     }
     // The local model gets at least LOCAL_FIRST_TOKEN_MS, even when the caller asks for the cloud's 1.5 s.
@@ -344,11 +413,18 @@ export async function streamCompletion(
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
-        if (res.status === 429) opts.cooldown?.block(id, retryAfterMs(res.headers.get("retry-after")));
-        else if (await modelIsGone(res)) opts.deadModels?.block(id, DEAD_MODEL_MS);
+        if (res.status === 429) {
+          const found = classifyRateLimit(res.headers.get("retry-after"), await res.text().catch(() => ""));
+          opts.cooldown?.block(key, found.retryAfterMs, found.kind);
+          limit = worseLimit(limit, found);
+          if (id === "groq" && !fallback) groqLimited = true;
+        } else if (res.status === 413) {
+          // Too big for this model's per-minute allowance: not a reason to stop using it for smaller requests.
+          if (id === "groq" && !fallback) groqLimited = true;
+        } else if (await modelIsGone(res)) opts.deadModels?.block(key, DEAD_MODEL_MS);
         opts.signal?.removeEventListener("abort", onAbort);
         if (id === "local") rememberLocal(cfg, null);
-        failures.push(`${id}: HTTP ${res.status}`);
+        failures.push(`${key}: HTTP ${res.status}`);
         controller.abort();
         continue;
       }
@@ -376,7 +452,7 @@ export async function streamCompletion(
       // A client disconnect aborts the in-flight provider request too, which surfaces here
       // as an AbortError. Stop instead of moving on to the next provider for a client that
       // has already left.
-      if (opts.signal?.aborted) throw new AllProvidersFailedError("client aborted");
+      if (opts.signal?.aborted) throw new AllProvidersFailedError("client aborted", limit);
       failures.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);
       // The local server timed out or refused the connection: leave it alone for a while.
       if (id === "local") {
@@ -387,5 +463,5 @@ export async function streamCompletion(
       clearTimeout(timer);
     }
   }
-  throw new AllProvidersFailedError(failures.join("; "));
+  throw new AllProvidersFailedError(failures.join("; "), limit);
 }

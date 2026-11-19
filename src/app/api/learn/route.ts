@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/server/unavailable";
 import { LearnRequestSchema } from "@/lib/learning/protocol";
 import { learnFromBatch } from "@/lib/learning/server";
 import { compatibleOrder, rankedFor } from "@/harness/router";
@@ -40,7 +41,7 @@ export async function POST(request: Request): Promise<Response> {
     const proposals = await learnFromBatch(parsed.data, { order: compatibleOrder(entries), entries, configs, cooldown, signal: request.signal, env: effective });
     return json({ proposals }, 200);
   } catch (err) {
-    if (err instanceof AllProvidersFailedError) return json({ error: "unavailable" }, 503);
+    if (err instanceof AllProvidersFailedError) return unavailable(err);
     throw err;
   }
 }

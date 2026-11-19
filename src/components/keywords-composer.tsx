@@ -1,5 +1,6 @@
 "use client";
 
+import { keywordsPausedMessage, pauseOf } from "@/lib/limit-wording";
 import "@/lib/zod-client";
 import { Check, ListChecks, SpeakerHigh, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -227,7 +228,15 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
       });
       if (!res.ok) {
         const refusal = await refusalOf(res);
+        const pause = await pauseOf(res);
         if (controller.signal.aborted) return;
+        if (pause && pause.reason !== "busy") {
+          const text = keywordsPausedMessage(pause.reason, pause.retryAfterMs);
+          setStatus("failed");
+          setFailure(text);
+          announce(text, "keywords");
+          return;
+        }
         if (refusal === "daily_cap" || refusal === "paused") {
           setStatus("failed");
           setFailure(`${LIMIT_MESSAGES[refusal]} You can say your words as they are.`);

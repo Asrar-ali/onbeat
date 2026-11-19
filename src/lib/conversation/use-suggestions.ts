@@ -7,6 +7,7 @@ import { guardReplies } from "@/lib/suggest/guard";
 import { answerFromNotes } from "@/lib/suggest/local-answers";
 import type { Reply } from "@/lib/types";
 import { trace } from "@/lib/perf/trace";
+import type { PauseInfo } from "@/lib/limit-wording";
 import { replyHistory, type ConversationAction, type ConversationState } from "./reducer";
 import { coversStart, SPECULATE_EVERY_MS, Speculation } from "./speculation";
 
@@ -16,6 +17,10 @@ import { coversStart, SPECULATE_EVERY_MS, Speculation } from "./speculation";
  * after other replies, such as ones from the user's typing.
  */
 export const REPLY_STEADY_MS = SPECULATE_EVERY_MS;
+
+/** Longest wait before asking again after the server said replies are limited: 5 minutes for a per-minute limit, 10 for the day's allowance (a try while it lasts costs the provider nothing). */
+const MINUTE_RETRY_MAX_MS = 5 * 60_000;
+const DAILY_RETRY_MAX_MS = 10 * 60_000;
 
 /** Shown while replies are offline (C9). */
 export const OFFLINE_NOTICE = "Replies offline. Using your phrases.";
@@ -81,7 +86,7 @@ interface Args {
   paused?: boolean;
 }
 
-export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300, pack, paused = false }: Args): { replyService: ReplyService } {
+export function useSuggestions({ client, memory, state, dispatch, isHolding, debounceMs = 300, pack, paused = false }: Args): { replyService: ReplyService; pause: PauseInfo | null } {
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
@@ -116,6 +121,8 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
   // Replies offline (C9): requests wait for the next try, which asks with the latest words.
   const [backoff] = useState(() => new ReplyBackoff());
   const [replyService, setReplyService] = useState<ReplyService>("ok");
+  /** Why replies are offline when the server said it is a rate limit or the day's allowance; null otherwise. */
+  const [pause, setPause] = useState<PauseInfo | null>(null);
   /** Set while the next try is waiting. */
   const offlineTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(offlineTimer.current), []);
@@ -172,9 +179,16 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
         retry = true;
       }
       /** The service didn't answer: count it, and once replies are offline, try again after the wait. */
-      const failed = () => {
+      const failed = (why?: PauseInfo) => {
         const wasOffline = backoff.state === "offline";
-        const wait = backoff.failed(browserOffline());
+        // A rate limit or used-up allowance is no flicker: replies are paused at once, and asked again when it is likely over.
+        const limited = why !== undefined && why.reason !== "busy";
+        const backoffWait = backoff.failed(browserOffline() || limited);
+        let wait = backoffWait;
+        if (wait !== null && why?.retryAfterMs) {
+          wait = Math.max(wait, Math.min(why.retryAfterMs, why.reason === "daily" ? DAILY_RETRY_MAX_MS : MINUTE_RETRY_MAX_MS));
+        } else if (wait !== null && why?.reason === "daily") wait = Math.max(wait, DAILY_RETRY_MAX_MS);
+        setPause(limited ? why : null);
         if (wait === null) {
           dispatch({ type: "unavailable" });
           return;
@@ -234,6 +248,7 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
         if (final === null) return false;
         backoff.succeeded();
         setReplyService("ok");
+        setPause(null);
         return true;
       } catch (err) {
         if (err instanceof SuggestSkippedError) {
@@ -250,7 +265,7 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
           return false;
         }
         if (isOutage(err)) {
-          failed();
+          failed(err instanceof SuggestUnavailableError ? err.pause : undefined);
           return false;
         }
         // Any other error (e.g. memory.searchNotes rejecting, a parser
@@ -373,5 +388,5 @@ export function useSuggestions({ client, memory, state, dispatch, isHolding, deb
     if (said || s.typed.trim().length >= 2) void run(said ? "replies+reactions" : "replies", s.typed, said, "final");
   }, [contextKey, run]);
 
-  return { replyService };
+  return { replyService, pause };
 }

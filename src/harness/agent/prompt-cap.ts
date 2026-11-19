@@ -1,7 +1,11 @@
 import type { ModelMessage } from "ai";
 
-/** The most characters one model step is sent (instructions and messages together): about 6k tokens. */
-export const STEP_INPUT_CHARS = 24_000;
+/**
+ * The most characters one model step is sent (instructions and messages together): about 3.5k tokens. With the
+ * tool descriptions (about 3k) a step stays under Groq's free 8,000 tokens a minute, so a request is not
+ * refused as too large and a few people can ask in the same minute. 24,000 (6k) was over it.
+ */
+export const STEP_INPUT_CHARS = 14_000;
 
 /** The most characters of known facts sent to one health check. */
 export const CHECK_FACT_CHARS = 4_000;

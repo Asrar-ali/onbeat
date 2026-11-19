@@ -871,3 +871,51 @@ describe("a late set for an earlier question (fix round 1)", () => {
     expect(result.current.state.replies[0].text).toBe("My date of birth is March 2nd, 1960.");
   });
 });
+
+describe("when the model's limit is reached", () => {
+  const said = (id: string, text: string) => ({ type: "partnerSaid", id, text, at: Number(id) }) as const;
+  const wait = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  async function setupWithPause(client: SuggestClient) {
+    const memory = await MemoryStore.create();
+    return renderHook(() => {
+      const [state, dispatch] = useReducer(conversationReducer, initialConversation);
+      const { replyService, pause } = useSuggestions({ client, memory, state, dispatch, isHolding: () => false, debounceMs: 300 });
+      return { state, dispatch, replyService, pause };
+    });
+  }
+
+  it("pauses at the first failure for a day's limit, says why, and does not ask again for minutes", async () => {
+    const client = fakeClient(new SuggestUnavailableError("HTTP 503", 503, { reason: "daily", retryAfterMs: 600_000 }));
+    const { result } = await setupWithPause(client);
+    await act(async () => result.current.dispatch(said("1", "Hi")));
+    expect(result.current.replyService).toBe("offline");
+    expect(result.current.pause).toEqual({ reason: "daily", retryAfterMs: 600_000 });
+    expect(client.calls).toHaveLength(1);
+    // Speaking as they talk asks nothing.
+    await act(async () => result.current.dispatch({ type: "partnerPartial", text: "What size would you like today" }));
+    expect(client.calls).toHaveLength(1);
+    await wait(9 * 60_000);
+    expect(client.calls).toHaveLength(1);
+    await wait(60_000);
+    expect(client.calls).toHaveLength(2);
+  });
+
+  it("waits what a per-minute limit asks, and clears the reason when replies come back", async () => {
+    let fail = true;
+    const client = fakeClient(done, () => (fail ? new SuggestUnavailableError("HTTP 503", 503, { reason: "minute", retryAfterMs: 20_000 }) : done));
+    const { result } = await setupWithPause(client);
+    await act(async () => result.current.dispatch(said("1", "Hi")));
+    expect(result.current.pause?.reason).toBe("minute");
+    await wait(19_000);
+    expect(client.calls).toHaveLength(1);
+    fail = false;
+    await wait(1_000);
+    expect(client.calls).toHaveLength(2);
+    expect(result.current.replyService).toBe("ok");
+    expect(result.current.pause).toBeNull();
+  });
+});
