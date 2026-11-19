@@ -44,6 +44,7 @@ const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
 });
 
 let kv: KeyValue;
+const seeScripts = vi.fn();
 
 function Harness() {
   const [state, setState] = useState<AgentHostState | null>(null);
@@ -58,7 +59,7 @@ function Harness() {
     <CapacityProvider value={value}>
       <ScanProvider>
         <AgentHost profileId="p1" memory={() => MemoryStore.create()} offTheRecord={false} autoOpen announce={() => {}} onState={setState} deps={deps} ledgerKv={kv} />
-        {state && <AskScreen session={state.session} onClose={() => {}} announce={() => {}} />}
+        {state && <AskScreen session={state.session} onClose={() => {}} announce={() => {}} onSeeScripts={seeScripts} />}
       </ScanProvider>
     </CapacityProvider>
   );
@@ -66,6 +67,7 @@ function Harness() {
 
 beforeEach(() => {
   bodies.length = 0;
+  seeScripts.mockClear();
   replies = [];
   fetchImpl.mockClear();
   kv = memoryKeyValue();
@@ -102,6 +104,20 @@ describe("Ask OnBeat writes a script", () => {
     render(<ScriptEditor profileId="p1" kv={kv} onRun={() => {}} onClose={() => {}} announce={() => {}} />);
     expect(await screen.findByRole("button", { name: "Run Physio visit" })).toBeVisible();
     expect(screen.getByText("3 steps")).toBeVisible();
+  });
+
+  it("offers See your scripts on the saved script receipt", async () => {
+    replies = [
+      () => ndjson([{ t: "needs_approval", action: proposed, token: "tok" }, { t: "stop", reason: "needs_approval", steps: 1 }]),
+      () => ndjson([{ t: "client_tool", id: "c1", tool: "script.prepare", args }, { t: "stop", reason: "client_tool", steps: 1 }]),
+      () => ndjson([{ t: "tool_result", id: "c1", ok: true, result: { saved: true } }, { t: "receipt", actionId: "c1", tool: "script.prepare", summary: proposed.summary, at: 1 }, { t: "stop", reason: "done" }]),
+    ];
+    render(<Harness />);
+    await userEvent.type(await screen.findByLabelText("What do you need?"), "help me write what to tell my physio{Enter}");
+    await userEvent.click(await within(await screen.findByRole("region", { name: "Needs your OK" })).findByRole("button", { name: "Do it" }));
+    const receipt = await screen.findByRole("region", { name: "Done" });
+    await userEvent.click(within(receipt).getByRole("button", { name: "See your scripts" }));
+    expect(seeScripts).toHaveBeenCalledTimes(1);
   });
 
   it("saves nothing when the person says Don't", async () => {

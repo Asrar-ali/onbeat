@@ -47,6 +47,8 @@ interface Props {
   announce: (text: string) => void;
   /** The conversation on the main screen, given to the agent only when the person asks. */
   conversation?: ConversationLine[];
+  /** Opens the person's scripts (the receipt for a saved script offers it). */
+  onSeeScripts?: () => void;
 }
 
 const subscribeOnline = (fn: () => void) => {
@@ -69,7 +71,7 @@ export function AskScreen(props: Props) {
   );
 }
 
-function AskBody({ session, onClose, announce, conversation }: Props) {
+function AskBody({ session, onClose, announce, conversation, onSeeScripts }: Props) {
   const { events, status, send, approve, deny, stop, clear } = session;
   const { adaptation } = useCapacity();
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
@@ -240,7 +242,7 @@ function AskBody({ session, onClose, announce, conversation }: Props) {
                 />
               )}
               {item.kind === "receipt" && (
-                <ReceiptCard id={`ask-receipt-${item.key}`} summary={item.summary} at={item.at} handoff={item.handoff} onOpen={(h) => void openHandoff(h).then((r) => announce(handoffSaid(r)))} />
+                <ReceiptCard id={`ask-receipt-${item.key}`} summary={item.summary} at={item.at} handoff={item.handoff} onOpen={(h) => void openHandoff(h).then((r) => announce(handoffSaid(r)))} onSeeScripts={item.tool === "script.prepare" ? onSeeScripts : undefined} />
               )}
             </li>
           ))}

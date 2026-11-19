@@ -251,6 +251,8 @@ function Screen() {
   }, [theySaidOpen]);
   const closeTheySaid = (refocus = true) => {
     refocusComposer.current = refocus;
+  /** Where Scripts goes back to: the conversation, or Ask OnBeat when it was opened from a saved script's receipt. */
+  const [scriptsFromAsk, setScriptsFromAsk] = useState(false);
     setTheySaidOpen(false);
   };
   /** The "won't be saved in this window" notice, once read and dismissed. */
@@ -1259,7 +1261,7 @@ function Screen() {
                 onDemo={() => goTo("demo-picker")}
                 suggestionCount={learning.suggestions.length}
                 onSuggestions={() => goTo("suggestions")}
-                onScripts={demo ? undefined : () => goTo("scripts")}
+                onScripts={demo ? undefined : () => { setScriptsFromAsk(false); goTo("scripts"); }}
                 onRecord={demo ? undefined : () => goTo("record")}
                 onSummary={demo ? undefined : () => goTo("summary")}
                 compact={!roomy}
@@ -1419,6 +1421,7 @@ function Screen() {
               setView("conversation");
               resetFocusToTop();
             }}
+              onSeeScripts={demo ? undefined : () => { setScriptsFromAsk(true); goTo("scripts"); }}
           />
         )}
         {view === "read-fill" && memory && (
@@ -1437,7 +1440,8 @@ function Screen() {
               stopReading={stop}
               announce={announce}
               onClose={() => {
-                setView("conversation");
+              setView(scriptsFromAsk ? "ask" : "conversation");
+              setScriptsFromAsk(false);
                 resetFocusToTop();
               }}
             />
