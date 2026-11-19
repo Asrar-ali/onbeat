@@ -928,4 +928,57 @@ describe("VoiceEngine engine choice", () => {
     v.setEngine("device");
     expect(v.mode).toBe("basic");
   });
+
+  it("makes no clip on its own while the data saver is on, but still prepares a card that is hovered", () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic } = fakeBasic();
+    let saver = true;
+    const v = new VoiceEngine({ ...deps(w, a.audio, basic), autoPrepare: () => !saver, parallel: 3 });
+    v.load();
+    w.emit({ type: "ready" });
+    const texts = () => w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
+    v.prepareReplies(["A", "B"]);
+    expect(texts()).toEqual([]);
+    v.prepareReply("B");
+    expect(texts()).toEqual(["B"]);
+    saver = false;
+    v.prepareReplies(["A", "B"]);
+    expect(texts()).toEqual(["B", "A"]);
+  });
+
+  it("with the voice server not woken yet, the top reply is prepared once, as soon as the voice is ready", () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic } = fakeBasic();
+    const v = new VoiceEngine(deps(w, a.audio, basic));
+    v.load();
+    v.prepareReplies(["A", "B", "C"]);
+    expect(w.sent.some((m) => m.type === "generate")).toBe(false);
+    w.emit({ type: "ready" });
+    w.emit({ type: "source", source: "awake" });
+    const generated = w.sent.flatMap((m) => (m.type === "generate" ? [m.text] : []));
+    expect(generated).toEqual(["A"]);
+  });
+
+  it("asks how long to wait each time when the wait is a function", async () => {
+    const w = new FakeWorker();
+    const a = fakeAudio();
+    const { basic, spoken } = fakeBasic();
+    let wait = 30;
+    const v = new VoiceEngine({ ...deps(w, a.audio, basic), naturalWaitMs: () => wait, parallel: 3 });
+    v.load();
+    w.emit({ type: "ready" });
+    const first = v.speak("Late one");
+    await first;
+    // 30 ms with no clip: the device voice said it.
+    expect(spoken).toEqual(["Late one"]);
+    wait = 5000;
+    const second = v.speak("On time");
+    w.emit({ type: "audio", id: w.lastGenerate().id, samples: new Float32Array(2), sampleRate: 24000 });
+    await vi.waitFor(() => expect(a.played).toEqual([2]));
+    a.finish();
+    await second;
+    expect(spoken).toEqual(["Late one"]);
+  });
 });

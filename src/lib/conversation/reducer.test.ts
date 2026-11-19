@@ -152,8 +152,8 @@ describe("conversationReducer", () => {
   it("attaches a note to the newest line you said with that text", () => {
     let s = r(s0, { type: "speakStart", id: "a", text: "Hello", at: 1 });
     s = r(s, { type: "speakStart", id: "b", text: "Hello", at: 2 });
-    s = r(s, { type: "lineNote", text: " Hello ", note: "Said in the backup voice: yours wasn't ready in time." });
-    expect(s.lineNotes).toEqual({ b: "Said in the backup voice: yours wasn't ready in time." });
+    s = r(s, { type: "lineNote", text: " Hello ", note: "Said in the backup voice this time." });
+    expect(s.lineNotes).toEqual({ b: "Said in the backup voice this time." });
   });
 
   it("ignores a note for a line that isn't there, and a reset clears the notes", () => {

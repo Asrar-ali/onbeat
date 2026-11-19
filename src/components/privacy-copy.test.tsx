@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HISTORY_TURNS } from "@/lib/suggest/request";
-import { leavesDeviceItems, plainLeavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, yourVoiceHint, yourVoiceSheetHint } from "./privacy-copy";
+import { elevenVoicePickerHint, leavesDeviceItems, plainLeavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, settingsVoiceLine, voiceMaker, yourVoiceHint, yourVoiceSheetHint } from "./privacy-copy";
 import { PrivacySheet } from "./privacy-sheet";
 import { WhatLeavesDevice } from "./what-leaves-device";
 
@@ -129,9 +129,67 @@ describe("problem reports and the services that handle data", () => {
   });
 });
 
+describe("where a spoken line goes, in each state", () => {
+  const row = (el: Parameters<typeof voiceMaker>[0] | "stand-in", engine: "server" | "device" = "server") => leavesDeviceItems(engine, true, el === true || el === false || el === "stand-in" ? el : false).find(([f]) => f === "Your voice")![1];
+
+  it("Modal voice service: names the voice service, not ElevenLabs", () => {
+    expect(yourVoiceHint("server", voiceMaker(false, false))).toBe("Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.");
+    expect(yourVoiceSheetHint("server", false)).toMatch(/^Your voice also goes through OnBeat's server\. /);
+    expect(settingsVoiceLine("server", false, false)).toMatch(/our voice service/);
+    expect(settingsVoiceLine("server", false, false)).not.toMatch(/ElevenLabs/);
+  });
+
+  it("stand-in ElevenLabs: says ElevenLabs speaks the OnBeat voice, in every place", () => {
+    const maker = voiceMaker(false, true);
+    expect(maker).toBe("stand-in");
+    expect(yourVoiceHint("server", maker)).toMatch(/sent through OnBeat's server to ElevenLabs, which makes the audio in a stock voice like the OnBeat voice you picked/);
+    expect(yourVoiceHint("server", maker)).toMatch(/If ElevenLabs can't speak, a voice on this device does/);
+    expect(yourVoiceHint("server", maker)).not.toMatch(/through the voice service/);
+    expect(yourVoiceSheetHint("server", maker)).toMatch(/to ElevenLabs, which speaks it in a stock voice/);
+    expect(settingsVoiceLine("server", false, maker)).toMatch(/to ElevenLabs, a voice service, to be spoken in a voice like this one/);
+    expect(row("stand-in")).toBe(yourVoiceHint("server", "stand-in"));
+    expect(elevenVoicePickerHint(true, false)).toMatch(/whichever you pick here, the OnBeat voice too/);
+    expect(elevenVoicePickerHint(false, true)).toMatch(/real person only with their permission/);
+    // Settings keeps to plain words.
+    const plain = plainLeavesDeviceItems("server", true, maker).find(([f]) => f === "Your voice")![1];
+    expect(plain).toMatch(/to a voice service, which makes the audio in a voice like the one you picked/);
+    expect(plain).not.toMatch(/ElevenLabs/);
+  });
+
+  it("a picked ElevenLabs voice with no voice service falls back to the device, not to a service that is not there", () => {
+    expect(voiceMaker(true, true)).toBe("picked-no-service");
+    expect(yourVoiceHint("server", "picked-no-service")).toMatch(/If ElevenLabs can't speak, a voice on this device does\.$/);
+    expect(yourVoiceHint("server", true)).toMatch(/your OnBeat voice does, through the voice service/);
+    expect(plainLeavesDeviceItems("server", true, "picked-no-service").find(([f]) => f === "Your voice")![1]).toMatch(/If it can't speak, a voice on this device does\./);
+  });
+
+  it("device only: nothing is sent, and ElevenLabs is not named even if the server has the stand-in", () => {
+    for (const el of [false, true, "stand-in"] as const) {
+      expect(row(el, "device")).toBe("Each line you speak is made by this device's built-in voice. Nothing is sent.");
+      expect(yourVoiceSheetHint("device", el)).toMatch(/so nothing is sent for it/);
+      expect(yourVoiceHint("on-device-ai", el)).toMatch(/Nothing is sent/);
+    }
+    expect(settingsVoiceLine("device", false, "stand-in")).toMatch(/spoken on this device/);
+    expect(settingsVoiceLine("server", true, "stand-in")).toMatch(/Nothing is sent/);
+  });
+
+  it("the privacy page's list of services says when ElevenLabs makes OnBeat's voices", () => {
+    const services = leavesDeviceItems("server").find(([f]) => f === "Services that handle your data")![1];
+    expect(services).toMatch(/turned on the stand-in, ElevenLabs makes OnBeat's voices too/);
+  });
+
+  it("the sheet before the first Listen says it for the state it is given", () => {
+    const { unmount } = render(<PrivacySheet open cloudCaptions={false} learning={false} voiceEngine="server" elevenlabs="stand-in" onConfirm={() => {}} onClose={() => {}} />);
+    expect(screen.getByText(yourVoiceSheetHint("server", "stand-in"))).toBeInTheDocument();
+    unmount();
+    render(<PrivacySheet open cloudCaptions={false} learning={false} voiceEngine="server" onConfirm={() => {}} onClose={() => {}} />);
+    expect(screen.getByText(yourVoiceSheetHint("server", false))).toBeInTheDocument();
+  });
+});
+
 describe("the Settings copy of What leaves this device", () => {
   it("has the same rows as the privacy page and names no company", () => {
-    for (const [voice, el] of [["server", false], ["server", true], ["device", false]] as const) {
+    for (const [voice, el] of [["server", false], ["server", true], ["server", "stand-in"], ["server", "picked-no-service"], ["device", false]] as const) {
       const plain = plainLeavesDeviceItems(voice, true, el);
       expect(plain.map(([f]) => f)).toEqual(leavesDeviceItems(voice, true, el).map(([f]) => f));
       for (const [feature, sentence] of plain) expect(sentence, feature).not.toMatch(/Deepgram|Cloudflare|ElevenLabs|Sentry|Groq|Anthropic|OpenAI|Google|Vercel|Upstash|Modal/);

@@ -67,7 +67,10 @@ export interface VoiceEngineDeps {
   basic: BasicSpeech;
   voice: () => string;
   speed: () => number;
-  naturalWaitMs?: number;
+  /** How long a reply waits for its clip. A function is asked each time (an ElevenLabs line gets a little longer than the voice server's). */
+  naturalWaitMs?: number | (() => number);
+  /** False when a reply's clip must not be made before it is asked for (the data saver is on). Hovering or focusing a card still prepares it. Default: allowed. */
+  autoPrepare?: () => boolean;
   cacheSize?: number;
   /** Lines in progress at once. The Kokoro worker makes one at a time; the router can do more. */
   parallel?: number;
@@ -178,12 +181,17 @@ export class VoiceEngine {
     if (this.mode !== "natural") return;
     const keep = new Set(texts.map((t) => this.keyFor(t.trim())));
     for (const job of this.queue.filter((j) => !j.urgent && !keep.has(j.key))) this.drop(job);
-    if (texts.length) this.prepareReply(texts[0]);
+    if (texts.length && (this.deps.autoPrepare?.() ?? true)) this.prepareReply(texts[0]);
+  }
+
+  private replyWait(): number {
+    const w = this.deps.naturalWaitMs;
+    return (typeof w === "function" ? w() : w) ?? REPLY_WAIT_MS;
   }
 
   /** Speaks a reply in the current voice. A long line starts with its first part and waits the same time for each part after it. */
   speak(text: string): Promise<void> {
-    return this.play(text, this.deps.naturalWaitMs ?? REPLY_WAIT_MS);
+    return this.play(text, this.replyWait());
   }
 
   /**
@@ -246,7 +254,7 @@ export class VoiceEngine {
           if (token !== this.token) return;
           if (entry.value && i + 1 >= entry.value.length) break;
           // The next piece of a long line is usually made long before this one ends.
-          const more = await this.nextPart(entry, i + 1, this.deps.naturalWaitMs ?? REPLY_WAIT_MS);
+          const more = await this.nextPart(entry, i + 1, this.replyWait());
           if (token !== this.token) return;
           if (!more) {
             // The rest couldn't be made: the device voice says it, and the screen says so.

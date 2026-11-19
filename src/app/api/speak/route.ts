@@ -1,4 +1,4 @@
-import { elevenLabsOn, elevenVoiceId, isServedVoice, standInVoice, streamSpeech } from "@/lib/server/elevenlabs";
+import { elevenLabsOn, elevenVoiceId, isServedVoice, listVoices, standInActive, standInEnabled, standInVoice, streamSpeech } from "@/lib/server/elevenlabs";
 import { clientIp, isSameOrigin, json } from "@/lib/server/guard";
 import { createRateLimiter } from "@/lib/server/rate-limit";
 import { VOICE_IDS } from "@/lib/voice/choices";
@@ -45,7 +45,14 @@ export async function POST(request: Request): Promise<Response> {
   if (warm) {
     // Not set up: the app tells this apart from a failing service (error "unconfigured"), so no backup voice is downloaded for it.
     // With only ElevenLabs set up there is nothing to wake, and lines go on.
-    if (!modalSet) return elevenLabsOn() ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : json({ error: "unconfigured" }, 503);
+    if (!modalSet) {
+      if (!elevenLabsOn()) return json({ error: "unconfigured" }, 503);
+      // Reads the voice list now (it is kept for 10 minutes), so the first line does not pay for it. A failure here is not one for the call.
+      await listVoices().catch(() => null);
+      // Says whether an OnBeat voice is spoken by ElevenLabs here, so the app can say where lines go. A yes or no, nothing secret.
+      const standIn = await standInActive().catch(() => false);
+      return new Response(null, { status: 204, headers: { "cache-control": "no-store", ...(standIn ? { "x-onbeat-stand-in": "1" } : {}) } });
+    }
     try {
       const res = await fetch(`${base}/warm`, { method: "POST", headers: modalHeaders(id!, secret!), signal: AbortSignal.timeout(WAKE_TIMEOUT_MS) });
       return res.ok ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : json({ error: "unavailable" }, 503);
@@ -75,16 +82,17 @@ export async function POST(request: Request): Promise<Response> {
     if (clip) return clip;
   }
   // No OnBeat voice server, but ElevenLabs is on and the operator opted in (ELEVENLABS_STAND_IN=1): an OnBeat voice is
-  // spoken by a stock ElevenLabs voice, so the default choice is not left to the slow in-browser backup voice. Opt-in
-  // because the privacy copy names ElevenLabs only for ElevenLabs voices; update it before turning this on for real users.
-  if (!modalSet && !eleven && elevenLabsOn() && process.env.ELEVENLABS_STAND_IN === "1") {
+  // spoken by a stock ElevenLabs voice, so the default choice is not left to the slow in-browser backup voice. Opt-in,
+  // and the app says so: /api/voices reports `standIn`, which the privacy copy in Settings, the first-Listen sheet and the privacy page reads.
+  const standIn = !eleven && standInEnabled();
+  if (standIn) {
     const stand = await standInVoice(voice as string);
     if (stand) {
       const clip = await streamSpeech({ voiceId: stand, text: line, speed, format: typeof format === "string" ? format : undefined, signal: request.signal });
       if (clip) return clip;
     }
   }
-  if (!modalSet) return json({ error: eleven && elevenLabsOn() ? "unavailable" : "unconfigured" }, 503);
+  if (!modalSet) return json({ error: (eleven && elevenLabsOn()) || standIn ? "unavailable" : "unconfigured" }, 503);
   const spoken = eleven ? ((fallback as string | undefined) ?? DEFAULT_FALLBACK) : voice;
 
   try {

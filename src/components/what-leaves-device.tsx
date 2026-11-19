@@ -1,9 +1,9 @@
 import type { EngineChoice } from "@/lib/voice/choices";
 import { getStudyConfig } from "@/harness/research/study-config";
-import { plainLeavesDeviceItems } from "./privacy-copy";
+import { plainLeavesDeviceItems, type ServerVoiceMaker } from "./privacy-copy";
 
 /** `study`: whether a study can be joined on this build; the Research study row is left out when it cannot. `voice`: where the open profile's voice is made; the voice service unless it is the device or on-device AI voice. */
-export function WhatLeavesDevice({ voice = "server", study = getStudyConfig() !== null, elevenlabs = false }: { voice?: EngineChoice; study?: boolean; elevenlabs?: boolean }) {
+export function WhatLeavesDevice({ voice = "server", study = getStudyConfig() !== null, elevenlabs = false }: { voice?: EngineChoice; study?: boolean; elevenlabs?: ServerVoiceMaker }) {
   return (
     <section aria-labelledby="leaves-device-heading" className="flex flex-col gap-2">
       <h2 id="leaves-device-heading" className="text-label font-bold">

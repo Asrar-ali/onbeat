@@ -6,6 +6,8 @@ import {
   isServedVoice,
   listVoices,
   resetVoiceCache,
+  standInActive,
+  standInEnabled,
   streamSpeech,
 } from "./elevenlabs";
 
@@ -226,5 +228,34 @@ describe("isServedVoice", () => {
     expect(await isServedVoice("unknownid123", { env: on, fetchImpl: f })).toBe(
       false,
     );
+  });
+});
+
+describe("the stand-in", () => {
+  const MODAL = { MODAL_SPEAK_URL: "https://x.modal.run", MODAL_TOKEN_ID: "id", MODAL_TOKEN_SECRET: "secret" };
+  const list = { voices: [{ voice_id: "rachelvoice01", name: "Rachel", category: "premade", labels: { gender: "female", accent: "american" } }] };
+
+  it("is enabled only by the operator's setting, with ElevenLabs on and no OnBeat voice server", () => {
+    expect(standInEnabled(on)).toBe(false);
+    expect(standInEnabled({ ...on, ELEVENLABS_STAND_IN: "1" })).toBe(true);
+    expect(standInEnabled({ ELEVENLABS_STAND_IN: "1" })).toBe(false);
+    expect(standInEnabled({ ...on, ELEVENLABS_STAND_IN: "1", ELEVENLABS_DISABLED: "1" })).toBe(false);
+    expect(standInEnabled({ ...on, ELEVENLABS_STAND_IN: "1", ...MODAL })).toBe(false);
+    // A half-set Modal is not a voice server.
+    expect(standInEnabled({ ...on, ELEVENLABS_STAND_IN: "1", MODAL_SPEAK_URL: "https://x" })).toBe(true);
+  });
+
+  it("is active only when the account serves a voice to speak with", async () => {
+    resetVoiceCache();
+    const env = { ...on, ELEVENLABS_STAND_IN: "1" };
+    expect(await standInActive({ env, fetchImpl: asFetch(vi.fn(async () => Response.json(list))) })).toBe(true);
+    resetVoiceCache();
+    expect(await standInActive({ env, fetchImpl: asFetch(vi.fn(async () => Response.json({ voices: [] }))) })).toBe(false);
+    resetVoiceCache();
+    expect(await standInActive({ env, fetchImpl: asFetch(vi.fn(async () => new Response("no", { status: 500 }))) })).toBe(false);
+    resetVoiceCache();
+    const never = vi.fn();
+    expect(await standInActive({ env: on, fetchImpl: asFetch(never) })).toBe(false);
+    expect(never).not.toHaveBeenCalled();
   });
 });

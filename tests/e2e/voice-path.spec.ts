@@ -106,7 +106,7 @@ test("Kokoro is requested after the voice server fails once, and that line is sa
   // Not after the 2 s wait: a 503 is an answer.
   await expect.poll(() => spoken(page), { timeout: 5000 }).toContain("Hello there");
   expect(Date.now() - asked).toBeLessThan(1500);
-  await expect(page.getByText("Said in your device's voice: yours wasn't ready in time.")).toBeVisible();
+  await expect(page.getByText("Said in this device's voice this time.")).toBeVisible();
   await expect.poll(() => kokoro.length).toBeGreaterThan(0);
 });
 

@@ -777,7 +777,7 @@ describe("ConversationScreen voice", () => {
     await user.type(screen.getByLabelText("Type a reply"), "Hello there{Enter}");
     act(() => h.emit("fallback", "Hello there"));
     const line = within(screen.getByRole("region", { name: "Conversation" })).getAllByRole("listitem").at(-1)!;
-    expect(line).toHaveTextContent("Said in your device's voice: yours wasn't ready in time.");
+    expect(line).toHaveTextContent("Said in this device's voice this time.");
   });
 
   it("says the voice is used up for today, not that it wasn't ready, when the day's allowance is gone", async () => {
@@ -801,7 +801,7 @@ describe("ConversationScreen voice", () => {
     await startWithMaya();
     await user.type(screen.getByLabelText("Type a reply"), "Hello{Enter}");
     act(() => h.emit("backup", "Hello"));
-    expect(await screen.findByText("Said in the backup voice: yours wasn't ready in time.")).toBeVisible();
+    expect(await screen.findByText("Said in the backup voice this time.")).toBeVisible();
   });
 
   it("doesn't speak a reply when a number is pressed while Settings is open", async () => {

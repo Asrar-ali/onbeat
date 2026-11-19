@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { fetchWithSession } from "@/lib/session-client";
 import { SCAN_LIT } from "./settings-sections";
+import { elevenVoicePickerHint } from "./privacy-copy";
 import {
   engineOf,
   withCustomVoice,
@@ -45,10 +46,13 @@ export function ElevenLabsVoiceSettings({
   choice,
   onChange,
   load = loadElevenVoices,
+  standIn = false,
 }: {
   choice: VoiceChoice;
   onChange: (c: VoiceChoice) => void;
   load?: () => Promise<ElevenVoiceInfo[] | null>;
+  /** The server speaks the OnBeat voice from ElevenLabs too, so the note says so. */
+  standIn?: boolean;
 }) {
   const [voices, setVoices] = useState<ElevenVoiceInfo[] | null>(null);
   const uid = useId();
@@ -124,10 +128,7 @@ export function ElevenLabsVoiceSettings({
         </label>
       ))}
       <p id={`${uid}-hint`} className="text-note text-muted">
-        Lines you say are sent through OnBeat to ElevenLabs to be spoken. If it
-        can&apos;t speak, your OnBeat voice does.
-        {anyCloned &&
-          " Use a voice made from a real person only with their permission."}
+        {elevenVoicePickerHint(standIn, anyCloned)}
       </p>
     </div>
   );

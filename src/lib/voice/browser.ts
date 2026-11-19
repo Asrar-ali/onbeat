@@ -9,6 +9,7 @@ import { fetchWithSession } from "@/lib/session-client";
 import { VoiceEngine, type AudioOut, type BasicSpeech } from "./engine";
 import { startKeepWarm, type KeepWarm } from "./keep-warm";
 import { SpeakError, VoiceRouter } from "./router";
+import { setStandIn, STAND_IN_HEADER, standInKnown } from "./stand-in";
 import type { Pcm } from "./wav";
 
 /** The page's one audio context, made on first use. */
@@ -248,9 +249,12 @@ export async function warmServer(): Promise<boolean> {
     const reason = await reasonOf(res);
     if (reason === "paused" || reason === "unconfigured") {
       warmRefusal = reason;
+      setStandIn(false);
       throw new SpeakError(503, reason);
     }
   }
+  // Whether OnBeat voices are spoken by ElevenLabs here: the answer the Settings and privacy copy go by.
+  if (res.ok) setStandIn(res.headers.get(STAND_IN_HEADER) === "1");
   return res.ok;
 }
 
@@ -276,6 +280,12 @@ export function lazyWorker(make: () => WorkerLike): WorkerLike {
   };
   return lazy;
 }
+
+/**
+ * How long a reply waits for an ElevenLabs line before the device voice says it. The line goes through our route to ElevenLabs
+ * (a cold function and the first voice list can add a second or two the first time); the 2 s for the voice server is too short for it.
+ */
+const ELEVEN_REPLY_WAIT_MS = 4000;
 
 /** The browser's data saver is on: a big download isn't welcome. */
 function dataSaverOn(): boolean {
@@ -319,7 +329,7 @@ export function getBrowserVoice(): VoiceEngine {
       },
       active: () => hearingOn && current.engine === "server",
     });
-  engine = new VoiceEngine({ worker, audio: webAudioOut(), basic: browserBasicSpeech(), voice: () => current.voice, speed: () => current.speed, parallel: 3 });
+  engine = new VoiceEngine({ worker, audio: webAudioOut(), basic: browserBasicSpeech(), voice: () => current.voice, speed: () => current.speed, parallel: 3, naturalWaitMs: () => (current.engine === "server" && (current.voice.startsWith("eleven:") || standInKnown()) ? ELEVEN_REPLY_WAIT_MS : 2000), autoPrepare: () => !dataSaverOn() });
   engine.on("start", noteVoiceActivity);
   // A profile opened before the engine existed: its choice applies from the first line.
   engine.setEngine(current.engine);
