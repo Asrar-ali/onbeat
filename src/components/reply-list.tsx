@@ -38,15 +38,13 @@ interface Props {
   above?: ReactNode;
   /** Shown under the replies (your phrases), so the replies are the first thing under the cue light. */
   below?: ReactNode;
-  /** Replies cannot come right now (no internet, or the reply service is down): the empty list says what to do instead. */
-  unavailable?: boolean;
   /** How many replies there is room for (the capacity mode's option count). */
   slots?: number;
   /** The smallest tap target, in px (the capacity mode's target size). */
   targetPx?: number;
 }
 
-export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies: arrived, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, above, below, unavailable = false, slots = SLOTS, targetPx = 44 }, ref) {
+export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ replies: arrived, reserve = false, speaking, status, stale = false, onSpeak, onStop, onPrefetch, aside, above, below, slots = SLOTS, targetPx = 44 }, ref) {
   // While a switch's highlight is in the replies they stay as they were: new ones wait until it moves on, so a press never lands on a different reply.
   const holding = useScanHolding("replies");
   const [held, setHeld] = useState<Reply[] | null>(null);
@@ -126,14 +124,7 @@ export const ReplyList = forwardRef<HTMLElement, Props>(function ReplyList({ rep
       ) : replies.length === 0 ? (
         // Room for three rows is kept from 640 px up (nothing jumps as replies come); a phone gives the room to the thread instead.
         <div className={`text-body text-muted ${reserve ? "sm:min-h-[15rem]" : "max-sm:[html[data-tight]_&]:hidden"}`} style={reserve && sized ? { minHeight: slots * rowPx + (slots - 1) * ROW_GAP } : undefined}>
-          {unavailable ? (
-            <p role="status" className="text-ink">
-              Replies can&apos;t load right now. Type your answer, or tap a phrase.
-            </p>
-          ) : (
-            // Nothing here: one hint at a time, and the thread above says what to do first (the notes are in the profile menu).
-            null
-          )}
+          {/* Nothing here: the banner above the thread says suggestions are paused, once; the cue light says it in a word. */}
         </div>
       ) : (
         <ol

@@ -22,7 +22,7 @@ interface Props {
  */
 export function ConversationHistory({ open, onClose, turns, partnerName }: Props) {
   return (
-    <Sheet open={open} onClose={onClose} title="All lines" closeLabel="Close">
+    <Sheet open={open} onClose={onClose} title={EARLIER_LABEL} closeLabel="Close">
       <Lines turns={turns} partnerName={partnerName} />
     </Sheet>
   );

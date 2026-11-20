@@ -76,7 +76,7 @@ for (const width of [390, 320, 768]) {
       const more = page.getByRole("button", { name: /^More(,|$)/ });
       await (((await more.count()) > 0 && (await more.first().isVisible())) ? more.first() : page.getByRole("button", { name: "Demo: Maya" })).click();
       await page.getByRole("button", { name: "Earlier lines", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "All lines" });
+      const dialog = page.getByRole("dialog", { name: "Earlier lines" });
       await expect(dialog).toBeVisible();
       const items = dialog.getByRole("listitem");
       await expect(items).toHaveCount(said.length);

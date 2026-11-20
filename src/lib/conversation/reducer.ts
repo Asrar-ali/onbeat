@@ -1,4 +1,5 @@
 import type { Reaction } from "@/lib/language-packs/types";
+import { PAUSED_FOR_A_MOMENT } from "@/lib/limit-wording";
 import type { Reply, Turn } from "@/lib/types";
 
 export type SuggestStatus = "idle" | "thinking" | "ready" | "paused";
@@ -88,7 +89,7 @@ export function lastPlayedLine(state: Pick<ConversationState, "turns" | "pending
   return turn?.text ?? null;
 }
 
-export const PAUSED_NOTICE = "Suggestions are paused. Typing and speaking still work.";
+export const PAUSED_NOTICE = PAUSED_FOR_A_MOMENT;
 const MAX_TURNS = 50;
 /** Speech that starts this soon after the partner's last heard line ended carries that line on. */
 export const JOIN_WINDOW_MS = 3000;

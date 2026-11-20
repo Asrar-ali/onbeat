@@ -147,11 +147,11 @@ test("6. model down: Replies offline appears, phrases keep working", async ({ pa
   };
   const t0 = Date.now();
   await say("What size would you like?");
-  await expect(page.getByText("Suggestions are paused. Typing and speaking still work.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Suggestions are paused for a moment. You can still type or use your phrases.")).toBeVisible({ timeout: 30_000 });
   const pausedMs = Date.now() - t0;
   await page.screenshot({ path: `${SHOTS}/06a-paused.png` });
   await say("Anything else?");
-  await expect(page.getByText("Replies offline. Using your phrases.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Suggestions are paused for a moment. You can still type or use your phrases.")).toBeVisible({ timeout: 30_000 });
   const offlineMs = Date.now() - t0;
   await page.screenshot({ path: `${SHOTS}/06b-replies-offline.png` });
   await page.getByLabel("Type a reply").fill("my us");

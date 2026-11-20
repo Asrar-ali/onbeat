@@ -109,7 +109,7 @@ export function EmergencyEditor({ card, onSave, bare = false }: { card: Emergenc
           aria-describedby="emergency-hint"
         />
         <p id="emergency-hint" className={hint}>
-          The Emergency button always shows on the screen. When you press it, this is spoken in your device&apos;s voice, with or without the internet. It also offers to call your local emergency number and the people below. It stays on this device.
+          The Emergency button always shows on the screen. When you press it, this is spoken in your device&apos;s voice, with or without the internet. It also offers to call the emergency number for your device&apos;s region (911 in Canada and the US) and the people below. It stays on this device.
         </p>
       </div>
       {canSpeak() && (

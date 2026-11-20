@@ -8,7 +8,7 @@ export function voiceStatusText(mode: VoiceMode, source: VoiceSource, progress: 
   if (source === "awake") return "Your voice is ready.";
   if (mode === "basic") return "Using the basic voice.";
   if (source === "down")
-    return mode === "natural" ? "Using the backup voice." : `Getting the backup voice ready… ${Math.max(0, Math.min(100, progress))}%. The basic voice works in the meantime.`;
+    return mode === "natural" ? "Using the backup voice." : `Getting the backup voice… ${Math.max(0, Math.min(100, progress))}%`;
   return "Waking your voice…";
 }
 

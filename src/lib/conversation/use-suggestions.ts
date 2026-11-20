@@ -7,7 +7,7 @@ import { guardReplies } from "@/lib/suggest/guard";
 import { answerFromNotes } from "@/lib/suggest/local-answers";
 import type { Reply } from "@/lib/types";
 import { trace } from "@/lib/perf/trace";
-import type { PauseInfo } from "@/lib/limit-wording";
+import { PAUSED_FOR_A_MOMENT, type PauseInfo } from "@/lib/limit-wording";
 import { replyHistory, type ConversationAction, type ConversationState } from "./reducer";
 import { coversStart, SPECULATE_EVERY_MS, Speculation } from "./speculation";
 
@@ -23,7 +23,7 @@ const MINUTE_RETRY_MAX_MS = 5 * 60_000;
 const DAILY_RETRY_MAX_MS = 10 * 60_000;
 
 /** Shown while replies are offline (C9). */
-export const OFFLINE_NOTICE = "Replies offline. Using your phrases.";
+export const OFFLINE_NOTICE = PAUSED_FOR_A_MOMENT;
 
 /** `retry`: the request asks again while replies are offline, so it changes nothing on screen until it works. */
 type Run = (mode: SuggestInput["mode"], typed: string, partnerSaid: string, priority: RequestPriority, retry?: boolean) => Promise<boolean>;

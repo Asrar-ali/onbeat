@@ -313,7 +313,7 @@ export function SettingsPanel({
               <div className="flex min-h-12 items-center gap-3">
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="text-label font-bold">Voice</span>
-                  <span className="truncate text-body">{voiceLabel}</span>
+                  <span className="text-body [overflow-wrap:anywhere]">{voiceLabel}</span>
                 </div>
                 <button type="button" onClick={onVoice} aria-label="Change voice" className={`${secondaryButton} shrink-0`}>
                   Change

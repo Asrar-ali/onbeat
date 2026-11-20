@@ -9,10 +9,12 @@ test("replies go offline after two failures, phrases keep working, and replies c
   await startWithMaya(page);
 
   await theySaid(page, "What size would you like?");
-  await expect(page.getByText("Suggestions are paused. Typing and speaking still work.")).toBeVisible();
+  const paused = page.getByText("Suggestions are paused for a moment. You can still type or use your phrases.");
+  await expect(paused).toBeVisible();
   await theySaid(page, "Anything else?");
-  await expect(page.getByText("Replies offline. Using your phrases.")).toBeVisible();
-  await expect(page.getByText("Suggestions are paused. Typing and speaking still work.")).toHaveCount(0);
+  // The same one sentence, once: no second wording in the banner or the reply tray.
+  await expect(paused).toHaveCount(1);
+  await expect(page.getByText(/can't load right now/)).toHaveCount(0);
 
   await page.getByLabel("Type a reply").fill("my us");
   await expect(page.getByRole("button", { name: /My usual, please\./ })).toBeVisible();
@@ -23,5 +25,5 @@ test("replies go offline after two failures, phrases keep working, and replies c
   // The service answers again: the next try, 5 s after going offline, brings replies back.
   await page.unroute("**/api/suggest", down);
   await expect(page.getByRole("button", { name: "Large, please." })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText("Replies offline. Using your phrases.")).toHaveCount(0);
+  await expect(paused).toHaveCount(0);
 });

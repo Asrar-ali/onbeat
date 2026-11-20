@@ -27,7 +27,7 @@ describe("ConversationHistory", () => {
   it("lists every line, oldest first, with who said it, and closes", async () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole("button", { name: EARLIER_LABEL }));
-    const dialog = screen.getByRole("dialog", { name: "All lines" });
+    const dialog = screen.getByRole("dialog", { name: "Earlier lines" });
     const items = within(within(dialog).getByRole("list", { name: "Lines, oldest first" })).getAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent(/Dana.*What size?/);
@@ -42,7 +42,7 @@ describe("ConversationHistory", () => {
   it("says so when nothing has been said, and offers nothing to change", async () => {
     render(<Harness list={[]} />);
     await userEvent.click(screen.getByRole("button", { name: EARLIER_LABEL }));
-    const dialog = screen.getByRole("dialog", { name: "All lines" });
+    const dialog = screen.getByRole("dialog", { name: "Earlier lines" });
     expect(within(dialog).getByText("Nothing has been said yet.")).toBeVisible();
     expect(within(dialog).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Close"]);
   });

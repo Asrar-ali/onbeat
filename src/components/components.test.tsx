@@ -35,11 +35,12 @@ describe("ReplyList", () => {
     expect(onStop).toHaveBeenCalled();
   });
 
-  it("keeps one hint at a time before a conversation starts, and says what to do instead when replies cannot load", () => {
+  it("keeps one hint at a time before a conversation starts, and adds no error text of its own when replies cannot load (the banner says suggestions are paused, once)", () => {
     const { rerender } = render(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
     expect(screen.queryByText("Add or change notes about you any time from the profile menu.")).toBeNull();
-    rerender(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} unavailable />);
-    expect(screen.getByRole("status")).toHaveTextContent("Replies can't load right now. Type your answer, or tap a phrase.");
+    rerender(<ReplyList replies={[]} speaking={null} status="idle" onSpeak={vi.fn()} onStop={vi.fn()} />);
+    expect(screen.queryByText(/can't load/)).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("puts the cue light first, with anything else beside and under it", () => {

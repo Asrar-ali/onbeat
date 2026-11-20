@@ -14,11 +14,14 @@ export function whenToTry(reason: PauseReason, retryAfterMs?: number): string {
   return "in a minute";
 }
 
+/** The one calm sentence for suggestions being paused: a first failure, replies offline, or a short limit. The same words every time, so a person never reads two. */
+export const PAUSED_FOR_A_MOMENT = "Suggestions are paused for a moment. You can still type or use your phrases.";
+
 /** The calm notice shown with the conversation while suggestions are paused. */
 export function repliesPausedNotice(reason: PauseReason, retryAfterMs?: number): string {
   if (reason === "daily") return "Suggestions are paused for now. Try again later today. You can still type or use your phrases.";
   if (reason === "minute" && (retryAfterMs ?? 0) > 90_000) return "Suggestions are paused for a few minutes. You can still type or use your phrases.";
-  return "Suggestions are paused for a moment. You can still type or use your phrases.";
+  return PAUSED_FOR_A_MOMENT;
 }
 
 /** Ask OnBeat's answer when the model can't help. */
