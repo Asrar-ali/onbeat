@@ -27,9 +27,15 @@ export function Tray({ children }: { children: ReactNode }) {
     if (!tray || !composer) return;
     const measure = () => {
       tray.style.setProperty("--composer-h", `${composer.offsetHeight}px`);
+      // Large text on a phone or tablet: the page scrolls as one (globals.css). The type row stays pinned to the bottom edge only while it leaves most of the screen free; a taller one (200% text on a small phone) scrolls with the page so nothing is covered.
+      const root = document.documentElement;
+      root.style.setProperty("--composer-h", `${composer.offsetHeight}px`);
+      root.toggleAttribute("data-composer-pin", composer.offsetHeight <= window.innerHeight * 0.6);
       // The cue is for when the first reply does not fit above the type row (a short screen, large text): it says there is more, and goes to it.
       const first = tray.querySelector<HTMLElement>("#replies ol button");
-      const cut = first !== null && first.getBoundingClientRect().bottom > composer.getBoundingClientRect().top + 1;
+      // Not when the page scrolls as one (large text, globals.css): the tray does not scroll then, so there is nothing to bring the reply up to, and the cue would only lie over the quick reactions.
+      const scrolls = !(root.hasAttribute("data-cramped") || root.hasAttribute("data-scan-bar")) || getComputedStyle(tray).overflowY !== "visible";
+      const cut = scrolls && first !== null && first.getBoundingClientRect().bottom > composer.getBoundingClientRect().top + 1;
       // Not a marker on the tray itself: the cue light used to shrink its label when this was set, which let the quick reactions fit on its row, which moved the first reply, which cleared the marker, and so on without end.
       // The hidden attribute, not just a style: while it is not needed it is not a button at all (a switch's scan skips it).
       const cue = tray.querySelector<HTMLElement>("[data-more-replies]");
@@ -51,8 +57,12 @@ export function Tray({ children }: { children: ReactNode }) {
       window.clearTimeout(later);
       tray.removeEventListener("scroll", measure);
       tray.removeEventListener("focusin", toTop);
+      window.removeEventListener("resize", measure);
+      document.documentElement.removeAttribute("data-composer-pin");
+      document.documentElement.style.removeProperty("--composer-h");
     };
     if (typeof ResizeObserver === "undefined") return undo;
+    window.addEventListener("resize", measure);
     const watch = new ResizeObserver(measure);
     watch.observe(composer);
     watch.observe(tray);

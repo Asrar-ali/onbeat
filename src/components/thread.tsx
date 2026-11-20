@@ -178,7 +178,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       aria-labelledby="conversation-heading"
       // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
-      className={`-m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0 ${thinThreadClass(hasLines, typedBanner !== null)}`}
+      className={`thread -m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0 ${thinThreadClass(hasLines, typedBanner !== null)}`}
     >
       {/* On phones (and on a phone on its side) only the heading is kept, for screen readers: New conversation is in the menu there. */}
       <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only [html[data-side]_&]:sr-only">
@@ -246,7 +246,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
               // A tab stop, so keyboard users can scroll back through earlier lines with the arrow keys.
               tabIndex={0}
               aria-label="Conversation lines"
-              className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pl-1 pb-3 ${strip ? "pr-14" : "pr-1"} ${clipped ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]" : ""}`}
+              className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pl-1 pb-3 ${strip ? "pr-14 [html[data-large-text]_&]:pr-1" : "pr-1"} ${clipped ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]" : ""}`}
             >
               {turns.map((t) =>
                 t.speaker === "partner" ? (
@@ -305,7 +305,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                 </li>
               )}
             </ol>
-            {/* A round button in the strip on the right that the list keeps clear once it has been needed (`strip`), so it never covers what they said or what you said. */}
+            {/* A round button in the strip on the right that the list keeps clear once it has been needed (`strip`), so it never covers what they said or what you said. At larger text there is no strip to spare (the lines would be a few letters wide): it sits under the list instead. */}
             {(behind || clipped) && (
               <button
                 type="button"
@@ -313,7 +313,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
                 data-scan-part="Newest"
                 aria-label="Newest"
                 title="Newest"
-                className="absolute right-1 bottom-2 grid size-12 place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
+                className="absolute right-1 bottom-2 grid size-12 [html[data-large-text]_&]:static [html[data-large-text]_&]:mt-2 [html[data-large-text]_&]:size-[48px] [html[data-large-text]_&]:shrink-0 [html[data-large-text]_&]:self-end place-items-center rounded-full border-2 border-ground bg-ink text-ground opacity-100 shadow-lift transition-opacity duration-150 starting:opacity-0"
               >
                 <ArrowDown aria-hidden="true" size={22} weight="bold" />
               </button>

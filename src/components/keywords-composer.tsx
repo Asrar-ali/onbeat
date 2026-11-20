@@ -333,7 +333,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                 {picked.length ? <>Your words: <span className="font-bold">{asIs}</span></> : "Pick up to four words."}
               </p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden`}>
+                <button type="button" disabled={picked.length === 0 || status === "loading"} onClick={() => void makeSentences()} style={sized} className={`${chipClass(false)} flex-1 justify-center whitespace-nowrap [html[data-large-text]_&]:whitespace-normal max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden`}>
                   <Sparkle aria-hidden="true" size={20} weight="bold" />
                   {status === "loading" ? "Making…" : "Make sentences"}
                 </button>
@@ -342,7 +342,7 @@ export function KeywordsComposer({ open, presses = 0, onToggle, profileId, notes
                   disabled={picked.length === 0}
                   onClick={() => say(asIs, false)}
                   style={sized}
-                  className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap [html[data-large-text]_&]:whitespace-normal max-sm:[@media(height<700px)]:px-1.5 max-sm:[@media(height<700px)]:text-label max-sm:[@media(height<700px)]:[&>svg]:hidden rounded-control border-2 border-ink bg-ink px-5 text-body font-bold text-ground disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <SpeakerHigh aria-hidden="true" size={22} weight="bold" />
                   Speak my words

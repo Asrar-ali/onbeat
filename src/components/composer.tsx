@@ -38,6 +38,19 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
   }, [caretTo]);
   // Grows with what is typed, up to three lines, so the start of a sentence is still on screen when the end is typed.
   const frame = useRef<HTMLDivElement | null>(null);
+  // The box is measured again when the text size changes (a 1rem probe is watched), not only when its text does.
+  const probe = useRef<HTMLSpanElement | null>(null);
+  const [rem, setRem] = useState("");
+  useLayoutEffect(() => {
+    const el = probe.current;
+    const box = frame.current;
+    if (!el || !box || typeof ResizeObserver === "undefined") return;
+    // Also when the box gets narrower or wider (the buttons beside it change with the text size): its lines re-wrap.
+    const watch = new ResizeObserver(() => setRem(`${Math.round(el.getBoundingClientRect().height)}x${Math.round(box.getBoundingClientRect().width)}`));
+    watch.observe(el);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const el = own.current;
     if (!el) return;
@@ -55,7 +68,7 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
       el.style.height = `${Math.max(line, content) + pad}px`;
       frame.current?.removeAttribute("data-scroll");
     }
-  }, [value]);
+  }, [value, rem]);
   const input = (
     // The frame is this box, and the ring when the text box has focus; the text box inside has no padding, so what has scrolled out of it is cut cleanly at its edge.
     <div
@@ -67,8 +80,9 @@ export function Composer({ value, onChange, onSpeak, onFocusReplies, before, abo
           own.current?.focus();
         }
       }}
-      className="flex min-h-14 [html[data-xlarge-text]_&]:min-h-12 min-w-0 flex-1 cursor-text items-center rounded-control border-2 border-muted bg-raised px-4 data-[scroll]:py-[11px] has-[textarea:focus-visible]:outline-[3px] has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-cue has-[textarea:focus-visible]:shadow-[0_0_0_2px_var(--ink)]"
+      className="relative flex min-h-14 [html[data-xlarge-text]_&]:min-h-12 min-w-0 flex-1 cursor-text items-center rounded-control border-2 border-muted bg-raised px-4 data-[scroll]:py-[11px] has-[textarea:focus-visible]:outline-[3px] has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-cue has-[textarea:focus-visible]:shadow-[0_0_0_2px_var(--ink)]"
     >
+    <span ref={probe} aria-hidden="true" className="pointer-events-none invisible absolute h-[1rem] w-px" />
     <textarea
       ref={(node) => {
         own.current = node;

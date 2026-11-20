@@ -36,6 +36,20 @@ describe("useTightScreen", () => {
     expect(document.documentElement).toHaveAttribute("data-large-text");
   });
 
+  it("is cramped only with large text on a screen shorter than 36 of its rems", () => {
+    setWindow(844, 16);
+    const normal = renderHook(() => useTightScreen());
+    expect(document.documentElement).not.toHaveAttribute("data-cramped");
+    normal.unmount();
+    setWindow(844, 24);
+    const medium = renderHook(() => useTightScreen());
+    expect(document.documentElement).toHaveAttribute("data-cramped");
+    medium.unmount();
+    setWindow(1100, 24);
+    renderHook(() => useTightScreen());
+    expect(document.documentElement).not.toHaveAttribute("data-cramped");
+  });
+
   it("clears the marks when the screen goes away", () => {
     setWindow(480, 32);
     renderHook(() => useTightScreen()).unmount();

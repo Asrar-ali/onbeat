@@ -170,7 +170,7 @@ export function ConversationScreen() {
 type View = "loading" | "setup" | "demo-picker" | "notes" | "suggestions" | "voice" | "ask" | "record" | "summary" | "read-fill" | "scripts" | "conversation";
 
 /** Offline, replies cannot be made; the banner says what to do instead (the reply list says it too). */
-const REPLIES_PAUSED = "Replies are paused. You can still type, and use your phrases.";
+const REPLIES_PAUSED = "Suggestions are paused. You can still type or use your phrases.";
 /** A phone on its side. */
 const SIDE_BY_SIDE = "(min-width: 40rem) and (max-height: 30rem)";
 const SAVE_FAILED = "Couldn't save. Your browser's storage may be full.";
@@ -1157,7 +1157,7 @@ function Screen() {
   const showMenu = view !== "loading" && (profiles.length > 0 || demo !== null);
   /** The Emergency button is on every main screen once a profile (or a demo) is open, never on setup or the demo picker. */
   const showEmergency = memory !== null && view !== "loading" && view !== "setup" && view !== "demo-picker";
-  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2 [html[data-large-text]_&]:px-1" labelled="always" /> : null;
+  const emergencyButton = showEmergency ? <EmergencyButton card={emergency.card} ready={emergency.ready} onBeforeSpeak={stop} className="-my-2 [html[data-large-text]_&]:my-0 [html[data-large-text]_&]:px-1" labelled="always" /> : null;
   // Setup and the demo picker can go back only to something that is open.
   const back = memory ? () => setView("conversation") : undefined;
 
@@ -1233,7 +1233,7 @@ function Screen() {
   return (
     <CapacityProvider value={capacityValue}>
     <ScanProvider>
-    <div className={inConversation ? "flex h-dvh flex-col" : undefined}>
+    <div className={inConversation ? "conv-root flex h-dvh flex-col" : undefined}>
       <TopBar
         stop={<StopButton active={somethingToStop} onStop={stopEverything} />}
         start={
@@ -1302,8 +1302,9 @@ function Screen() {
         }
         below={
           inConversation && !roomy && !side ? (
-            <div className="typing-hide flex items-start gap-2 px-4 pb-3 [html[data-tight]_&]:pb-2 [html[data-large-text]_&]:px-2">
-              <div className="min-w-0 flex-1">
+            <div className="typing-hide flex items-start gap-2 px-4 pb-3 [html[data-tight]_&]:pb-2 [html[data-large-text]_&]:flex-wrap [html[data-large-text]_&]:px-2">
+              {/* Larger text: the chip keeps the width of its longest word (Listen wraps under it if they do not fit together), so the two never overlap. */}
+              <div className="min-w-0 flex-1 [html[data-large-text]_&]:min-w-min [html[data-large-text]_&]:basis-0">
                 <ContextButton {...contextProps} />
               </div>
               {listen}
@@ -1623,7 +1624,6 @@ function Screen() {
               onStop={stop}
               onPrefetch={(text) => voice?.prepareReply(text)}
               aside={<ReactionBar reactions={reactions} reserve={conversationStarted} onReact={(text) => speak(text, { isReaction: true })} />}
-              unavailable={!online || replyService === "offline"}
               above={<HeldCue line={asking} />}
               below={
                 <>

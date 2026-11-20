@@ -110,24 +110,11 @@ for (const zoom of [1.5, 2]) {
       const box = page.getByLabel("Type a reply");
       await expect(box).toBeInViewport({ ratio: 1 });
       await chipReadable(page);
-      // At 150% the whole first reply is on screen above the type row. At 200% the type row takes the room: then the first reply is a scroll away, with a "More replies" button saying so.
+      // At 150% the whole first reply is on screen above the type row. At 200% the page scrolls as one (the type row stays pinned): the first reply is a scroll away, and scrolled up it is whole and reachable.
       if (zoom < 2) expect(await fullyShown(page, '[aria-keyshortcuts="1"]'), "reply 1 whole card above the type row").toMatchObject({ ok: true });
       else {
-        const cue = page.getByRole("button", { name: "More replies" });
-        if (!(await fullyShown(page, '[aria-keyshortcuts="1"]')).ok) {
-          await expect(cue, "a cue that there is more").toBeVisible();
-          await cue.click();
-          await page.waitForTimeout(600);
-          const shown = await page.evaluate(() => {
-            const tray = document.querySelector(".tray")!.getBoundingClientRect();
-            const composer = document.querySelector("[data-tray-composer]")!.getBoundingClientRect();
-            return Math.max(...[1, 2, 3].map((n) => {
-              const r = document.querySelector('[aria-keyshortcuts="' + n + '"]')!.getBoundingClientRect();
-              return Math.min(r.bottom, composer.top) - Math.max(r.top, tray.top);
-            }));
-          });
-          expect(shown, "px of a reply in view after More replies").toBeGreaterThan(40);
-        }
+        await page.locator('[aria-keyshortcuts="1"]').evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 8));
+        expect(await reachable(page, '[aria-keyshortcuts="1"]'), "reply 1 after scrolling to it").toMatchObject({ inside: true, hit: true });
       }
       const header = await page.locator("header").boundingBox();
       expect(header!.height, "the header does not take a third of the screen").toBeLessThan(844 * (zoom === 2 ? 0.34 : 0.3));

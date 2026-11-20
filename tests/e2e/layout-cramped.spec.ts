@@ -1,0 +1,156 @@
+import { expect, test, type Page } from "@playwright/test";
+import { prepare, startWithMaya, theySaid } from "./helpers";
+
+/**
+ * Large text on a small phone, and a switch's Select bar on a small phone: nothing is cut, covered or on top of anything else,
+ * and every control can be reached (the page scrolls as one, so a control may be a scroll away but never out of reach).
+ */
+const SPEAK = 'form:has(#composer) button[type="submit"]';
+const LINE = "What size would you like? We have small, medium and large, and also an extra large if you want it.";
+
+async function zoom(page: Page, factor: number) {
+  if (factor !== 1) await page.addStyleTag({ content: `html{font-size:${factor * 100}% !important}` });
+  await page.waitForTimeout(400);
+}
+
+/**
+ * The control, scrolled into view the way a person would (clear of the pinned type row and the Select bar), is whole inside the window and is what a tap near its top reaches.
+ * Done in one step: a switch's highlight also scrolls the page, so a wait between scrolling and measuring would measure its scroll, not ours.
+ */
+async function reach(page: Page, selector: string) {
+  const target = page.locator(selector).first();
+  await target.waitFor({ state: "attached" });
+  return target.evaluate((el) => {
+    const bar = document.querySelector(".scan-bar")?.getBoundingClientRect();
+    let r = el.getBoundingClientRect();
+    // Something that is not in the type row (a reply) is scrolled up near the top, clear of the pinned row at the bottom; a control in the type row is scrolled to just above the bar.
+    if (!el.closest("[data-tray-composer]") && !el.closest("header")) window.scrollBy(0, r.top - 8);
+    else window.scrollBy(0, r.bottom - (bar ? bar.top : innerHeight) + 8);
+    r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
+    return {
+      whole: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth,
+      clearOfBar: !bar || r.bottom <= bar.top + 1,
+      hit: hit !== null && el.contains(hit),
+      rect: [Math.round(r.top), Math.round(r.bottom)],
+      under: hit ? hit.tagName + " [" + (hit.textContent ?? "").slice(0, 30) + "]" : "nothing",
+    };
+  });
+}
+
+/** Pairs of visible controls in the top bar, or in the type row, whose boxes overlap; and buttons whose words are wider than the button. (Replies that scroll under the pinned type row are meant to.) */
+async function collisions(page: Page) {
+  return page.evaluate(() => {
+    const boxes = [...document.querySelectorAll<HTMLElement>("header button, header a, [data-tray-composer] button, [data-tray-composer] textarea, [data-tray-composer] input")]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden], [inert]");
+      })
+      .map((el) => ({ el, r: el.getBoundingClientRect(), name: (el.getAttribute("aria-label") || el.innerText || el.id || "").trim().slice(0, 24) }));
+    const overlaps: string[] = [];
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        if (a.el.closest("header") !== null !== (b.el.closest("header") !== null)) continue;
+        const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (w > 2 && h > 2) overlaps.push(`${a.name} / ${b.name}`);
+      }
+    }
+    const cut = boxes.filter((b) => b.el instanceof HTMLButtonElement && b.el.scrollWidth > b.el.clientWidth + 2).map((b) => b.name);
+    return { overlaps, cut, hscroll: document.documentElement.scrollWidth > innerWidth };
+  });
+}
+
+const phones = [
+  { name: "320x568", width: 320, height: 568 },
+  { name: "390x844", width: 390, height: 844 },
+];
+
+for (const size of phones) {
+  for (const factor of [1.5, 2]) {
+    test(`${size.name} at ${factor * 100}% text: every control is reachable and nothing overlaps`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await prepare(page, "light");
+      await startWithMaya(page);
+      await zoom(page, factor);
+      await theySaid(page, LINE);
+      await expect(page.locator('[aria-keyshortcuts="1"]')).toBeAttached();
+      await page.waitForTimeout(400);
+      expect(await collisions(page), "no overlaps, no cut words").toEqual({ overlaps: [], cut: [], hscroll: false });
+      for (const [what, selector] of [
+        ["Speak", SPEAK],
+        ["the type box", "#composer"],
+        ["reply 1", '[aria-keyshortcuts="1"]'],
+        ["Listen", 'header button:has-text("Listen")'],
+      ] as const) {
+        const got = await reach(page, selector);
+        expect(got, what + " " + JSON.stringify(got)).toMatchObject({ whole: true, clearOfBar: true, hit: true });
+      }
+      // The type box shows its whole line, not a cut one.
+      const box = await page.locator("#composer").evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
+      expect(box.scroll, "the type box is not clipped").toBeLessThanOrEqual(box.client + 1);
+      // They said keeps its words (a bare plus is a guess).
+      await expect(page.getByRole("button", { name: "They said", exact: true })).toContainText("They said");
+      // Their words can all be read: the thread shows them whole, or says there is more (Newest) and scrolls.
+      const thread = await page.locator('[aria-label="Conversation lines"]').evaluate((ol) => ({ cut: ol.scrollHeight - ol.clientHeight > 2, h: ol.clientHeight }));
+      expect(thread.h, "the thread has room for lines").toBeGreaterThan(90);
+      if (thread.cut) await expect(page.getByRole("button", { name: "Newest" })).toBeVisible();
+      // The "More replies" cue never lies over the quick reactions.
+      const cue = page.getByRole("button", { name: "More replies" });
+      if (await cue.isVisible()) {
+        const c = (await cue.boundingBox())!;
+        for (const name of ["Mm-hmm", "Thank you"]) {
+          const r = await page.getByRole("button", { name }).boundingBox();
+          if (r) expect(c.y + c.height <= r.y + 1 || c.y >= r.y + r.height - 1 || c.x + c.width <= r.x + 1 || c.x >= r.x + r.width - 1, `${name} is not covered`).toBe(true);
+        }
+      }
+    });
+  }
+}
+
+test.describe("switch scanning on a small phone", () => {
+  for (const size of phones) {
+    test(`${size.name}: the Select bar covers nothing and the page reaches Speak`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await prepare(page, "light");
+      await page.addInitScript(() => localStorage.setItem("onbeat:scan-mode", "manual"));
+      await page.goto("/");
+      await page.getByLabel("What's your name?").fill("Lena");
+      for (let i = 0; i < 10; i++) {
+        const choice = page.getByRole("radio", { name: "A switch", exact: true });
+        if (await choice.isVisible()) await choice.check();
+        const finish = page.getByRole("button", { name: "Finish" });
+        if (await finish.isVisible()) {
+          await finish.click();
+          break;
+        }
+        await page.getByRole("button", { name: "Next", exact: true }).click();
+      }
+      await expect(page.getByLabel("Type a reply")).toBeVisible();
+      await expect(page.locator(".scan-bar")).toBeVisible();
+      await page.waitForTimeout(600);
+      for (const [what, selector] of [
+        ["Speak", SPEAK],
+        ["the type box", "#composer"],
+        ["They said", 'button:has-text("They said")'],
+        ["Words", 'button:has-text("Words")'],
+      ] as const) {
+        const got = await reach(page, selector);
+        expect(got, what + " " + JSON.stringify(got)).toMatchObject({ whole: true, clearOfBar: true, hit: true });
+      }
+      // The thread keeps room for a line, and the phrase chips are whole (not cut by the bar).
+      const room = await page.locator("section.thread").evaluate((el) => el.getBoundingClientRect().height);
+      expect(room, "the thread keeps some room").toBeGreaterThan(100);
+      expect(await collisions(page)).toMatchObject({ overlaps: [], hscroll: false });
+      const bar = (await page.locator(".scan-bar").boundingBox())!;
+      for (const chip of await page.locator('[aria-label="Say right away"] button:visible').all()) {
+        await chip.scrollIntoViewIfNeeded();
+        const r = (await chip.boundingBox())!;
+        expect(r.y + r.height, "a phrase chip is whole above the bar").toBeLessThanOrEqual(bar.y + 1);
+      }
+    });
+  }
+});

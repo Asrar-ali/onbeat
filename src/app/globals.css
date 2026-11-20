@@ -369,6 +369,58 @@ body {
   }
 }
 
+/*
+ * Large text (over 137%) on a phone or tablet held upright: the screen is short for its text, so the page scrolls as one
+ * (top bar, thread, replies, type row) instead of squeezing each part. Nothing is cut or covered; every control is
+ * reached by scrolling. The thread keeps room for their newest line (--thread-need, measured by the thread), and
+ * the type row stays pinned to the bottom edge while it leaves most of the screen free (data-composer-pin, set by the tray).
+ */
+@media (width < 64rem) {
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) .conv-root {
+    height: auto;
+    min-height: 100dvh;
+  }
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) #main {
+    flex: 1 0 auto;
+    /* Not a scroll box (so the type row can stick to the window), and nothing wide pushes the page sideways. */
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) #main > div {
+    flex: 1 0 auto;
+  }
+  /* The side room is in pixels here: at large text the same in rem is a fifth of a small phone's width, and their words got a few letters a line. */
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) #main > div {
+    padding-inline: 12px;
+  }
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) .tray {
+    margin-inline: -12px;
+    padding-inline: 12px;
+  }
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) [data-tray-composer] {
+    margin-inline: -12px;
+    padding-inline: 12px;
+  }
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) .tray {
+    max-height: none;
+    min-height: 0;
+    overflow-x: clip;
+    overflow-y: visible;
+    flex-shrink: 0;
+  }
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) .thread {
+    flex: 0 0 auto;
+    height: min(65dvh, max(10rem, var(--thread-need, 0px)));
+  }
+  html:is([data-cramped], [data-scan-bar])[data-composer-pin]:not([data-side]) [data-tray-composer] {
+    position: sticky;
+    bottom: var(--scan-bar-h, 0px);
+  }
+  html:is([data-cramped], [data-scan-bar])[data-composer-pin]:not([data-side]) {
+    scroll-padding-bottom: calc(var(--composer-h, 0px) + var(--scan-bar-h, 0px) + 0.75rem);
+  }
+}
+
 /* Every tappable control: the same 150 ms, and a visible press (a small shrink) so a tap is felt. */
 .press {
   transition-property: transform, border-color, background-color;

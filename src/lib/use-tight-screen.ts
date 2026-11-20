@@ -5,6 +5,8 @@ export const TIGHT_REM = 43.75;
 
 /** Root text this big (in px, 1.375 times the usual 16) is "large text": the top bar and the type row give up some of their words and rows. */
 export const LARGE_TEXT_PX = 22;
+/** Large text on a window shorter than this many rem: the page scrolls as one (`data-cramped`). */
+export const CRAMPED_REM = 36;
 /** From this root size (1.75 times the usual, so 200%) the type row stacks: the box and Speak each take a full row. */
 export const XLARGE_TEXT_PX = 28;
 
@@ -27,6 +29,8 @@ export function useTightScreen(): void {
       root.toggleAttribute("data-tight", height < TIGHT_REM * rem);
       root.toggleAttribute("data-large-text", rem > LARGE_TEXT_PX);
       root.toggleAttribute("data-xlarge-text", rem > XLARGE_TEXT_PX);
+      // Cramped: large text on a screen shorter than 36 of its rems (200% on a phone, 150% on a small one). Parts squeezed into the window would be cut or overlap, so the page scrolls as one (globals.css). The layout height, not the visual one: a keyboard opening must not change the layout.
+      root.toggleAttribute("data-cramped", rem > LARGE_TEXT_PX && window.innerHeight < CRAMPED_REM * rem);
     };
     update();
     window.addEventListener("resize", update);
@@ -41,6 +45,7 @@ export function useTightScreen(): void {
       root.removeAttribute("data-tight");
       root.removeAttribute("data-large-text");
       root.removeAttribute("data-xlarge-text");
+      root.removeAttribute("data-cramped");
     };
   }, []);
 }
