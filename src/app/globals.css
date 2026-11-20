@@ -426,6 +426,10 @@ body {
     flex: 0 0 auto;
     height: min(65dvh, max(10rem, var(--thread-need, 0px)));
   }
+  /* Not pinned (too tall to leave room, or it would cut something at rest): it scrolls with the page. */
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) [data-tray-composer] {
+    position: static;
+  }
   html:is([data-cramped], [data-scan-bar])[data-composer-pin]:not([data-side]) [data-tray-composer] {
     position: sticky;
     bottom: var(--scan-bar-h, 0px);

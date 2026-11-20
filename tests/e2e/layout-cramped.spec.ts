@@ -222,3 +222,79 @@ for (const size of phones) {
     }
   }
 }
+
+/** The lit control (the first of a lit group) is whole on screen, clear of the Select bar and the pinned type row, and a tap at its middle reaches it. */
+async function litProblems(page: Page, level: "item" | "group") {
+  return page.evaluate((lvl) => {
+    const lit = document.querySelector<HTMLElement>(`[data-scan="${lvl}"]`);
+    if (!lit) return "nothing lit";
+    const r = lit.getBoundingClientRect();
+    const bar = document.querySelector(".scan-bar")?.getBoundingClientRect();
+    const row = document.querySelector("[data-tray-composer]");
+    const rr = row && !row.contains(lit) && getComputedStyle(row).position === "sticky" ? row.getBoundingClientRect() : null;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const name = (lit.getAttribute("aria-label") || lit.innerText || lit.id || "").trim().slice(0, 24);
+    const problems: string[] = [];
+    if (r.top < 0 || r.left < 0 || r.right > innerWidth + 1) problems.push("off screen");
+    // A lit group may be taller than the screen: its first choice is what must show; a single control must show whole.
+    if (r.bottom > (bar ? bar.top : innerHeight) + 1 && (lvl === "item" || r.top > (bar ? bar.top : innerHeight) - 20)) problems.push("under the Select bar");
+    if (rr && r.bottom > rr.top + 1 && r.top < rr.bottom && (lvl === "item" || r.top > rr.top - 20)) problems.push("under the type row");
+    if (!hit || !(lit.contains(hit) || hit.contains(lit))) problems.push(`covered by ${hit?.tagName}`);
+    return problems.length ? `${name}: ${problems.join(", ")}` : "";
+  }, level);
+}
+
+for (const size of phones) {
+  for (const factor of [1, 2]) {
+    test(`${size.name} ${factor * 100}% text, switch on: every stop the highlight lands on is fully visible`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await prepare(page, "light");
+      await page.addInitScript(() => localStorage.setItem("onbeat:scan-mode", "step"));
+      await page.goto("/");
+      await page.getByLabel("What's your name?").fill("Lena");
+      for (let i = 0; i < 10; i++) {
+        const choice = page.getByRole("radio", { name: "A switch", exact: true });
+        if (await choice.isVisible()) await choice.check();
+        const finish = page.getByRole("button", { name: "Finish" });
+        if (await finish.isVisible()) {
+          await finish.click();
+          break;
+        }
+        await page.getByRole("button", { name: "Next", exact: true }).click();
+      }
+      await expect(page.locator(".scan-bar")).toBeVisible();
+      await zoom(page, factor);
+      await page.mouse.move(0, 0);
+      const status = page.locator(".scan-bar [role=status]");
+      const seen: string[] = [];
+      const bad: string[] = [];
+      let first = "";
+      // Space moves the highlight on (Next). Every stop is checked until it comes round to where it began; a stop with several choices is entered (Enter) and its choices stepped through too.
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press("Space");
+        await page.waitForTimeout(250);
+        const now = (await status.textContent())?.trim() ?? "";
+        if (i === 0) first = now;
+        else if (now === first) break;
+        seen.push(now);
+        const g = await litProblems(page, "group");
+        if (g && g !== "nothing lit") bad.push(`group "${now}": ${g}`);
+        const members = await page.locator('[data-scan="group"]').count();
+        if (members > 1) {
+          await page.keyboard.press("Enter");
+          await page.waitForTimeout(250);
+          for (let k = 0; k < members + 1; k++) {
+            const p = await litProblems(page, "item");
+            if (p && p !== "nothing lit") bad.push(`item in "${now}": ${p}`);
+            await page.keyboard.press("Space");
+            await page.waitForTimeout(250);
+          }
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(250);
+        }
+      }
+      expect(seen.length, "the highlight visits several stops").toBeGreaterThan(3);
+      expect(bad).toEqual([]);
+    });
+  }
+}

@@ -18,7 +18,14 @@ export function scrollClearOfBar(el: HTMLElement): void {
   el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   const doc = el.ownerDocument;
   const bar = doc.querySelector<HTMLElement>(".scan-bar");
-  const limit = bar ? bar.getBoundingClientRect().top : (doc.defaultView?.innerHeight ?? 0);
+  const view = doc.defaultView;
+  let limit = bar ? bar.getBoundingClientRect().top : (view?.innerHeight ?? 0);
+  // The type row pinned to the bottom edge (large text, the Select bar) is in the way too: the lit item stops above where it pins, not under it.
+  const row = doc.querySelector<HTMLElement>("[data-tray-composer]");
+  if (row && view && !row.contains(el) && (view.getComputedStyle(row).position === "sticky" || wouldPin(row, view))) {
+    const barH = bar ? bar.getBoundingClientRect().height : 0;
+    limit = Math.min(limit, view.innerHeight - barH - row.offsetHeight);
+  }
   if (!limit) return;
   for (let guard = 0; guard < 3; guard++) {
     const r = el.getBoundingClientRect();
@@ -40,4 +47,10 @@ export function scrollClearOfBar(el: HTMLElement): void {
       outer.scrollTop += delta;
     }
   }
+}
+
+/** The type row is not pinned yet but will be once the page scrolls (it pins as soon as it is scrolled, on a phone, with large text or the Select bar). */
+function wouldPin(row: HTMLElement, view: Window): boolean {
+  const root = row.ownerDocument.documentElement;
+  return view.innerWidth < 1024 && !root.hasAttribute("data-side") && (root.hasAttribute("data-scan-bar") || root.hasAttribute("data-cramped")) && row.offsetHeight <= view.innerHeight * 0.6;
 }
