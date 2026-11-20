@@ -37,14 +37,29 @@ export function Tray({ children }: { children: ReactNode }) {
     };
     measure();
     tray.addEventListener("scroll", measure, { passive: true });
-    if (typeof ResizeObserver === "undefined") return () => tray.removeEventListener("scroll", measure);
+    // On a short screen the keyboard leaves one row for replies (globals.css): typing starts with the tray at its top, so that row is the replies and not whatever the browser scrolled to.
+    let later = 0;
+    const toTop = (e: FocusEvent) => {
+      if (!(e.target instanceof HTMLElement) || e.target.id !== "composer" || typeof window.matchMedia !== "function" || !window.matchMedia("(width < 64rem) and (height < 30rem)").matches) return;
+      window.clearTimeout(later);
+      later = window.setTimeout(() => {
+        tray.scrollTop = 0;
+      }, 60);
+    };
+    tray.addEventListener("focusin", toTop);
+    const undo = () => {
+      window.clearTimeout(later);
+      tray.removeEventListener("scroll", measure);
+      tray.removeEventListener("focusin", toTop);
+    };
+    if (typeof ResizeObserver === "undefined") return undo;
     const watch = new ResizeObserver(measure);
     watch.observe(composer);
     watch.observe(tray);
     // Replies coming and going change the content, not the box: watch the list too.
     for (const child of Array.from(tray.children)) watch.observe(child);
     return () => {
-      tray.removeEventListener("scroll", measure);
+      undo();
       watch.disconnect();
     };
   }, []);
