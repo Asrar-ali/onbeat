@@ -408,6 +408,20 @@ body {
     overflow-y: visible;
     flex-shrink: 0;
   }
+  /* With the Select bar on, the switch notice already says what to do, and the first screen needs the room: the empty thread's hint steps aside, so no chip is left half under the type row. */
+  html[data-scan-bar]:not([data-side]) .empty-hint {
+    display: none;
+  }
+  html[data-scan-bar]:not([data-side]) .thread.thread-empty {
+    height: auto;
+    min-height: 0;
+  }
+  /* The notices (the switch intro, a profile note) show whole: no inner scroll box, and the same pixel side room. */
+  html:is([data-cramped], [data-scan-bar]):not([data-side]) .notices {
+    max-height: none;
+    overflow: visible;
+    padding-inline: 12px;
+  }
   html:is([data-cramped], [data-scan-bar]):not([data-side]) .thread {
     flex: 0 0 auto;
     height: min(65dvh, max(10rem, var(--thread-need, 0px)));

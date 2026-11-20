@@ -1360,7 +1360,7 @@ function Screen() {
             />
           </ErrorBoundary>
         )}
-        <div className={`mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "shrink-0 px-4 pt-3 max-lg:max-h-[30dvh] max-lg:overflow-y-auto" : "pb-4"}`}>
+        <div className={`${inConversation ? "notices " : ""}mx-auto flex w-full max-w-[54rem] flex-col gap-2 empty:hidden ${inConversation ? "shrink-0 px-4 pt-3 max-lg:max-h-[30dvh] max-lg:overflow-y-auto" : "pb-4"}`}>
           {/* The daily question waits while a script is being said: one thing to press at a time. */}
           {inConversation && capacity.needsCheckIn && !(runningScript && scriptStepping) && (
             <EnergyCheckIn

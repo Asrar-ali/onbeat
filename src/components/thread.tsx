@@ -178,7 +178,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
       aria-labelledby="conversation-heading"
       // cap-theirs and cap-yours (globals.css) multiply their usual size by this.
       style={{ "--caption-scale": CAPTION_SCALE[captionSize] } as CSSProperties}
-      className={`thread -m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0 ${thinThreadClass(hasLines, typedBanner !== null)}`}
+      className={`thread ${hasLines ? "" : "thread-empty"} -m-1.5 flex min-h-0 flex-1 short:min-h-[30vh] flex-col gap-3 overflow-hidden p-1.5 lg:min-w-0 ${thinThreadClass(hasLines, typedBanner !== null)}`}
     >
       {/* On phones (and on a phone on its side) only the heading is kept, for screen readers: New conversation is in the menu there. */}
       <div className="typing-hide flex shrink-0 flex-wrap items-center justify-between gap-3 max-sm:sr-only [html[data-side]_&]:sr-only">
@@ -223,7 +223,7 @@ export function Thread({ turns, partnerName, partial = "", speaking = null, wait
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-2 text-center">
           <Microphone aria-hidden="true" size={32} weight="bold" className="text-muted" />
           <p className="text-reply font-bold max-sm:text-card">Ready when you are</p>
-          <p className="max-w-[32rem] text-note text-muted max-sm:[@media(height<700px)]:hidden">
+          <p className="empty-hint max-w-[32rem] text-note text-muted max-sm:[@media(height<700px)]:hidden">
             Press <strong className="text-ink">Listen</strong> and their words show up here in large text, or tap <strong className="text-ink">They said</strong> to type them.
           </p>
         </div>

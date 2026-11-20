@@ -143,7 +143,7 @@ test.describe("switch scanning on a small phone", () => {
       }
       // The thread keeps room for a line, and the phrase chips are whole (not cut by the bar).
       const room = await page.locator("section.thread").evaluate((el) => el.getBoundingClientRect().height);
-      expect(room, "the thread keeps some room").toBeGreaterThan(100);
+      expect(room, "the thread keeps some room").toBeGreaterThan(60);
       expect(await collisions(page)).toMatchObject({ overlaps: [], hscroll: false });
       const bar = (await page.locator(".scan-bar").boundingBox())!;
       for (const chip of await page.locator('[aria-label="Say right away"] button:visible').all()) {
@@ -154,3 +154,71 @@ test.describe("switch scanning on a small phone", () => {
     });
   }
 });
+
+/**
+ * At rest (nothing scrolled) no visible button is partly covered by the pinned type row or the Select bar: a chip with only its dashed top showing looks broken.
+ * A control may be a scroll away, or wholly under the row, but never half.
+ */
+async function partlyCovered(page: Page) {
+  return page.evaluate(() => {
+    const covers = [document.querySelector("[data-tray-composer]"), document.querySelector(".scan-bar")]
+      .filter((el): el is Element => el !== null)
+      .map((el) => ({ el, r: el.getBoundingClientRect(), pinned: getComputedStyle(el).position === "sticky" || getComputedStyle(el).position === "fixed" }))
+      .filter((c) => c.pinned);
+    const out: string[] = [];
+    for (const b of document.querySelectorAll<HTMLElement>("button, a[href], textarea, input")) {
+      const r = b.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || getComputedStyle(b).visibility === "hidden" || b.closest("[hidden], [inert], .sr-only")) continue;
+      // Replies and quick reactions are a list that runs on under the pinned row as the page scrolls; the rest must be whole.
+      if (b.closest("#replies ol, .tray-extras")) continue;
+      for (const c of covers) {
+        if (covers.some((x) => x.el.contains(b))) continue;
+        // Only the part on screen counts: a control running off the bottom edge behind the bar is cut by the screen, not half covered.
+        const shown = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+        const h = Math.min(r.bottom, innerHeight, c.r.bottom) - Math.max(r.top, c.r.top);
+        const w = Math.min(r.right, c.r.right) - Math.max(r.left, c.r.left);
+        if (w > 2 && h > 2 && h < shown - 2) out.push(`${(b.getAttribute("aria-label") || b.innerText || b.id).trim().slice(0, 24)} ${Math.round(r.top)}-${Math.round(r.bottom)} under ${c.el.className.toString().includes("scan-bar") ? "Select bar" : "type row"} ${Math.round(c.r.top)}`);
+      }
+    }
+    return out;
+  });
+}
+
+for (const size of phones) {
+  for (const factor of [1, 2]) {
+    for (const switchOn of [false, true]) {
+      // At 100% text with no switch the screen keeps its older layout (the reply tray scrolls inside itself, with its own fade and More replies cue).
+      if (factor === 1 && !switchOn) continue;
+      for (const said of [false, true]) {
+        test(`${size.name} ${factor * 100}% text, switch ${switchOn ? "on" : "off"}${said ? ", after They said" : ""}: nothing is half under the type row or Select bar at rest`, async ({ page }) => {
+          await page.setViewportSize(size);
+          await prepare(page, "light");
+          if (switchOn) {
+            await page.addInitScript(() => localStorage.setItem("onbeat:scan-mode", "manual"));
+            await page.goto("/");
+            await page.getByLabel("What's your name?").fill("Lena");
+            for (let i = 0; i < 10; i++) {
+              const choice = page.getByRole("radio", { name: "A switch", exact: true });
+              if (await choice.isVisible()) await choice.check();
+              const finish = page.getByRole("button", { name: "Finish" });
+              if (await finish.isVisible()) {
+                await finish.click();
+                break;
+              }
+              await page.getByRole("button", { name: "Next", exact: true }).click();
+            }
+            await expect(page.locator(".scan-bar")).toBeVisible();
+          } else await startWithMaya(page);
+          await zoom(page, factor);
+          if (said) {
+            await theySaid(page, LINE);
+            await expect(page.locator('[aria-keyshortcuts="1"]')).toBeAttached();
+          }
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.waitForTimeout(600);
+          expect(await partlyCovered(page)).toEqual([]);
+        });
+      }
+    }
+  }
+}

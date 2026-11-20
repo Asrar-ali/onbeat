@@ -30,7 +30,19 @@ export function Tray({ children }: { children: ReactNode }) {
       // Large text on a phone or tablet: the page scrolls as one (globals.css). The type row stays pinned to the bottom edge only while it leaves most of the screen free; a taller one (200% text on a small phone) scrolls with the page so nothing is covered.
       const root = document.documentElement;
       root.style.setProperty("--composer-h", `${composer.offsetHeight}px`);
-      root.toggleAttribute("data-composer-pin", composer.offsetHeight <= window.innerHeight * 0.6);
+      let pin = composer.offsetHeight <= window.innerHeight * 0.6;
+      // With the Select bar on, the first screen (nothing scrolled) must not show a control or a notice cut in half by the pinned row: if the row would cut one, it stays in its place until the page is scrolled, and pins from then on.
+      if (pin && window.scrollY === 0 && root.hasAttribute("data-scan-bar")) {
+        const barH = document.querySelector(".scan-bar")?.getBoundingClientRect().height ?? 0;
+        const line = window.innerHeight - barH - composer.offsetHeight;
+        const cuts = Array.from(document.querySelectorAll<HTMLElement>("button, a[href], p, [role='status']")).some((el) => {
+          if (composer.contains(el) || el.closest("#replies ol, .tray-extras, [hidden], .scan-bar, .sr-only")) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.top >= 0 && r.top < line - 2 && r.bottom > line + 2;
+        });
+        if (cuts) pin = false;
+      }
+      root.toggleAttribute("data-composer-pin", pin);
       // The cue is for when the first reply does not fit above the type row (a short screen, large text): it says there is more, and goes to it.
       const first = tray.querySelector<HTMLElement>("#replies ol button");
       // Not when the page scrolls as one (large text, globals.css): the tray does not scroll then, so there is nothing to bring the reply up to, and the cue would only lie over the quick reactions.
@@ -58,11 +70,13 @@ export function Tray({ children }: { children: ReactNode }) {
       tray.removeEventListener("scroll", measure);
       tray.removeEventListener("focusin", toTop);
       window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure);
       document.documentElement.removeAttribute("data-composer-pin");
       document.documentElement.style.removeProperty("--composer-h");
     };
     if (typeof ResizeObserver === "undefined") return undo;
     window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { passive: true });
     const watch = new ResizeObserver(measure);
     watch.observe(composer);
     watch.observe(tray);
