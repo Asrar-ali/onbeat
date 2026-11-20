@@ -27,22 +27,22 @@ describe("ConversationHistory", () => {
   it("lists every line, oldest first, with who said it, and closes", async () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole("button", { name: EARLIER_LABEL }));
-    const dialog = screen.getByRole("dialog", { name: "This conversation" });
-    const items = within(within(dialog).getByRole("list", { name: "All lines" })).getAllByRole("listitem");
+    const dialog = screen.getByRole("dialog", { name: "All lines" });
+    const items = within(within(dialog).getByRole("list", { name: "Lines, oldest first" })).getAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent(/Dana.*What size?/);
     expect(items[1]).toHaveTextContent("You");
     expect(items[2]).toHaveTextContent("Typed on Sam's phone");
     expect(within(dialog).getByText("3 lines. The newest is last.")).toBeVisible();
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("list", { name: "All lines" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Lines, oldest first" })).toBeNull();
     expect(screen.getByRole("button", { name: EARLIER_LABEL })).toHaveFocus();
   });
 
   it("says so when nothing has been said, and offers nothing to change", async () => {
     render(<Harness list={[]} />);
     await userEvent.click(screen.getByRole("button", { name: EARLIER_LABEL }));
-    const dialog = screen.getByRole("dialog", { name: "This conversation" });
+    const dialog = screen.getByRole("dialog", { name: "All lines" });
     expect(within(dialog).getByText("Nothing has been said yet.")).toBeVisible();
     expect(within(dialog).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Close"]);
   });

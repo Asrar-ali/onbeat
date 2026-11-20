@@ -84,7 +84,7 @@ export function Sheet({ open, onClose, title, side = "bottom", closeLabel, close
       {open && (
         <>
           <div className="sheet-head flex items-center justify-between gap-3">
-            <h2 id={titleId} ref={heading} tabIndex={-1} className="text-reply font-bold">
+            <h2 id={titleId} ref={heading} tabIndex={-1} className="min-w-0 text-reply font-bold [overflow-wrap:anywhere]">
               {title}
             </h2>
             {headerClose && (

@@ -22,7 +22,7 @@ interface Props {
  */
 export function ConversationHistory({ open, onClose, turns, partnerName }: Props) {
   return (
-    <Sheet open={open} onClose={onClose} title="This conversation" closeLabel="Close">
+    <Sheet open={open} onClose={onClose} title="All lines" closeLabel="Close">
       <Lines turns={turns} partnerName={partnerName} />
     </Sheet>
   );
@@ -40,7 +40,7 @@ function Lines({ turns, partnerName }: { turns: Turn[]; partnerName: string }) {
       <p className="text-note text-muted">
         {turns.length} {turns.length === 1 ? "line" : "lines"}. The newest is last.
       </p>
-      <ol aria-label="All lines" className="flex flex-col gap-3">
+      <ol aria-label="Lines, oldest first" className="flex flex-col gap-3">
         {turns.map((t, i) => {
           const mine = t.speaker === "user";
           return (
