@@ -2099,6 +2099,23 @@ describe("ConversationScreen restore after a reload", () => {
     expect(snap?.profileId ?? "demo:tom").toBe("demo:tom");
   });
 
+  it("says the demo ended after a reload, and how to keep notes", async () => {
+    await startWithMaya();
+    cleanup();
+    render(<ConversationScreen />);
+    const notice = await screen.findByText("The demo ended. Nothing in it was saved. To keep your notes, make your own profile below.");
+    expect(notice).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("says the demo ended when you make your own profile, and says who is in use", async () => {
+    await startWithMaya();
+    await fromMenu("Demo: Maya", "Set up your own profile");
+    await fillSetup("Priya");
+    expect(await screen.findByText("The demo ended. Nothing in it was saved. Now using Priya.")).toBeVisible();
+  });
+
   it("reads off the record at mount: nothing is put back and what was saved is removed", async () => {
     await startWithMaya();
     await partnerSays("What size?");

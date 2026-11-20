@@ -1,4 +1,5 @@
 import { scrubClaims, type Allowed } from "@/harness/agent/claims";
+import { withoutRestatement, type ReceiptFacts } from "@/harness/agent/restate";
 import { tidyReply } from "@/harness/agent/tidy";
 import type { AgentEvent, Handoff, ProposedAction } from "@/harness/agent/types";
 import type { OfferedLine, PrepSheet } from "@/harness/tools/appointments";
@@ -66,6 +67,14 @@ function allowedByRequest(events: AgentEvent[]): Allowed[] {
   return out;
 }
 
+/** The words an approved action saved or sent, from what was proposed. */
+function receiptFacts(action: ProposedAction | undefined): ReceiptFacts {
+  if (!action) return { lines: [] };
+  const args = (action.args ?? {}) as { title?: unknown; text?: unknown; lines?: unknown };
+  const lines = [...(isStrings(args.lines) ? args.lines : []), ...(typeof args.text === "string" ? [args.text] : []), ...(action.items ?? []).map((l) => l.text ?? "")];
+  return { lines: lines.filter(Boolean), title: typeof args.title === "string" ? args.title : undefined };
+}
+
 /**
  * The events as items: text deltas joined, tool traffic left out (but a visit sheet shown), a stop
  * that matters turned into a note. OnBeat's text never claims a share or save that didn't happen.
@@ -73,7 +82,11 @@ function allowedByRequest(events: AgentEvent[]): Allowed[] {
 export function toItems(events: AgentEvent[]): Item[] {
   const allowed = allowedByRequest(events);
   let request = 0;
-  const said: { item: Extract<Item, { kind: "assistant" }>; request: number }[] = [];
+  const said: { item: Extract<Item, { kind: "assistant" }>; request: number; receipts: ReceiptFacts[] }[] = [];
+  /** What each action asked to save or send, to know what its receipt already says. */
+  const proposed = new Map<string, ProposedAction>();
+  /** The receipts so far in this request: a reply after them must not say them again. */
+  let receipts: ReceiptFacts[] = [];
   const items: Item[] = [];
   /** Which tool each call was, to know what a result belongs to. */
   const tools = new Map<string, string>();
@@ -91,6 +104,7 @@ export function toItems(events: AgentEvent[]): Item[] {
       }
       case "user":
         request++;
+        receipts = [];
         items.push({ kind: "user", key, text: e.text, untrusted: !!e.untrusted, withContext: !!e.withContext });
         break;
       case "text": {
@@ -99,14 +113,16 @@ export function toItems(events: AgentEvent[]): Item[] {
         else {
           const item = { kind: "assistant" as const, key, text: e.delta };
           items.push(item);
-          said.push({ item, request });
+          said.push({ item, request, receipts: [...receipts] });
         }
         break;
       }
       case "needs_approval":
+        proposed.set(e.action.id, e.action);
         items.push({ kind: "approval", key, action: e.action, token: e.token });
         break;
       case "receipt":
+        receipts.push(receiptFacts(proposed.get(e.actionId)));
         items.push({ kind: "receipt", key, actionId: e.actionId, tool: e.tool, summary: e.summary, at: e.at, handoff: e.handoff });
         break;
       case "stop": {
@@ -116,8 +132,12 @@ export function toItems(events: AgentEvent[]): Item[] {
       }
     }
   });
-  for (const { item, request: r } of said) item.text = tidyReply(scrubClaims(item.text, allowed[r]));
-  return items;
+  for (const { item, request: r, receipts: done } of said) {
+    const text = tidyReply(scrubClaims(item.text, allowed[r]));
+    item.text = done.length ? withoutRestatement(text, done) : text;
+  }
+  // A reply that only said what its receipt says is not shown.
+  return items.filter((i) => i.kind !== "assistant" || i.text.trim() !== "");
 }
 
 /**

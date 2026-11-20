@@ -110,3 +110,23 @@ describe("toItems and what OnBeat's chat text may claim (UX-01)", () => {
     expect(items.at(-1)).toMatchObject({ kind: "assistant", text: "Nothing is shared or sent." });
   });
 });
+
+describe("toItems and a reply that repeats its receipt", () => {
+  const lines = ["I use this device to talk.", "My arm is weaker at night."];
+  const save = action("s1", { tool: "script.prepare", tier: "local", args: { title: "Physio", lines }, summary: 'Save the script "Physio" (2 lines) to your scripts.' });
+  const receipt: AgentEvent = { t: "receipt", actionId: "s1", tool: "script.prepare", summary: save.summary, at: 1 };
+  const events = (reply: string): AgentEvent[] => [{ t: "user", text: "write it" }, { t: "needs_approval", action: save, token: "t" }, receipt, { t: "text", delta: reply }];
+
+  it("hides a reply that only says it was saved and lists the lines", () => {
+    const items = toItems(events(`Your script has been saved. You can use these lines:\n1. ${lines[0]}\n2. ${lines[1]}\n`));
+    expect(items.map((i) => i.kind)).toEqual(["user", "approval", "receipt"]);
+  });
+  it("keeps what is new in the reply", () => {
+    const items = toItems(events("Saved. Open Scripts and press Run to say it."));
+    expect(items.at(-1)).toMatchObject({ kind: "assistant", text: "Open Scripts and press Run to say it." });
+  });
+  it("leaves a reply written before the receipt", () => {
+    const items = toItems([{ t: "user", text: "write it" }, { t: "text", delta: "Saved. Here you go." }, { t: "needs_approval", action: save, token: "t" }, receipt]);
+    expect(items.some((i) => i.kind === "assistant")).toBe(true);
+  });
+});

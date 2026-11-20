@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { FileText, QrCode, Sparkle, UsersThree } from "@phosphor-icons/react";
+import { ClockCounterClockwise, FileText, QrCode, Sparkle, UsersThree } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
@@ -87,6 +87,7 @@ import { usePredict } from "@/lib/predict/use-predict";
 import { usePredictOn } from "@/lib/predict/setting";
 import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
 import { DemoChip, DemoStrip, useIsLargeText } from "./demo-chip";
+import { ConversationHistory, EARLIER_LABEL } from "./conversation-history";
 import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
@@ -153,7 +154,9 @@ function isTextField(el: Element | null): boolean {
 const DEMO_RUNNING_KEY = "onbeat:demo-running";
 const SWITCH_INTRO_KEY = "onbeat:switch-intro-seen";
 const SWITCH_INTRO = "Switch scanning is on. The highlight moves by itself or with Next. Press your switch, or Select, to choose what is lit.";
-const DEMO_ENDED_NOTICE = "The demo ended. Nothing in it was saved.";
+/** What the person is told when a demo has ended: what happened, and how to have notes that stay. */
+const demoEndedText = (name: string | undefined) =>
+  name ? `The demo ended. Nothing in it was saved. Now using ${name}.` : "The demo ended. Nothing in it was saved. To keep your notes, make your own profile below.";
 
 export function ConversationScreen() {
   return (
@@ -214,15 +217,19 @@ function Screen() {
     return () => root.removeAttribute("data-side");
   }, [side]);
   const [theySaidOpen, setTheySaidOpen] = useState(false);
+  /** The sheet with every line of this conversation. */
+  const [earlierOpen, setEarlierOpen] = useState(false);
   /** What changed after switching to another profile or deleting one, so the screen never changes without saying so. */
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   // A reload ends a demo (nothing in it is saved): the page says so, once, instead of dropping back to setup without a word.
   const demoWasRunning = useRef(false);
+  /** A demo has ended (by a reload, or by switching to or making a real profile): the notice says so until it is closed. */
+  const [demoEnded, setDemoEnded] = useState(false);
   useEffect(() => {
     try {
       if (sessionStorage.getItem(DEMO_RUNNING_KEY) === "1") {
         sessionStorage.removeItem(DEMO_RUNNING_KEY);
-        setProfileNotice(DEMO_ENDED_NOTICE);
+        setDemoEnded(true);
       }
     } catch {}
   }, []);
@@ -233,6 +240,12 @@ function Screen() {
     } catch {}
     demoWasRunning.current = demo !== null;
   }, [demo]);
+  const demoEndedSaid = useRef(false);
+  const demoEndedNow = demoEnded && view !== "loading" ? demoEndedText(registry?.active()?.name) : null;
+  useEffect(() => {
+    if (demoEndedNow && !demoEndedSaid.current) announce(demoEndedNow);
+    demoEndedSaid.current = demoEndedNow !== null;
+  }, [demoEndedNow, announce]);
   /** The "Share on their phone" sheet, opened from More (or the phone menu). */
   const [shareOpen, setShareOpen] = useState(false);
   /** The last spoken line, full screen and very large, for a person sitting opposite. */
@@ -241,6 +254,8 @@ function Screen() {
   const [runningScript, setRunningScript] = useState<Script | null>(null);
   /** Bumped on every Run, so a script run again starts at its first step, whatever it was doing. */
   const [scriptRun, setScriptRun] = useState(0);
+  /** Where Scripts goes back to: the conversation, or Ask OnBeat when it was opened from a saved script's receipt. */
+  const [scriptsFromAsk, setScriptsFromAsk] = useState(false);
   /** The big step is showing, so the conversation is put away until the other person speaks. */
   const [scriptStepping, setScriptStepping] = useState(false);
   /** The situation pack picked (doctor, pharmacy, ...): replies are asked for in that setting. */
@@ -912,6 +927,7 @@ function Screen() {
     }
     // Ask the browser not to clear OnBeat's storage when space runs low. It decides; nothing is shown.
     void navigator.storage?.persist?.().catch(() => {});
+    if (demo) setDemoEnded(true);
     setDemo(null);
     bumpProfiles();
     // One person or one place added in setup is already chosen on the first screen (so it does not look as if nothing was saved); with several, the person chooses.
@@ -938,14 +954,19 @@ function Screen() {
     // current-voice effect keeps it in step afterwards.
     const profile = registry.active();
     setCurrentVoice(profileVoice(profile));
+    const demoOpen = demo !== null;
     setDemo(null);
     bumpProfiles();
     showMemory(store, id);
     // The screen has changed to someone else's notes: say whose, where it can be read (and heard).
     const name = profile?.name ?? "this profile";
     const text = said ? said(name) : `Now using ${name}.`;
-    setProfileNotice(text);
-    announce(text);
+    // A demo that was open ends here: its notice says so and who is in use now.
+    if (demoOpen) setDemoEnded(true);
+    else {
+      setProfileNotice(text);
+      announce(text);
+    }
     focusMenuButton();
   };
 
@@ -1164,6 +1185,7 @@ function Screen() {
     showMenu && !demo && memory && view !== "ask" ? { id: "ask", label: "Ask OnBeat", icon: <Sparkle size={22} />, onSelect: openAsk } : null;
   const moreActions = ([
     showMenu && memory && view !== "read-fill" ? { id: "read", label: "Read a letter or form", icon: <FileText size={22} />, onSelect: openReadFill } : null,
+    inConversation && state.turns.length > 0 ? { id: "earlier", label: EARLIER_LABEL, icon: <ClockCounterClockwise size={22} />, onSelect: () => setEarlierOpen(true) } : null,
     inConversation ? { id: "show-partner", label: "Show to partner", icon: <UsersThree size={22} />, onSelect: () => setPartnerScreenOpen(true) } : null,
     inConversation ? { id: "share", label: sharing ? SHARING_LABEL : SHARE_LABEL, icon: <QrCode size={22} weight={sharing ? "fill" : "regular"} />, onSelect: () => setShareOpen(true) } : null,
   ] as (MenuAction | null)[]).filter((a): a is MenuAction => a !== null);
@@ -1264,7 +1286,7 @@ function Screen() {
                 onDemo={() => goTo("demo-picker")}
                 suggestionCount={learning.suggestions.length}
                 onSuggestions={() => goTo("suggestions")}
-                onScripts={demo ? undefined : () => goTo("scripts")}
+                onScripts={demo ? undefined : () => { setScriptsFromAsk(false); goTo("scripts"); }}
                 onRecord={demo ? undefined : () => goTo("record")}
                 onSummary={demo ? undefined : () => goTo("summary")}
                 compact={!roomy}
@@ -1291,6 +1313,7 @@ function Screen() {
           ) : undefined
         }
       />
+      {inConversation && <ConversationHistory open={earlierOpen} onClose={() => setEarlierOpen(false)} turns={state.turns} partnerName={partnerName} />}
       {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
       {inConversation && partnerScreenOpen && <ShowToPartner line={lastPlayedLine(state)} draft={state.typed} onDraftChange={(text) => dispatch({ type: "typed", text })} onSpeak={(text) => speak(text)} onBack={() => setPartnerScreenOpen(false)} />}
       {inConversation && gutter && (
@@ -1362,6 +1385,7 @@ function Screen() {
           )}
           {unsavedNotice && <Notice text={unsavedNotice} autoHideMs={UNSAVED_NOTICE_MS} onDismiss={() => setUnsavedDismissed(true)} />}
           {agent?.offer && <HandoffBanner handoff={agent.offer} onOpen={agent.openOffer} onDismiss={agent.dismissOffer} />}
+          {demoEnded && view !== "loading" && <Notice text={demoEndedText(registry?.active()?.name)} onDismiss={() => setDemoEnded(false)} scanFirst />}
           {profileNotice && <Notice text={profileNotice} autoHideMs={PROFILE_NOTICE_MS} onDismiss={() => setProfileNotice(null)} />}
           {state.notice && <Notice text={state.notice} onDismiss={() => dispatch({ type: "notice", text: null })} />}
           {/* Offline, one banner names what still works; the replies-offline notice is for a service that is down while you are online. */}
@@ -1402,6 +1426,7 @@ function Screen() {
               session={agent.session}
               announce={announce}
               conversation={state.turns}
+              onSeeScripts={demo ? undefined : () => { setScriptsFromAsk(true); goTo("scripts"); }}
               onClose={() => {
                 setView("conversation");
                 resetFocusToTop();
@@ -1421,7 +1446,8 @@ function Screen() {
               resetFocusToTop();
             }}
             onClose={() => {
-              setView("conversation");
+              setView(scriptsFromAsk ? "ask" : "conversation");
+              setScriptsFromAsk(false);
               resetFocusToTop();
             }}
           />
