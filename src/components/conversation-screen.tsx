@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { FileText, QrCode, Sparkle, UsersThree } from "@phosphor-icons/react";
+import { ClockCounterClockwise, FileText, QrCode, Sparkle, UsersThree } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { personas, type Persona } from "@/data/personas";
 import { CapacityProvider } from "@/harness/ability/capacity-context";
@@ -86,6 +86,7 @@ import { usePredict } from "@/lib/predict/use-predict";
 import { usePredictOn } from "@/lib/predict/setting";
 import { ContextButton, ContextChips, OffTheRecordStrip, SituationChip } from "./context-bar";
 import { DemoChip, DemoStrip, useIsLargeText } from "./demo-chip";
+import { ConversationHistory, EARLIER_LABEL } from "./conversation-history";
 import { EmergencyButton } from "./emergency-card";
 import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
@@ -211,6 +212,8 @@ function Screen() {
     return () => root.removeAttribute("data-side");
   }, [side]);
   const [theySaidOpen, setTheySaidOpen] = useState(false);
+  /** The sheet with every line of this conversation. */
+  const [earlierOpen, setEarlierOpen] = useState(false);
   /** What changed after switching to another profile or deleting one, so the screen never changes without saying so. */
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   // A reload ends a demo (nothing in it is saved): the page says so, once, instead of dropping back to setup without a word.
@@ -1161,6 +1164,7 @@ function Screen() {
     showMenu && !demo && memory && view !== "ask" ? { id: "ask", label: "Ask OnBeat", icon: <Sparkle size={22} />, onSelect: openAsk } : null;
   const moreActions = ([
     showMenu && memory && view !== "read-fill" ? { id: "read", label: "Read a letter or form", icon: <FileText size={22} />, onSelect: openReadFill } : null,
+    inConversation && state.turns.length > 0 ? { id: "earlier", label: EARLIER_LABEL, icon: <ClockCounterClockwise size={22} />, onSelect: () => setEarlierOpen(true) } : null,
     inConversation ? { id: "show-partner", label: "Show to partner", icon: <UsersThree size={22} />, onSelect: () => setPartnerScreenOpen(true) } : null,
     inConversation ? { id: "share", label: sharing ? SHARING_LABEL : SHARE_LABEL, icon: <QrCode size={22} weight={sharing ? "fill" : "regular"} />, onSelect: () => setShareOpen(true) } : null,
   ] as (MenuAction | null)[]).filter((a): a is MenuAction => a !== null);
@@ -1288,6 +1292,7 @@ function Screen() {
           ) : undefined
         }
       />
+      {inConversation && <ConversationHistory open={earlierOpen} onClose={() => setEarlierOpen(false)} turns={state.turns} partnerName={partnerName} />}
       {inConversation && <PartnerShareSheet open={shareOpen} onClose={() => setShareOpen(false)} room={partnerRoom} offTheRecord={settings.offTheRecord} />}
       {inConversation && partnerScreenOpen && <ShowToPartner line={lastPlayedLine(state)} draft={state.typed} onDraftChange={(text) => dispatch({ type: "typed", text })} onSpeak={(text) => speak(text)} onBack={() => setPartnerScreenOpen(false)} />}
       {inConversation && gutter && (

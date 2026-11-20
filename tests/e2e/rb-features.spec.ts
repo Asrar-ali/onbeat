@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { prepare, settle } from "./helpers";
+import { prepare, settle, startWithMaya, theySaid } from "./helpers";
 
 /**
  * Small features that were skipped earlier: See your scripts (K-03), the whole conversation (C-09),
@@ -11,7 +11,6 @@ const base = `http://localhost:${port}`;
 const WCAG = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const SHOTS = process.env.SHOT_DIR;
 
-test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
 test.use({ baseURL: base });
 
@@ -36,6 +35,8 @@ for (const width of [390, 320]) {
   test(`See your scripts opens Scripts and Done comes back to Ask (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await makeProfile(page);
+    // On a phone Ask OnBeat is in the profile menu, not the top bar.
+    if (!(await page.getByRole("button", { name: "Ask OnBeat" }).isVisible())) await page.getByRole("button", { name: /^Tom/ }).click();
     await page.getByRole("button", { name: "Ask OnBeat" }).click();
     await page.getByLabel("What do you need?").fill("help me write what to tell my physio about my arm");
     await page.keyboard.press("Enter");
@@ -60,4 +61,36 @@ for (const width of [390, 320]) {
     await expect(page.getByRole("heading", { name: "Ask OnBeat" })).toBeFocused();
     await expect(page.getByRole("region", { name: "Done" })).toBeVisible();
   });
+}
+
+for (const width of [390, 320, 768]) {
+  for (const big of [false, true]) {
+    test(`Earlier lines lists the whole conversation, newest last (${width}${big ? ", 200% text" : ""})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await prepare(page);
+      await startWithMaya(page);
+      if (big) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      const said = ["What size?", "Anything with it?", "Is that all?", "Pay at the desk."];
+      for (const line of said) await theySaid(page, line);
+      // On a phone the entry is in the profile menu; with room, under More.
+      const more = page.getByRole("button", { name: /^More(,|$)/ });
+      await (((await more.count()) > 0 && (await more.first().isVisible())) ? more.first() : page.getByRole("button", { name: "Demo: Maya" })).click();
+      await page.getByRole("button", { name: "Earlier lines", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "This conversation" });
+      await expect(dialog).toBeVisible();
+      const items = dialog.getByRole("listitem");
+      await expect(items).toHaveCount(said.length);
+      for (const [i, line] of said.entries()) await expect(items.nth(i)).toContainText(line);
+      await expect(dialog.getByText(`${said.length} lines. The newest is last.`)).toBeVisible();
+      await settle(page);
+      await shot(page, big ? "earlier-big" : "earlier");
+      expect((await axe(page)).violations).toEqual([]);
+      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const close = dialog.getByRole("button", { name: "Close" });
+      const box = await close.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      await close.click();
+      await expect(dialog).toBeHidden();
+    });
+  }
 }
