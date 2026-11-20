@@ -99,6 +99,17 @@ describe("/api/speak", () => {
     expect(await unset.json()).toEqual({ error: "unconfigured" });
   });
 
+  it("answers a wake call with 200 when no voice is set up (a fact, not an error), and a line with 503", async () => {
+    vi.stubEnv("MODAL_TOKEN_SECRET", "");
+    vi.resetModules();
+    ({ POST } = await import("./route"));
+    const warm = await POST(req(undefined, { warm: true, ip: "7.7.7.8" }));
+    expect(warm.status).toBe(200);
+    // Nothing about which setting is missing.
+    expect(await warm.json()).toEqual({ status: "unconfigured" });
+    expect((await POST(req({ text: "Hi", voice: "m_gb_gentle", speed: 1 }, { ip: "7.7.7.8" }))).status).toBe(503);
+  });
+
   it("gives the wake call 55 s for a cold start and each line 25 s", async () => {
     const { maxDuration } = await import("./route");
     expect(maxDuration).toBe(60);

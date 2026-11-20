@@ -253,6 +253,12 @@ export async function warmServer(): Promise<boolean> {
       throw new SpeakError(503, reason);
     }
   }
+  // Not set up is a plain 200 { status: "unconfigured" } (no error in the console): the same refusal as the 503 that says so, for the session.
+  if (res.status === 200 && (await res.clone().json().catch(() => null))?.status === "unconfigured") {
+    warmRefusal = "unconfigured";
+    setStandIn(false);
+    throw new SpeakError(503, "unconfigured");
+  }
   // Whether OnBeat voices are spoken by ElevenLabs here: the answer the Settings and privacy copy go by.
   if (res.ok) setStandIn(res.headers.get(STAND_IN_HEADER) === "1");
   return res.ok;

@@ -43,10 +43,12 @@ export async function POST(request: Request): Promise<Response> {
   const modalSet = Boolean(base && id && secret);
 
   if (warm) {
-    // Not set up: the app tells this apart from a failing service (error "unconfigured"), so no backup voice is downloaded for it.
+    // Not set up: the app tells this apart from a failing service ("unconfigured"), so no backup voice is downloaded for it.
+    // It is not an error, only a fact: a 200 (not a 503), so a probe on every first load leaves nothing red in the browser's console.
+    // The answer says only that, never which setting is missing. Lines that need the voice server still get a 503 (below).
     // With only ElevenLabs set up there is nothing to wake, and lines go on.
     if (!modalSet) {
-      if (!elevenLabsOn()) return json({ error: "unconfigured" }, 503);
+      if (!elevenLabsOn()) return json({ status: "unconfigured" }, 200);
       // Reads the voice list now (it is kept for 10 minutes), so the first line does not pay for it. A failure here is not one for the call.
       await listVoices().catch(() => null);
       // Says whether an OnBeat voice is spoken by ElevenLabs here, so the app can say where lines go. A yes or no, nothing secret.

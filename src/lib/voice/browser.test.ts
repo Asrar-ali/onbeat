@@ -17,6 +17,14 @@ describe("warmServer", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("treats a 200 that says the voice is not set up as the same refusal, and stops asking", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ status: "unconfigured" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(warmServer()).rejects.toMatchObject({ status: 503, reason: "unconfigured" });
+    await expect(warmServer()).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("gives up after 60 s, so a stalled wake call counts as failed", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     vi.stubGlobal(
