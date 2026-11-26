@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { EngineChoice } from "@/lib/voice/choices";
-import { CLOUD_CAPTIONS_HINT, CLOUD_CAPTIONS_SHORT, LEARNING_HINT, LEARNING_SHORT, REPLIES_HINT, REPLIES_SHORT, yourVoiceSheetHint, type ServerVoiceMaker } from "./privacy-copy";
+import { cloudCaptionsHint, cloudCaptionsShort, LEARNING_HINT, LEARNING_SHORT, REPLIES_HINT, REPLIES_SHORT, yourVoiceSheetHint, type CaptionServiceName, type ServerVoiceMaker } from "./privacy-copy";
 import { Sheet } from "./sheet";
 import { primaryButton, secondaryButton } from "./ui";
 
@@ -17,6 +17,8 @@ interface Props extends PrivacyChoices {
   voiceEngine?: EngineChoice;
   /** Who makes the audio: true, the ElevenLabs voice picked; "stand-in", a stock ElevenLabs voice speaking the OnBeat voice. */
   elevenlabs?: ServerVoiceMaker;
+  /** The caption service the server uses, when known; otherwise the sheet says "a caption service". */
+  captionService?: CaptionServiceName;
   /** The two choices, saved. Nothing has changed before this. */
   onConfirm: (choices: PrivacyChoices) => void;
   /** Closed without saving. */
@@ -28,16 +30,16 @@ interface Props extends PrivacyChoices {
  * elsewhere. They start as they are now (off for someone who never chose); nothing changes, and
  * nothing is heard, until Save and listen.
  */
-export function PrivacySheet({ open, onClose, onConfirm, cloudCaptions, learning, voiceEngine, elevenlabs }: Props) {
+export function PrivacySheet({ open, onClose, onConfirm, cloudCaptions, learning, voiceEngine, elevenlabs, captionService = null }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title="Before you listen" closeLabel="Close privacy choices">
       {/* Mounted only while open, so it starts from the saved choices each time. */}
-      <Choices cloudCaptions={cloudCaptions} learning={learning} voiceEngine={voiceEngine} elevenlabs={elevenlabs} onConfirm={onConfirm} />
+      <Choices cloudCaptions={cloudCaptions} learning={learning} voiceEngine={voiceEngine} elevenlabs={elevenlabs} captionService={captionService} onConfirm={onConfirm} />
     </Sheet>
   );
 }
 
-function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, onConfirm }: PrivacyChoices & Pick<Props, "onConfirm" | "voiceEngine" | "elevenlabs">) {
+function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, captionService = null, onConfirm }: PrivacyChoices & Pick<Props, "onConfirm" | "voiceEngine" | "elevenlabs" | "captionService">) {
   const [captions, setCaptions] = useState(cloudCaptions);
   const [notes, setNotes] = useState(learning);
   return (
@@ -61,7 +63,7 @@ function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, onConfirm }
           Clearer captions
         </label>
         <p id="sheet-cloud-captions-hint" className="text-label text-muted">
-          {CLOUD_CAPTIONS_SHORT}
+          {cloudCaptionsShort(captionService)}
         </p>
       </div>
       <div className="flex flex-col gap-1">
@@ -84,7 +86,7 @@ function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, onConfirm }
       <details className="text-label">
         <summary className="flex min-h-12 cursor-pointer items-center font-bold underline underline-offset-4">More detail</summary>
         <div className="flex flex-col gap-3 pb-2 text-muted">
-          <p>{CLOUD_CAPTIONS_HINT}</p>
+          <p>{cloudCaptionsHint(captionService)}</p>
           <p>{LEARNING_HINT}</p>
           <p>{REPLIES_HINT}</p>
         </div>

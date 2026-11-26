@@ -204,6 +204,15 @@ describe("quotaRoute", () => {
     expect(route("/api/keywords")).toBe("keywords");
     expect(route("/api/unknown")).toBeNull();
   });
+
+  it("charges only captions (POST) to the transcribe cap: asking which service is in use (GET) is its own free route", () => {
+    const url = new URL("/api/transcribe", "http://localhost");
+    expect(quotaRoute(url, "POST")).toBe("transcribe");
+    expect(quotaRoute(url)).toBe("transcribe");
+    expect(quotaRoute(url, "GET")).toBe("captions-info");
+    expect(MINUTE_LIMITS["captions-info"]).toBe(10);
+    expect(dailyCap("captions-info")).toBeNull();
+  });
 });
 
 describe("quotaRoute: the partner view", () => {

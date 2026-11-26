@@ -5,14 +5,36 @@ import type { EngineChoice } from "@/lib/voice/choices";
  * What the two optional features send and where, in the words used both in Settings and in the sheet
  * that appears the first time Listen is pressed. From the README's "How it will work".
  */
-export const CLOUD_CAPTIONS_HINT =
-  "When the other person finishes speaking, the audio of that line is sent through OnBeat's server to Deepgram, on Cloudflare, and the caption from this device is corrected with its more accurate one. It isn't stored or logged. If the service is busy, the caption from this device stays.";
+/** The caption service the server uses for Clearer captions; null when unknown (not asked yet, or not confirmed). */
+export type CaptionServiceName = "elevenlabs" | "deepgram" | null;
+
+/** Where a finished line goes and what happens to it there, by service. Unknown says only what is certain. */
+const CAPTION_DESTINATION: Record<"elevenlabs" | "deepgram" | "none", { to: string; kept: string }> = {
+  elevenlabs: { to: "ElevenLabs, a caption service", kept: "OnBeat doesn't store it; ElevenLabs handles it under its own terms." },
+  deepgram: { to: "Deepgram, on Cloudflare", kept: "It isn't stored or logged." },
+  none: { to: "a caption service", kept: "OnBeat doesn't store it; the service handles it under its own terms." },
+};
+const captionDest = (service: CaptionServiceName) => CAPTION_DESTINATION[service ?? "none"];
+
+export function cloudCaptionsHint(service: CaptionServiceName = null): string {
+  const d = captionDest(service);
+  return `When the other person finishes speaking, the audio of that line is sent through OnBeat's server to ${d.to}, and the caption from this device is corrected with its more accurate one. ${d.kept} If the service is busy, the caption from this device stays.`;
+}
+
+/** The words shown and read out while listening with Clearer captions on. */
+export function cloudCaptionsLabel(service: CaptionServiceName = null): string {
+  return `Captions use ${service === "elevenlabs" ? "ElevenLabs" : service === "deepgram" ? "Deepgram" : "a caption service"}`;
+}
 
 export const LEARNING_HINT =
   "After a pause, OnBeat sends recent lines from your conversations, and the notes they relate to, to its AI service to spot new facts. When a conversation ends, it can also suggest one note of what you said, made on this device. Nothing is saved until you choose Keep.";
 
 /** The same two choices in one short sentence each, for the first-Listen sheet. The full sentences above sit under "More detail". */
-export const CLOUD_CAPTIONS_SHORT = "Sends the sound of what they say to Deepgram, a caption service, for more accurate captions. It is not stored.";
+export function cloudCaptionsShort(service: CaptionServiceName = null): string {
+  if (service === "elevenlabs") return "Sends the sound of what they say to ElevenLabs, a caption service, for more accurate captions. OnBeat doesn't store it.";
+  if (service === "deepgram") return "Sends the sound of what they say to Deepgram, a caption service, for more accurate captions. It is not stored.";
+  return "Sends the sound of what they say to a caption service, for more accurate captions. OnBeat doesn't store it.";
+}
 export const LEARNING_SHORT = "Sends recent lines of your talk to an AI service, to suggest notes. Nothing is saved until you press Keep.";
 /** Replies are always asked for, so this is not a choice; the sheet says it in one line. */
 export const REPLIES_SHORT = "To suggest replies, OnBeat sends what they said, your recent chat and a few matching notes to an AI service.";
@@ -122,8 +144,15 @@ export const SERVICE_FOR_ENV: Record<string, string> = {
   ELEVENLABS_API_KEY: "ElevenLabs",
 };
 
-const SERVICES_SENTENCE =
-  "OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). Clearer captions go to Deepgram, on Cloudflare. In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal. If the operator set up ElevenLabs and you pick one of its voices, that voice is made by ElevenLabs. If the operator has no voice service of their own and turned on the stand-in, ElevenLabs makes OnBeat's voices too, in a stock voice like the one you picked, and Settings says so.";
+/** `backup`: Cloudflare is set up too, so Deepgram answers when ElevenLabs can't. */
+const servicesSentence = (captions: CaptionServiceName, backup: boolean): string =>
+  `OnBeat is hosted on Vercel, which sees the addresses people connect from and keeps server logs. The AI service that drafts replies and explains letters is Groq or Cloudflare, or, if the operator set one up, Anthropic, OpenAI, Google or Vercel AI Gateway (through the operator's own account). ${captionsServices(captions, backup)} In Partner view, captions wait in the operator's Upstash Redis store for 2 hours at most. Problem reports can go to Sentry. Each of them is sent only what the rows above list, and that can include names and notes you wrote. If you use OnBeat's voice service, it runs on Modal. If the operator set up ElevenLabs and you pick one of its voices, that voice is made by ElevenLabs. If the operator has no voice service of their own and turned on the stand-in, ElevenLabs makes OnBeat's voices too, in a stock voice like the one you picked, and Settings says so.`;
+
+function captionsServices(captions: CaptionServiceName, backup: boolean): string {
+  if (captions === "elevenlabs") return `Clearer captions go to ElevenLabs${backup ? ", and to Deepgram, on Cloudflare, only if ElevenLabs can't answer" : ""}.`;
+  if (captions === "deepgram") return "Clearer captions go to Deepgram, on Cloudflare.";
+  return "Clearer captions go to a caption service, if the operator set one up.";
+}
 
 /**
  * Every way words or sound leave the device, in plain sentences: the rows of "What leaves this device" in
@@ -131,15 +160,21 @@ const SERVICES_SENTENCE =
  * Suggested notes and Clearer captions paragraphs; if one of those changes, this does too. A feature that
  * sends something new adds its row here.
  */
-export const leavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs: ServerVoiceMaker = false): [feature: string, sentence: string][] =>
-  allLeavesDeviceItems(voice, elevenlabs).filter(([feature]) => studyJoinable || feature !== "Research study");
+export const leavesDeviceItems = (
+  voice: EngineChoice = "server",
+  studyJoinable = true,
+  elevenlabs: ServerVoiceMaker = false,
+  captions: CaptionServiceName = null,
+  captionBackup = false,
+): [feature: string, sentence: string][] =>
+  allLeavesDeviceItems(voice, elevenlabs, captions, captionBackup).filter(([feature]) => studyJoinable || feature !== "Research study");
 
 /** `studyJoinable` false leaves out the Research study row: no study can be joined, so there is nothing to describe. */
-const allLeavesDeviceItems = (voice: EngineChoice, elevenlabs: ServerVoiceMaker): [feature: string, sentence: string][] => [
+const allLeavesDeviceItems = (voice: EngineChoice, elevenlabs: ServerVoiceMaker, captions: CaptionServiceName, captionBackup: boolean): [feature: string, sentence: string][] => [
   ["Captions", "They are made on this device from the microphone. The sound stays here unless Clearer captions is on."],
   [
     "Clearer captions",
-    "Off until you turn it on, and off while a conversation is off the record. When the other person finishes speaking, the audio of that line goes through OnBeat's server to Deepgram, on Cloudflare. It isn't stored or logged.",
+    `Off until you turn it on, and off while a conversation is off the record. When the other person finishes speaking, the audio of that line goes through OnBeat's server to ${captionDest(captions).to}. ${captionDest(captions).kept}`,
   ],
   ["Replies", REPLIES_HINT],
   ["Your voice", yourVoiceHint(voice, elevenlabs)],
@@ -182,7 +217,7 @@ const allLeavesDeviceItems = (voice: EngineChoice, elevenlabs: ServerVoiceMaker)
     "Timing stats",
     "Off until you turn it on. Only times and counts are kept, never what anyone said. They stay on this device. You can delete them in Settings.",
   ],
-  ["Services that handle your data", SERVICES_SENTENCE],
+  ["Services that handle your data", servicesSentence(captions, captionBackup)],
   ["Everything else", "Your profiles, notes, phrases and settings stay in this browser."],
   ["Analytics", "What you or the other person says is never sent to analytics."],
 ];
@@ -194,13 +229,19 @@ const VENDORS = /Deepgram|Cloudflare|ElevenLabs|Sentry|Groq|Anthropic|OpenAI|Goo
  * "What leaves this device" for Settings: the same rows and the same facts, in plain words with no company names
  * (the privacy page has the full list, names included). Each row is the privacy page's sentence with the names put as what they do.
  */
-export const plainLeavesDeviceItems = (voice: EngineChoice = "server", studyJoinable = true, elevenlabs: ServerVoiceMaker = false): [feature: string, sentence: string][] =>
-  leavesDeviceItems(voice, studyJoinable, elevenlabs).map(([feature, sentence]) => {
+export const plainLeavesDeviceItems = (
+  voice: EngineChoice = "server",
+  studyJoinable = true,
+  elevenlabs: ServerVoiceMaker = false,
+  captions: CaptionServiceName = null,
+): [feature: string, sentence: string][] =>
+  leavesDeviceItems(voice, studyJoinable, elevenlabs, captions).map(([feature, sentence]) => {
     if (feature === "Services that handle your data") {
       return [feature, "OnBeat runs on a hosting service that sees the addresses people connect from. Other services draft replies, make captions clearer, make the voice and keep Partner view lines for 2 hours at most. Each is sent only what the rows above list, and that can include names and notes you wrote. The privacy page names each one."];
     }
     const plain = sentence
       .replace(/ to Deepgram, on Cloudflare/g, " to a caption service")
+      .replace(/ to ElevenLabs, a caption service\. OnBeat doesn't store it; ElevenLabs handles it/, " to a caption service. OnBeat doesn't store it; the service handles it")
       .replace(/ to ElevenLabs, which makes the audio in the voice you picked\. OnBeat doesn't store or log it\. ElevenLabs handles it under its own terms and the operator's account\. If ElevenLabs can't speak, (?:your OnBeat voice does, through the voice service|a voice on this device does)\./, (_m, ..._r) => _m.includes("on this device") ? " to a voice service, which makes the audio in the voice you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, a voice on this device does." : " to a voice service, which makes the audio in the voice you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, your OnBeat voice does.")
       .replace(/ to ElevenLabs, which makes the audio in a stock voice like the OnBeat voice you picked\. OnBeat doesn't store or log it\. ElevenLabs handles it under its own terms and the operator's account\. If ElevenLabs can't speak, a voice on this device does\./, " to a voice service, which makes the audio in a voice like the one you picked. OnBeat doesn't store or log it. That service handles it under its own terms. If it can't speak, a voice on this device does.")
       .replace(/ and, if the operator set it up, to Sentry\./, " and, if the operator set it up, to an error-reporting service.");

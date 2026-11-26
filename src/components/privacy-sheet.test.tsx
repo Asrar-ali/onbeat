@@ -18,7 +18,7 @@ describe("PrivacySheet", () => {
     expect(screen.getByText(/Captions are made on this device/)).toBeInTheDocument();
     expect(captions()).not.toBeChecked();
     expect(notes()).not.toBeChecked();
-    expect(captions()).toHaveAccessibleDescription(/Deepgram/);
+    expect(captions()).toHaveAccessibleDescription(/a caption service/);
     expect(notes()).toHaveAccessibleDescription(/AI service/);
     expect(screen.getByText(/What leaves this device/)).toBeInTheDocument();
   });
@@ -69,7 +69,7 @@ describe("PrivacySheet", () => {
     render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
     const detail = screen.getByText("More detail").closest("details")!;
     expect(detail).not.toHaveAttribute("open");
-    expect(detail).toHaveTextContent(/It isn't stored or logged/);
+    expect(detail).toHaveTextContent(/OnBeat doesn't store it/);
     expect(screen.getByText(/The X closes this without listening/)).toBeInTheDocument();
   });
 

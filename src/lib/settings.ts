@@ -29,7 +29,7 @@ export const SELECT_DEBOUNCE_MS = { min: 0, max: 1000, default: 250 } as const;
 export interface Settings {
   theme: ThemeChoice;
   digitKeys: boolean;
-  /** Send the other person's finished lines to Deepgram Nova-3 for more accurate captions. Off until the user turns it on. */
+  /** Send the other person's finished lines to the caption service (ElevenLabs Scribe, or Deepgram Nova-3 as backup) for more accurate captions. Off until the user turns it on. */
   cloudCaptions: boolean;
   /** Suggest notes from conversations. Off until the user turns it on. */
   learning: boolean;
@@ -272,7 +272,7 @@ export function setOffTheRecord(on: boolean) {
   update({ offTheRecord: on });
 }
 
-/** Whether finished lines go to Deepgram: the setting, unless this conversation is off the record. */
+/** Whether finished lines go to the caption service: the setting, unless this conversation is off the record. */
 export function cloudCaptionsActive(settings: Settings = getSettings()): boolean {
   return settings.cloudCaptions && !settings.offTheRecord;
 }

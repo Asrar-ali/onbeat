@@ -5,7 +5,7 @@
  * process, as the route limiters always were.
  */
 
-export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "voices" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip" | "feedback" | "report" | "health" | "access";
+export type QuotaRoute = "suggest" | "transcribe" | "speak" | "speak-warm" | "voices" | "captions-info" | "learn" | "assist" | "notes-from-document" | "warm" | "agent" | "keywords" | "document" | "partner" | "partner-room" | "partner-ip" | "feedback" | "report" | "health" | "access";
 
 /**
  * The per-minute limits the routes set for themselves per address. The routes keep those (they
@@ -18,6 +18,8 @@ export const MINUTE_LIMITS: Record<QuotaRoute, number> = {
   "speak-warm": 10,
   // The voice list is cached on the server; the settings screen asks once per visit.
   voices: 10,
+  // GET /api/transcribe only says which caption service is in use; the client asks once per visit.
+  "captions-info": 10,
   learn: 6,
   assist: 10,
   "notes-from-document": 5,
@@ -249,14 +251,17 @@ export function partnerRoomCode(url: URL): string | null {
   return path !== null && PARTNER_ROOM_PATH.test(path) ? path.slice("/api/partner/".length) : null;
 }
 
-/** The quota route for an API path, or null for one that has no quota. */
-export function quotaRoute(url: URL): QuotaRoute | null {
+/**
+ * The quota route for an API path, or null for one that has no quota. `method` matters for one path: a GET to
+ * /api/transcribe only asks which caption service is in use, so it is not charged to the daily transcribe cap.
+ */
+export function quotaRoute(url: URL, method = "POST"): QuotaRoute | null {
   const path = decodedPath(url.pathname);
   switch (path) {
     case "/api/suggest":
       return "suggest";
     case "/api/transcribe":
-      return "transcribe";
+      return method === "GET" ? "captions-info" : "transcribe";
     case "/api/speak":
       return url.searchParams.get("warm") === "1" ? "speak-warm" : "speak";
     case "/api/voices":

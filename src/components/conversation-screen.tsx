@@ -93,8 +93,9 @@ import { EnergyCheckIn } from "./energy-check-in";
 import { FloorBar, holdLine, useAutoHold } from "./floor-bar";
 import { importedNotice, Notice } from "./notice-banner";
 import { PackPhrases } from "./pack-picker";
-import { OFF_THE_RECORD_ON, voiceMaker } from "./privacy-copy";
+import { cloudCaptionsLabel, OFF_THE_RECORD_ON, voiceMaker } from "./privacy-copy";
 import { useStandInVoice } from "@/lib/voice/stand-in";
+import { useCaptionService } from "@/lib/hearing/caption-service";
 import { PrivacySheet, type PrivacyChoices } from "./privacy-sheet";
 import { KeywordsComposer, useWordsOpen, WordsToggle } from "./keywords-composer";
 import { ListenControl } from "./listen-control";
@@ -582,10 +583,17 @@ function Screen() {
     } else void hearing.start();
   };
 
-  // The listen control shows when captions are sent to Deepgram; this reads it out, once, as it begins.
+  // The listen control shows when captions are sent to a caption service; this reads it out, once, as it begins.
   const captionsGoToCloud = hearingStatus === "listening" && cloudCaptionsActive(settings);
+  // Which service: asked when the sheet that describes it is open or captions are going to it. The line is not read again if the name arrives late.
+  const captionService = useCaptionService(privacyOpen || captionsGoToCloud);
+  const captionLabelRef = useRef("");
+  const captionLabel = cloudCaptionsLabel(captionService);
   useEffect(() => {
-    if (captionsGoToCloud) announce("Captions use Deepgram.");
+    captionLabelRef.current = captionLabel;
+  }, [captionLabel]);
+  useEffect(() => {
+    if (captionsGoToCloud) announce(`${captionLabelRef.current}.`);
   }, [captionsGoToCloud, announce]);
 
   // Every new set of replies on screen is announced; queued updates collapse to the latest.
@@ -1190,7 +1198,7 @@ function Screen() {
     inConversation ? { id: "share", label: sharing ? SHARING_LABEL : SHARE_LABEL, icon: <QrCode size={22} weight={sharing ? "fill" : "regular"} />, onSelect: () => setShareOpen(true) } : null,
   ] as (MenuAction | null)[]).filter((a): a is MenuAction => a !== null);
   const listen = (
-    <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} onToggle={toggleListening} />
+    <ListenControl hearing={hearing} status={hearingStatus} progress={hearingProgress} cloudCaptions={cloudCaptionsActive(settings)} captionService={captionService} onToggle={toggleListening} />
   );
   /** Words was open when "They said" was opened: it is put away (two ways of typing at once is one too many) and comes back when "They said" closes. */
   const wordsPutAway = useRef(false);
@@ -1709,6 +1717,7 @@ function Screen() {
         voiceEngine={engineOf(currentChoice)}
         elevenlabs={engineOf(currentChoice) === "server" ? voiceMaker(Boolean(currentChoice.custom), standIn) : false}
         cloudCaptions={settings.cloudCaptions}
+        captionService={captionService}
         learning={settings.learning}
       />
       {settingsEverOpened && (

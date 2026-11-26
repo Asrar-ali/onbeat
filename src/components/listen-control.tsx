@@ -3,6 +3,7 @@
 import { CloudArrowUp, Microphone, MicrophoneSlash } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { Hearing, HearingStatus } from "@/lib/hearing/engine";
+import { cloudCaptionsLabel, type CaptionServiceName } from "./privacy-copy";
 
 const TEXT: Record<HearingStatus, string> = {
   off: "Turn this on to see their words as captions. The first time, it downloads speech recognition to this device.",
@@ -18,15 +19,17 @@ interface Props {
   hearing: Hearing | null;
   status: HearingStatus;
   progress: number;
-  /** Clearer captions are on: each finished line is sent to Deepgram, and the control says so while listening. */
+  /** Clearer captions are on: each finished line is sent to a caption service, and the control names it while listening. */
   cloudCaptions?: boolean;
+  /** Which service, when the server has said; otherwise "a caption service". */
+  captionService?: CaptionServiceName;
   onToggle: () => void;
 }
 
 /** States where the sentence tells the user what went wrong and what to do; only these show on screen. */
 const PROBLEMS = new Set<HearingStatus>(["denied", "unavailable", "error", "interrupted"]);
 
-export function ListenControl({ hearing, status, progress, cloudCaptions = false, onToggle }: Props) {
+export function ListenControl({ hearing, status, progress, cloudCaptions = false, captionService = null, onToggle }: Props) {
   const on = status === "listening" || status === "loading";
   return (
     <div className="relative flex flex-wrap items-center gap-2">
@@ -52,7 +55,7 @@ export function ListenControl({ hearing, status, progress, cloudCaptions = false
         // Always on screen while it is true: audio is leaving the device. It is read out once, by the screen.
         <span className="inline-flex min-h-11 items-center gap-1.5 rounded-control border-2 border-ink bg-raised px-3 text-label font-bold">
           <CloudArrowUp aria-hidden="true" size={20} weight="bold" />
-          Captions use Deepgram
+          {cloudCaptionsLabel(captionService)}
         </span>
       )}
       {/* Always read out; on screen only when something went wrong. */}

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HISTORY_TURNS } from "@/lib/suggest/request";
-import { elevenVoicePickerHint, leavesDeviceItems, plainLeavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, settingsVoiceLine, voiceMaker, yourVoiceHint, yourVoiceSheetHint } from "./privacy-copy";
+import { cloudCaptionsHint, cloudCaptionsLabel, cloudCaptionsShort, elevenVoicePickerHint, leavesDeviceItems, plainLeavesDeviceItems, REPLIES_HINT, SERVICE_FOR_ENV, settingsVoiceLine, voiceMaker, yourVoiceHint, yourVoiceSheetHint } from "./privacy-copy";
 import { PrivacySheet } from "./privacy-sheet";
 import { WhatLeavesDevice } from "./what-leaves-device";
 
@@ -93,7 +93,10 @@ describe("problem reports and the services that handle data", () => {
 
   it("names every service that handles data, in one row", () => {
     const row = rows.get("Services that handle your data")!;
-    for (const name of ["Vercel", "Upstash", "Modal", "Groq", "Cloudflare", "Deepgram", "ElevenLabs"]) expect(row, name).toContain(name);
+    const withBackup = new Map(leavesDeviceItems("server", true, false, "elevenlabs", true)).get("Services that handle your data")!;
+    for (const name of ["Vercel", "Upstash", "Modal", "Groq", "Cloudflare", "Deepgram", "ElevenLabs"]) expect(withBackup, name).toContain(name);
+    const deepgramOnly = new Map(leavesDeviceItems("server", true, false, "deepgram")).get("Services that handle your data")!;
+    expect(deepgramOnly).toContain("Clearer captions go to Deepgram, on Cloudflare.");
     expect(row).toMatch(/2 hours/);
     // Not "none is told who you are": the AI service gets the notes that fit and the name of the person you talk with.
     expect(row).toMatch(/only what the rows above list, and that can include names and notes you wrote/);
@@ -189,10 +192,52 @@ describe("where a spoken line goes, in each state", () => {
 
 describe("the Settings copy of What leaves this device", () => {
   it("has the same rows as the privacy page and names no company", () => {
-    for (const [voice, el] of [["server", false], ["server", true], ["server", "stand-in"], ["server", "picked-no-service"], ["device", false]] as const) {
-      const plain = plainLeavesDeviceItems(voice, true, el);
-      expect(plain.map(([f]) => f)).toEqual(leavesDeviceItems(voice, true, el).map(([f]) => f));
+    for (const [voice, el, cap] of [["server", false, null], ["server", true, "elevenlabs"], ["server", "stand-in", "deepgram"], ["server", "picked-no-service", null], ["device", false, "elevenlabs"]] as const) {
+      const plain = plainLeavesDeviceItems(voice, true, el, cap);
+      expect(plain.map(([f]) => f)).toEqual(leavesDeviceItems(voice, true, el, cap).map(([f]) => f));
       for (const [feature, sentence] of plain) expect(sentence, feature).not.toMatch(/Deepgram|Cloudflare|ElevenLabs|Sentry|Groq|Anthropic|OpenAI|Google|Vercel|Upstash|Modal/);
     }
+  });
+});
+
+describe("the Clearer captions copy names the service in use", () => {
+  it("says ElevenLabs without claiming it is not stored or logged", () => {
+    const long = cloudCaptionsHint("elevenlabs");
+    expect(long).toContain("to ElevenLabs, a caption service");
+    expect(long).toContain("OnBeat doesn't store it; ElevenLabs handles it under its own terms.");
+    expect(long).not.toMatch(/stored or logged|Deepgram|Cloudflare/);
+    expect(cloudCaptionsShort("elevenlabs")).toBe("Sends the sound of what they say to ElevenLabs, a caption service, for more accurate captions. OnBeat doesn't store it.");
+    expect(cloudCaptionsLabel("elevenlabs")).toBe("Captions use ElevenLabs");
+  });
+
+  it("keeps the Deepgram wording as it was", () => {
+    expect(cloudCaptionsHint("deepgram")).toContain("to Deepgram, on Cloudflare, and the caption from this device is corrected with its more accurate one. It isn't stored or logged.");
+    expect(cloudCaptionsShort("deepgram")).toContain("to Deepgram, a caption service");
+    expect(cloudCaptionsLabel("deepgram")).toBe("Captions use Deepgram");
+  });
+
+  it("is neutral when the service is not known", () => {
+    for (const text of [cloudCaptionsHint(null), cloudCaptionsShort(null), cloudCaptionsLabel(null), cloudCaptionsHint(), cloudCaptionsLabel()]) expect(text).not.toMatch(/Deepgram|ElevenLabs|Cloudflare/);
+    expect(cloudCaptionsLabel(null)).toBe("Captions use a caption service");
+  });
+
+  it("the Clearer captions row follows the service, and Settings' plain copy names none", () => {
+    const row = (cap: "elevenlabs" | "deepgram" | null) => new Map(leavesDeviceItems("server", true, false, cap)).get("Clearer captions")!;
+    expect(row("elevenlabs")).toContain("to ElevenLabs, a caption service. OnBeat doesn't store it; ElevenLabs handles it");
+    expect(row("deepgram")).toContain("to Deepgram, on Cloudflare. It isn't stored or logged.");
+    expect(row(null)).toContain("to a caption service.");
+    for (const cap of ["elevenlabs", "deepgram", null] as const) {
+      const plain = new Map(plainLeavesDeviceItems("server", true, false, cap)).get("Clearer captions")!;
+      expect(plain).toContain("to a caption service");
+      expect(plain).not.toMatch(/Deepgram|ElevenLabs|Cloudflare/);
+    }
+  });
+
+  it("the services paragraph mentions Deepgram as backup only when it is set up", () => {
+    const text = (cap: "elevenlabs" | "deepgram" | null, backup: boolean) => new Map(leavesDeviceItems("server", true, false, cap, backup)).get("Services that handle your data")!;
+    expect(text("elevenlabs", true)).toContain("Clearer captions go to ElevenLabs, and to Deepgram, on Cloudflare, only if ElevenLabs can't answer.");
+    expect(text("elevenlabs", false)).toContain("Clearer captions go to ElevenLabs.");
+    expect(text("elevenlabs", false)).not.toMatch(/Deepgram/);
+    expect(text(null, false)).toContain("a caption service");
   });
 });

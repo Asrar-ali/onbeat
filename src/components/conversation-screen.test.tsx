@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetCaptionService } from "@/lib/hearing/caption-service";
 import { setAnnouncerGapForTests } from "@/components/announcer";
 import { encodeEvent } from "@/harness/agent/events";
 import type { AgentEvent } from "@/harness/agent/types";
@@ -1729,6 +1730,9 @@ describe("ConversationScreen privacy sheet", () => {
 });
 
 describe("ConversationScreen captions indicator", () => {
+  // The server has said which service it uses.
+  beforeEach(() => resetCaptionService("deepgram"));
+  afterEach(() => resetCaptionService());
   const listening = () =>
     act(() => {
       h.hearing.status = "listening";
@@ -1742,6 +1746,15 @@ describe("ConversationScreen captions indicator", () => {
     listening();
     expect(screen.getByText("Captions use Deepgram")).toBeVisible();
     await waitFor(() => expect(liveRegion()).toHaveTextContent("Captions use Deepgram"), { timeout: 2000 });
+  });
+
+  it("names ElevenLabs when that is the service the server uses", async () => {
+    resetCaptionService("elevenlabs");
+    saved({ "onbeat:cloud-captions": "on" });
+    await startWithMaya();
+    listening();
+    expect(screen.getByText("Captions use ElevenLabs")).toBeVisible();
+    await waitFor(() => expect(liveRegion()).toHaveTextContent("Captions use ElevenLabs"), { timeout: 2000 });
   });
 
   it("does not say it with Clearer captions off", async () => {
@@ -1762,6 +1775,8 @@ describe("ConversationScreen captions indicator", () => {
 });
 
 describe("ConversationScreen off the record", () => {
+  beforeEach(() => resetCaptionService("deepgram"));
+  afterEach(() => resetCaptionService());
   const toggle = () => screen.getByRole("button", { name: "Off the record" });
 
   it("off the record blocks learning queueing", async () => {

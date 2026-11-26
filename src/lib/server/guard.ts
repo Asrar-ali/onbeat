@@ -56,7 +56,7 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
   // Private mode keeps every word on the person's machine or network. Transcription is a cloud service, and the
   // voices are too unless the voice server is local. The app falls back to browser captions and the device voice.
   if (env.ROUTER_PRIVATE_MODE === "1") {
-    if (route === "transcribe") return true;
+    if (route === "transcribe" || route === "captions-info") return true;
     if ((route === "speak" || route === "speak-warm") && !isLocalUrl(env.MODAL_SPEAK_URL)) return true;
   }
   // Warming the local model and building sentences from keywords are part of making replies, so the replies' switch stops them too.
@@ -70,6 +70,8 @@ function paused(route: QuotaRoute, env: NodeJS.ProcessEnv): boolean {
   // Writing notes from a document is the learning model's job, so its switch stops it too.
   if (route === "learn" || route === "notes-from-document") return env.LEARN_DISABLED === "1";
   if (route === "transcribe") return env.TRANSCRIBE_DISABLED === "1";
+  // Asking which caption service is in use: the same switch as the captions themselves (private mode is handled above).
+  if (route === "captions-info") return env.TRANSCRIBE_DISABLED === "1" || env.ROUTER_PRIVATE_MODE === "1";
   if (route === "partner" || route === "partner-room") return env.PARTNER_DISABLED === "1";
   return false;
 }
@@ -109,7 +111,7 @@ export async function guard(request: Request): Promise<GuardResult> {
   if (!session || !hasAccess(session)) return { ok: false, response: json({ error: accessCodeRequired() ? "access_code" : "session" }, 401) };
 
   // A path with no quota is not served: a new route stays closed until it is added to quota.ts.
-  const route = quotaRoute(new URL(request.url));
+  const route = quotaRoute(new URL(request.url), request.method);
   if (!route) return { ok: false, response: json({ error: "not_found" }, 404) };
   if (paused(route, process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
 

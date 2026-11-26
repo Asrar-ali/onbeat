@@ -20,7 +20,8 @@ import { PredictSetting } from "./predict-setting";
 import type { MetricsSummary } from "@/lib/metrics/derive";
 import type { EngineChoice, VoiceChoice } from "@/lib/voice/choices";
 import { ElevenLabsVoiceSettings } from "./elevenlabs-voice-settings";
-import { CLOUD_CAPTIONS_HINT, LEARNING_HINT } from "./privacy-copy";
+import { cloudCaptionsHint, LEARNING_HINT, type CaptionServiceName } from "./privacy-copy";
+import { useCaptionService } from "@/lib/hearing/caption-service";
 import { SiteLinks } from "./site-footer";
 import { hint, primaryButton, secondaryButton } from "./ui";
 import { ALL_SETTINGS_SECTIONS, SCAN_LIT, openSettingsSections, rememberSettingsSections, type SettingsSectionId } from "./settings-sections";
@@ -258,6 +259,7 @@ export function SettingsPanel({
 }: Props) {
   const asked = useStandInVoice(voiceEngine !== "server", standInGiven === undefined);
   const standIn = standInGiven ?? asked;
+  const captionService = useCaptionService(true);
   const serverVoiceMaker: ServerVoiceMaker = voiceEngine === "server" ? voiceMaker(Boolean(voiceChoice?.custom), standIn) : false;
   const [open, setOpen] = useState<SettingsSectionId[]>(() => (sections === "all" ? ALL_SETTINGS_SECTIONS : sections ? [...sections] : openSettingsSections()));
   const toggle = (id: SettingsSectionId) =>
@@ -435,7 +437,7 @@ export function SettingsPanel({
               Clearer captions
             </label>
             <p id="cloud-captions-hint" className={hint}>
-              {CLOUD_CAPTIONS_HINT}
+              {cloudCaptionsHint(captionService)}
             </p>
           </div>
           <div className="flex flex-col gap-1">
@@ -449,7 +451,7 @@ export function SettingsPanel({
           </div>
           <YourNumbers on={metricsLog} onToggle={onMetricsLog} stats={stats} gaps={gaps} onClear={onClearStats} />
           {ability && research && <ResearchSection profileId={research.profileId} kv={research.kv} ability={ability} />}
-          <LeavesDeviceFold voice={voiceEngine} elevenlabs={serverVoiceMaker} />
+          <LeavesDeviceFold voice={voiceEngine} elevenlabs={serverVoiceMaker} captions={captionService} />
         </>,
       )}
       {part(
@@ -484,7 +486,7 @@ export function SettingsPanel({
 }
 
 /** What leaves this device: a plain line, and the full list behind a button so it is not a wall of text above everything else. */
-function LeavesDeviceFold({ voice, elevenlabs }: { voice: EngineChoice; elevenlabs: ServerVoiceMaker }) {
+function LeavesDeviceFold({ voice, elevenlabs, captions }: { voice: EngineChoice; elevenlabs: ServerVoiceMaker; captions: CaptionServiceName }) {
   const [shown, setShown] = useState(false);
   return (
     <div className="flex flex-col gap-3">
@@ -492,7 +494,7 @@ function LeavesDeviceFold({ voice, elevenlabs }: { voice: EngineChoice; elevenla
       <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className={`${secondaryButton} self-start`}>
         {shown ? "Hide what leaves this device" : "Show what leaves this device"}
       </button>
-      {shown && <WhatLeavesDevice voice={voice} elevenlabs={elevenlabs} />}
+      {shown && <WhatLeavesDevice voice={voice} elevenlabs={elevenlabs} captions={captions} />}
     </div>
   );
 }

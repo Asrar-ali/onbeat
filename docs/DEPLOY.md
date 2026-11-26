@@ -13,7 +13,7 @@ OnBeat started as one screen that captions the other person and suggests three r
 - **The router** (`src/harness/router`) picks a model for each job (fast reply, careful reply, agent plan, vision, and so on) from the models that are set up, using privacy, quality, cost and speed. With no cloud keys it uses the local model; with `ROUTER_PRIVATE_MODE=1` it only ever uses a model on the person's own machine or network, and the server also refuses `/api/transcribe` (a cloud service) and `/api/speak` unless `MODAL_SPEAK_URL` is on this machine or network (`localhost`, `127.0.0.1`, `::1` or a `*.local` name). The app then falls back to the browser's own captions and the device voice, without an error message.
 - **The agent** (`/api/agent`, `src/harness/agent`) runs a short loop of model steps with vetted tools. Anything that saves or sends something becomes an approval card, and the approval is signed for that exact action and session. Sending only opens the person's own app.
 - **The partner relay** (`/api/partner`, `/p/[code]`) shows captions on the other person's phone through a QR code. A room holds recent captions for at most 2 hours, in server memory or in Upstash.
-- **Outside services:** language models (Groq, Cloudflare, optional Anthropic, OpenAI, Google, AI Gateway, or a local Ollama), the Chatterbox voice server on Modal, and Deepgram Nova-3 through Cloudflare for optional clearer captions.
+- **Outside services:** language models (Groq, Cloudflare, optional Anthropic, OpenAI, Google, AI Gateway, or a local Ollama), the Chatterbox voice server on Modal, and, for optional clearer captions, ElevenLabs Scribe, with Deepgram Nova-3 through Cloudflare as the backup.
 
 ## 2. Environment variables
 
@@ -91,7 +91,12 @@ At least one of these is required for replies to work: a Groq key, Cloudflare cr
 
 | Variable | Required | Notes |
 |---|---|---|
-| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | No | The "Clearer captions" setting (Deepgram Nova-3 on Cloudflare) needs these. Without them captions stay with the browser's Moonshine, which works offline. The person turns the setting on; it is off by default and off during an off-the-record conversation. |
+| `ELEVENLABS_API_KEY` | No | The same key that powers voices also powers "Clearer captions": each finished line goes to ElevenLabs Scribe (`scribe_v2`), which is preferred over Deepgram. It is skipped in private mode and when `ELEVENLABS_DISABLED=1`. |
+| `ELEVENLABS_CAPTIONS` | No | `0` keeps ElevenLabs out of captions while voices still use it; captions then use Cloudflare (Deepgram) if it is set. |
+| `ELEVENLABS_STT_MODEL` | No | Scribe model id (default `scribe_v2`). |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | No | The backup for "Clearer captions" (Deepgram Nova-3 on Cloudflare), used when ElevenLabs is off, fails or takes too long, and the only service when there is no ElevenLabs key. Without a service, captions stay with the browser's Moonshine, which works offline. The person turns the setting on; it is off by default and off during an off-the-record conversation. |
+
+Order and time: ElevenLabs gets about 3.5 s, then Deepgram gets what is left of 4.2 s (not tried with under 0.8 s left). The browser's own caption is already on screen, so a slow service only delays the correction. `GET /api/transcribe` returns `{"service": "elevenlabs" | "deepgram" | null}` so the app can name the service in its words; it costs no quota. `TRANSCRIBE_DISABLED=1` and private mode turn captions off for both services.
 
 ### Partner view and shared limits (Upstash)
 
@@ -228,7 +233,7 @@ Formula: requests x (1,250 x input price + 70 x output price) / 1,000,000. Promp
 The router ranks Groq and Cloudflare first for the quick jobs (cost 0), so with those keys set the paid providers are used for the careful jobs and as backup. A person in a lively conversation triggers a request after each of the other person's phrases and while typing, so 100 to 300 requests an hour of active talking is plausible; the app also stops requesting when it is idle. Add the voice and the captions:
 
 - Voice: Modal GPU time (T4). Cost is per second of GPU, mostly cold starts plus synthesis; check the Modal dashboard (`voice-server/check.py` prints the cost so far).
-- Clearer captions: Deepgram Nova-3 on Cloudflare Workers AI, billed by audio minute against your Cloudflare allowance. Off by default.
+- Clearer captions: ElevenLabs Scribe when `ELEVENLABS_API_KEY` is set, about $0.20 per hour of audio sent (check ElevenLabs' current pricing), counted against `DAILY_TRANSCRIBE_CAP`. Otherwise Deepgram Nova-3 on Cloudflare Workers AI, billed by audio minute against your Cloudflare allowance. Off by default for each person.
 - Vercel: function time for streaming replies; the free plan is enough for a pilot, the Pro plan is a sensible choice before public launch.
 - Upstash: the free tier covers a pilot (every API request makes one or two small Redis calls).
 
@@ -302,7 +307,7 @@ From `docs/ux/findings.md`, section 5. "Status" is the state in this repository 
 | 1 | The lab supplies the researcher contact and the REB number (`NEXT_PUBLIC_STUDY_CONTACT`, `NEXT_PUBLIC_STUDY_REB`), and the REB approves the consent wording. | Lab (Dr. Klarner's team) and founder | Open. Study join is hidden until both are set. |
 | 2 | Legal review of About, Privacy, Terms and Safety. The draft banner on those pages stays until you set `NEXT_PUBLIC_LEGAL_REVIEWED` to `1` or `true` (build-time; redeploy). | Founder with a lawyer | Open. Set the variable once the review is done. |
 | 3 | Clinical review of the Emergency text, the skills (`src/harness/skills/*.md`) and the safety page. | Clinician (lab) | Open. |
-| 4 | Provider data-processing terms confirmed for every provider you turn on (Groq, Cloudflare, Modal, any paid one, Sentry, Upstash); `src/components/privacy-copy.ts` today names only Deepgram on Cloudflare (clearer captions) and the 2-hour room deletion; replies and the assistant say "its AI service" and voice says "the voice service". Groq, Modal, Upstash, Sentry and any paid provider you enable are not named and must be added before launch (findings.md 5.4). | Founder | Open. |
+| 4 | Provider data-processing terms confirmed for every provider you turn on (Groq, Cloudflare, Modal, any paid one, Sentry, Upstash); `src/components/privacy-copy.ts` today names the caption service in use (ElevenLabs, or Deepgram on Cloudflare) for clearer captions and the 2-hour room deletion; replies and the assistant say "its AI service" and voice says "the voice service". Groq, Modal, Upstash, Sentry and any paid provider you enable are not named and must be added before launch (findings.md 5.4). | Founder | Open. |
 | 5 | Capacity: first-reply target of 2 s with a hosted model (the shared local model is not for a launch); the 30-new-sessions-per-address-per-hour limit could block a clinic whose staff share one network address; pick caps and provider spend limits (section 4). | Founder | Open. Hosted model and limits are settings, not code. |
 | 6 | Real-device checks: real speech and Stop during speech, installed PWA offline, scanning the QR with a camera, a real head switch and dwell device, iOS Safari and Android Chrome. | Founder or a tester with the devices | Open. Only emulated browsers have been tested. |
 | 7 | A named person who answers participants, and the withdrawal flow (Leave works). | Lab | Open for the named person; the Leave flow exists and is covered by tests. |

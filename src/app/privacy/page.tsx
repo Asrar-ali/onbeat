@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { leavesDeviceItems, PARTNER_VIEW_HINT, yourVoiceHint } from "@/components/privacy-copy";
 import { standInEnabled } from "@/lib/server/elevenlabs";
+import { activeCaptionService, deepgramConfigured } from "@/lib/server/captions";
 import { contactLine, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
 
 // Read at each request, not at build: whether ElevenLabs speaks OnBeat voices is a setting of this deployment.
@@ -28,6 +29,8 @@ const SECTIONS: (string | [string, string])[] = [
 export default function PrivacyPage() {
   const contact = contactLine();
   const standIn = standInEnabled();
+  const captions = activeCaptionService();
+  const captionBackup = captions === "elevenlabs" && deepgramConfigured();
   return (
     <SitePage title="Privacy" current="privacy" contents={contact ? SECTIONS : SECTIONS.slice(0, -1)}>
       <P>This page says what OnBeat does with your words. It describes what the app does today. It does not say that OnBeat meets any particular law.</P>
@@ -42,7 +45,7 @@ export default function PrivacyPage() {
       <Section title="What leaves this device" id="leaves-device">
         <P>These are all the ways words or sound leave your device. Each one happens only for the feature named.</P>
         <dl className="flex max-w-[65ch] flex-col gap-4 text-body">
-          {leavesDeviceItems("server", true, standIn ? "stand-in" : false).map(([feature, sentence]) => (
+          {leavesDeviceItems("server", true, standIn ? "stand-in" : false, captions, captionBackup).map(([feature, sentence]) => (
             <div key={feature}>
               <dt className="font-bold">{feature}</dt>
               <dd>{sentence}</dd>

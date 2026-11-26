@@ -230,9 +230,15 @@ describe("ListenControl", () => {
     expect(screen.getByText(/Microphone is off/).closest("p")).not.toHaveClass("sr-only");
   });
 
-  it("says in words that captions use Deepgram while listening with Clearer captions on", () => {
-    const { rerender } = render(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions onToggle={() => {}} />);
+  it("says in words which service captions use while listening with Clearer captions on", () => {
+    const { rerender } = render(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions captionService="deepgram" onToggle={() => {}} />);
     expect(screen.getByText("Captions use Deepgram")).toBeVisible();
+    rerender(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions captionService="elevenlabs" onToggle={() => {}} />);
+    expect(screen.getByText("Captions use ElevenLabs")).toBeVisible();
+    // Until the server has said, nothing more is claimed.
+    rerender(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions onToggle={() => {}} />);
+    expect(screen.getByText("Captions use a caption service")).toBeVisible();
+    expect(screen.queryByText(/Deepgram|ElevenLabs/)).toBeNull();
     // The button keeps its name.
     expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
     rerender(<ListenControl hearing={null} status="listening" progress={100} cloudCaptions={false} onToggle={() => {}} />);
@@ -302,7 +308,7 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel {...panelProps({ onCloudCaptions })} />);
     const box = screen.getByRole("checkbox", { name: "Clearer captions" });
     expect(box).not.toBeChecked();
-    expect(box).toHaveAccessibleDescription(/sent through OnBeat's server to Deepgram, on Cloudflare/);
+    expect(box).toHaveAccessibleDescription(/sent through OnBeat's server to a caption service/);
     await userEvent.click(box);
     expect(onCloudCaptions).toHaveBeenCalledWith(true);
   });
@@ -454,7 +460,7 @@ describe("SettingsPanel", () => {
     expect(features).toEqual(leavesDeviceItems("server", false).map(([feature]) => feature));
     for (const feature of ["Words", "Ask OnBeat", "Partner view", "Scripts", "Feedback"]) expect(features).toContain(feature);
     const said = (feature: string) => section.getByText(feature, { selector: "dt" }).nextElementSibling?.textContent;
-    expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to a caption service\. It isn't stored or logged\./);
+    expect(said("Clearer captions")).toMatch(/Off until you turn it on.*audio of that line goes through OnBeat's server to a caption service\. OnBeat doesn't store it; the service handles it under its own terms\./);
     expect(said("Replies")).toMatch(/what the other person just said, the last 4 turns of the conversation \(both of you\), what you have typed, a line about the situation \(the day and time of day, the place, and the name of the person you are talking with, when you have set them\), the few notes that match, and a few of your saved phrases as style examples/);
     expect(said("Your voice")).toBe("Each line you speak is sent through OnBeat's server to the voice service, which makes the audio. It isn't stored or logged.");
     expect(said("Suggested notes")).toMatch(/Off until you turn it on.*Nothing is saved until you choose Keep\./);

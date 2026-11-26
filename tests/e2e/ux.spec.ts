@@ -170,7 +170,7 @@ for (const theme of THEMES) {
 
     await sheet.getByRole("button", { name: "Save and listen" }).click();
     await expect(page.getByText("Listening. Their words appear in the conversation.")).toBeVisible();
-    await expect(page.getByText("Captions use Deepgram", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Captions use (a caption service|ElevenLabs|Deepgram)$/)).toHaveCount(0);
 
     // Not asked again: stop and start, then reload and start again.
     await page.getByRole("button", { name: "Listen" }).click();
@@ -211,13 +211,13 @@ test("the privacy sheet preselects what was saved, and closing it changes nothin
 });
 
 for (const theme of THEMES) {
-  test(`listening with Clearer captions says Captions use Deepgram, and off the record takes it away (${theme ?? "light"})`, async ({ page }) => {
+  test(`listening with Clearer captions says which service the captions use, and off the record takes it away (${theme ?? "light"})`, async ({ page }) => {
     await prepare(page, theme);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await installFakeHearing(page);
     await startWithMaya(page);
     await listen(page, { cloudCaptions: true });
-    await expect(page.getByText("Captions use Deepgram", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Captions use (a caption service|ElevenLabs|Deepgram)$/)).toBeVisible();
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 
@@ -225,12 +225,12 @@ for (const theme of THEMES) {
     await expect(offTheRecord).toHaveAttribute("aria-pressed", "false");
     await offTheRecord.click();
     await expect(offTheRecord).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText("Captions use Deepgram", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Captions use (a caption service|ElevenLabs|Deepgram)$/)).toHaveCount(0);
     await settle(page);
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 
     await offTheRecord.click();
-    await expect(page.getByText("Captions use Deepgram", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Captions use (a caption service|ElevenLabs|Deepgram)$/)).toBeVisible();
   });
 }
 

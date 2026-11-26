@@ -305,6 +305,15 @@ describe("guard: private mode and a quota store that is down (final review)", ()
     expect((await denied(guard(req({ path: "/api/voices" })))).status).toBe(503);
   });
 
+  it("asking which caption service is in use (GET /api/transcribe) is paused with the captions, in private mode, and open otherwise", async () => {
+    expect((await guard(req({ path: "/api/transcribe", method: "GET" }))).ok).toBe(true);
+    vi.stubEnv("TRANSCRIBE_DISABLED", "1");
+    expect((await denied(guard(req({ path: "/api/transcribe", method: "GET" })))).body).toEqual({ error: "paused" });
+    vi.unstubAllEnvs();
+    vi.stubEnv("ROUTER_PRIVATE_MODE", "1");
+    expect((await denied(guard(req({ path: "/api/transcribe", method: "GET" })))).status).toBe(503);
+  });
+
   it("is unchanged when private mode is off", async () => {
     vi.stubEnv("MODAL_SPEAK_URL", "https://x--onbeat-voice-voice-web.modal.run");
     expect((await guard(req({ path: "/api/speak" }))).ok).toBe(true);
