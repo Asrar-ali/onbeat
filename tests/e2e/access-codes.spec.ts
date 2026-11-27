@@ -13,15 +13,15 @@ test("with ACCESS_CODES set, the page asks for a code and a wrong code shows the
   await page.goto("/");
   const card = page.getByRole("dialog", { name: "Enter your access code" });
   await expect(card).toBeVisible();
-  await page.getByLabel("Access code").fill("not-a-real-code-1");
+  await page.getByRole("textbox", { name: "Access code" }).fill("not-a-real-code-1");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toContainText("That code did not work");
+  await expect(card.getByRole("alert")).toContainText("That code did not work");
   await expect(card).toBeVisible();
 });
 
 test("a personal code (any case, with spaces) opens the app and stays open after a reload", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Access code").fill("  Blue-River-4821 ");
+  await page.getByRole("textbox", { name: "Access code" }).fill("  Blue-River-4821 ");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog", { name: "Enter your access code" })).toHaveCount(0);
   await page.reload();
@@ -34,7 +34,7 @@ test("a personal code (any case, with spaces) opens the app and stays open after
 
 test("the second person's code works too", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Access code").fill("green-hill-0377");
+  await page.getByRole("textbox", { name: "Access code" }).fill("green-hill-0377");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog", { name: "Enter your access code" })).toHaveCount(0);
 });
