@@ -64,6 +64,12 @@ const SCRUBBED_REPORT_LOG = {
   report: "const report = sanitizeReport(data);",
 };
 
+/** The two other calls that may log, each a fixed-format line from a function that is given no request content (see their own tests). */
+const OTHER_ALLOWED_CALLS: Record<string, string> = {
+  "src/lib/server/session.ts": "console.error(accessProblemMessage(problems))",
+  "src/lib/server/usage-log.ts": "console.log(usageLogLine(label, route))",
+};
+
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
 function sourceFiles(dir: string): string[] {
@@ -97,6 +103,8 @@ describe("server code never logs what people say", () => {
       let source = readFileSync(join(root, f), "utf8");
       // The scrubbed report's own log call is the one allowed exception (see SCRUBBED_REPORT_LOG).
       if (name === SCRUBBED_REPORT_LOG.file) source = source.replace(SCRUBBED_REPORT_LOG.call, "void 0");
+      const allowed = OTHER_ALLOWED_CALLS[name];
+      if (allowed) source = source.replace(allowed, "void 0");
       return consoleProblems(source).map((p) => `${name} ${p}`);
     });
     expect(found).toEqual([]);

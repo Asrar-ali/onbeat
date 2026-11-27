@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { leavesDeviceItems, PARTNER_VIEW_HINT, yourVoiceHint } from "@/components/privacy-copy";
+import { leavesDeviceItems, PARTNER_VIEW_HINT, PERSONAL_CODE_HINT, yourVoiceHint } from "@/components/privacy-copy";
 import { standInEnabled } from "@/lib/server/elevenlabs";
 import { activeCaptionService, deepgramConfigured } from "@/lib/server/captions";
 import { contactLine, inlineLink, P, Section, SitePage, Ul } from "@/components/site-page";
@@ -103,6 +103,7 @@ export default function PrivacyPage() {
           The server also sees your network address while it handles a request, to limit abuse. Counts of requests are kept only for as long as
           the limits need them. They contain no words.
         </P>
+        {Boolean(process.env.ACCESS_CODES?.trim()) && <P>{PERSONAL_CODE_HINT}</P>}
       </Section>
 
       <Section title="Analytics">

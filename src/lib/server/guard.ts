@@ -1,5 +1,6 @@
 import { checkQuota, partnerRoomCode, quotaRoute, type QuotaRoute } from "./quota";
-import { accessCodeRequired, hasAccess, readSessionCookie, refreshSession, sessionCookie, verifySession } from "./session";
+import { accessGateOn, dailyQuotaKey, hasAccess, readSessionCookie, refreshSession, sessionCodeLabel, sessionCookie, verifySession } from "./session";
+import { logUsage } from "./usage-log";
 
 /**
  * Requests from other sites are refused; a missing Origin (same-origin GET, curl) is allowed.
@@ -108,18 +109,20 @@ export async function guard(request: Request): Promise<GuardResult> {
   const token = readSessionCookie(request.headers.get("cookie"));
   const session = verifySession(token);
   // With an access code set, no session or one that never entered the (current) code is asked for the code.
-  if (!session || !hasAccess(session)) return { ok: false, response: json({ error: accessCodeRequired() ? "access_code" : "session" }, 401) };
+  if (!session || !hasAccess(session)) return { ok: false, response: json({ error: accessGateOn() ? "access_code" : "session" }, 401) };
 
   // A path with no quota is not served: a new route stays closed until it is added to quota.ts.
   const route = quotaRoute(new URL(request.url), request.method);
   if (!route) return { ok: false, response: json({ error: "not_found" }, 404) };
   if (paused(route, process.env)) return { ok: false, response: json({ error: "paused" }, 503) };
 
-  const verdict = await checkQuota(route, session.id);
+  // Per-minute limits count the session; the daily caps count the person's code when the session has one.
+  const verdict = await checkQuota(route, session.id, { dailyKey: dailyQuotaKey(session) });
   // The quota store is down and this route costs money: it is paused until the store answers.
   if (verdict === "unavailable") return { ok: false, response: json({ error: "paused" }, 503) };
   if (verdict !== "ok") return { ok: false, response: json({ error: verdict }, 429) };
 
+  logUsage(sessionCodeLabel(session), route);
   const renewed = refreshSession(token);
   return renewed ? { ok: true, setCookie: sessionCookie(renewed.token, { secure: process.env.NODE_ENV === "production" }) } : { ok: true };
 }

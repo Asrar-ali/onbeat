@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clientIp, guard } from "@/lib/server/guard";
 import { decodedPath } from "@/lib/server/quota";
-import { accessCodeRequired, allowNewSession, createSession, gateCookie, hasAccess, readSessionCookie, refreshSession, sessionCookie, sessionSecret, verifySession } from "@/lib/server/session";
+import { accessGateOn, allowNewSession, createSession, gateCookie, hasAccess, readSessionCookie, refreshSession, sessionCookie, sessionSecret, verifySession } from "@/lib/server/session";
 
 /**
  * A browser asking for a page (not a script, an image or a background fetch). A page the service
@@ -27,7 +27,7 @@ async function pageCookies(request: NextRequest): Promise<string[]> {
   const secure = process.env.NODE_ENV === "production";
   const header = request.headers.get("cookie");
   const token = readSessionCookie(header);
-  if (accessCodeRequired()) {
+  if (accessGateOn()) {
     const session = verifySession(token);
     if (!session || !hasAccess(session)) return [gateCookie(true, { secure })];
     const renewed = refreshSession(token);

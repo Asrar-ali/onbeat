@@ -299,13 +299,13 @@ export type QuotaResult = "ok" | "rate_limited" | "daily_cap" | "unavailable";
 
 /**
  * Counts one request against a route's per-minute limit and, where it has one, its daily cap
- * (a day from the first request). Both counters see every request, so one the minute limit
+ * (a day from the first request). `dailyKey` counts the day under another key than the minute (a person's access code instead of the session). Both counters see every request, so one the minute limit
  * refuses still uses up a little of the day.
  */
 export async function checkQuota(
   route: QuotaRoute,
   key: string,
-  opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore; now?: () => number } = {},
+  opts: { env?: Env; fetchImpl?: typeof fetch; store?: CounterStore; now?: () => number; dailyKey?: string } = {},
 ): Promise<QuotaResult> {
   const env = opts.env ?? process.env;
   const store = opts.store ?? counterStore(env, opts.fetchImpl, { failClosed: FAIL_CLOSED.has(route) });
@@ -313,7 +313,7 @@ export async function checkQuota(
   try {
     const [perMinute, today] = await Promise.all([
       store.incr(`onbeat:min:${route}:${key}`, MINUTE_S),
-      cap === null ? Promise.resolve(0) : store.incr(`onbeat:day:${route}:${key}`, DAY_S),
+      cap === null ? Promise.resolve(0) : store.incr(`onbeat:day:${route}:${opts.dailyKey ?? key}`, DAY_S),
     ]);
     if (perMinute > MINUTE_LIMITS[route]) return "rate_limited";
     if (cap !== null && today > cap) return "daily_cap";

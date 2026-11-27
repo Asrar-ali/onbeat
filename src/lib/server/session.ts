@@ -17,7 +17,12 @@ export interface Session {
   expires: number;
   /** Set when the visitor entered the access code: an HMAC of that code (see `accessTag`), never the code. */
   access?: string;
+  /** Set when the visitor entered a personal code: that code's label (see `accessEntries`). Absent for the shared ACCESS_CODE. */
+  label?: string;
 }
+
+/** Labels of personal access codes: 1 to 24 characters of a-z, 0-9, underscore and hyphen. */
+export const CODE_LABEL_PATTERN = /^[a-z0-9_-]{1,24}$/;
 
 const ACCESS_TAG_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
@@ -53,15 +58,15 @@ function sign(payload: string, secret: string): string {
 }
 
 function encode(session: Session, secret: string): string {
-  const payload = Buffer.from(`${session.id}.${session.expires}${session.access ? `.${session.access}` : ""}`).toString("base64url");
+  const payload = Buffer.from(`${session.id}.${session.expires}${session.access ? `.${session.access}${session.label ? `.${session.label}` : ""}` : ""}`).toString("base64url");
   return `${payload}.${sign(payload, secret)}`;
 }
 
 /** A new session that lasts 7 days from `now`. Throws when there is no secret to sign it with. */
-export function createSession(now: number = Date.now(), id: string = randomBytes(16).toString("base64url"), accessCode?: string): { token: string; session: Session } {
+export function createSession(now: number = Date.now(), id: string = randomBytes(16).toString("base64url"), accessCode?: string, label?: string): { token: string; session: Session } {
   const secret = sessionSecret();
   if (!secret) throw new Error("SESSION_SECRET is not set");
-  const session: Session = { id, expires: now + SESSION_TTL_MS, ...(accessCode ? { access: accessTag(accessCode, secret) } : {}) };
+  const session: Session = { id, expires: now + SESSION_TTL_MS, ...(accessCode ? { access: accessTag(accessCode, secret), ...(label ? { label } : {}) } : {}) };
   return { token: encode(session, secret), session };
 }
 
@@ -76,14 +81,15 @@ export function verifySession(token: string | undefined, now: number = Date.now(
   const expected = Buffer.from(sign(payload, secret));
   const given = Buffer.from(signature);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
-  // id.expires, or id.expires.accessTag (an id and a tag never contain a dot).
+  // id.expires, id.expires.accessTag or id.expires.accessTag.label (none of them contains a dot).
   const fields = Buffer.from(payload, "base64url").toString().split(".");
-  if (fields.length < 2 || fields.length > 3) return null;
-  const [id, expiry, access] = fields;
+  if (fields.length < 2 || fields.length > 4) return null;
+  const [id, expiry, access, label] = fields;
   const expires = Number(expiry);
   if (!ID_PATTERN.test(id) || !Number.isSafeInteger(expires) || expires <= now) return null;
   if (access !== undefined && !ACCESS_TAG_PATTERN.test(access)) return null;
-  return access ? { id, expires, access } : { id, expires };
+  if (label !== undefined && !CODE_LABEL_PATTERN.test(label)) return null;
+  return access ? { id, expires, access, ...(label ? { label } : {}) } : { id, expires };
 }
 
 /** The same session with a fresh 7 days, or null when the token is invalid or more than 3.5 days remain. */
@@ -96,8 +102,80 @@ export function refreshSession(token: string | undefined, now: number = Date.now
   return { token: encode(session, secret), session };
 }
 
-/** The access code the deployment asks for, or null when it is open (ACCESS_CODE unset or blank). */
-export function accessCodeRequired(env: Record<string, string | undefined> = process.env): string | null {
+/** The label a session's usage is counted under, or undefined: its personal code's label, `shared` for the shared code. */
+export function sessionCodeLabel(session: Session): string | undefined {
+  return session.label ?? (session.access ? SHARED_LABEL : undefined);
+}
+
+/** The key a session's daily caps are counted under: its person's code (so a new browser doesn't reset the allowance), else its own id. */
+export function dailyQuotaKey(session: Session): string {
+  return session.label ? `code:${session.label}` : session.id;
+}
+
+export const SHARED_LABEL = "shared";
+const MIN_CODE_LENGTH = 8;
+
+export interface AccessEntry {
+  label: string;
+  /** What the tag is made from: the shared code as written, a personal code lowercased. */
+  norm: string;
+  /** True for a `label:code` entry (compared without regard to case), false for ACCESS_CODE. */
+  personal: boolean;
+}
+
+type EnvLike = Record<string, string | undefined>;
+/** The one log line for malformed ACCESS_CODES entries. `problems` hold only positions, well-formed labels and fixed words, never a code. */
+export function accessProblemMessage(problems: string[]): string {
+  return `ACCESS_CODES: ignored ${problems.length} malformed ${problems.length === 1 ? "entry" : "entries"}: ${problems.join("; ")}.`;
+}
+
+const parsedCache = new Map<string, AccessEntry[]>();
+
+/**
+ * Every code the deployment accepts: ACCESS_CODE (label `shared`) and the `label:code` pairs of ACCESS_CODES.
+ * A malformed pair (no colon, a label that is not 1 to 24 of a-z 0-9 _ -, a code under 8 characters, a repeated
+ * label or code, the label `shared`) is ignored, with one console.error per distinct setting that names only the
+ * position and, when it is well formed, the label, never a code.
+ */
+export function accessEntries(env: EnvLike = process.env): AccessEntry[] {
+  const shared = env.ACCESS_CODE?.trim();
+  const raw = env.ACCESS_CODES?.trim() ?? "";
+  const entries: AccessEntry[] = shared ? [{ label: SHARED_LABEL, norm: shared, personal: false }] : [];
+  if (!raw) return entries;
+  let personal = parsedCache.get(raw);
+  if (!personal) {
+    const found: AccessEntry[] = [];
+    const problems: string[] = [];
+    raw.split(",").forEach((part, index) => {
+      const text = part.trim();
+      if (!text) return;
+      const position = index + 1;
+      const colon = text.indexOf(":");
+      const label = colon > 0 ? text.slice(0, colon).trim() : "";
+      const code = colon > 0 ? text.slice(colon + 1).trim().toLowerCase() : "";
+      const named = CODE_LABEL_PATTERN.test(label) ? ` (${label})` : "";
+      if (colon < 0 || !CODE_LABEL_PATTERN.test(label)) problems.push(`entry ${position} is not label:code with a label of 1 to 24 of a-z 0-9 _ -`);
+      else if (label === SHARED_LABEL) problems.push(`entry ${position}${named} uses the reserved label`);
+      else if (code.length < MIN_CODE_LENGTH) problems.push(`entry ${position}${named} has a code under ${MIN_CODE_LENGTH} characters`);
+      else if (found.some((e) => e.label === label)) problems.push(`entry ${position}${named} repeats a label`);
+      else if (found.some((e) => e.norm === code)) problems.push(`entry ${position}${named} repeats another entry's code`);
+      else found.push({ label, norm: code, personal: true });
+    });
+    if (problems.length) console.error(accessProblemMessage(problems));
+    if (parsedCache.size > 20) parsedCache.clear();
+    parsedCache.set(raw, found);
+    personal = found;
+  }
+  return [...entries, ...personal];
+}
+
+/** True when the deployment asks for a code: ACCESS_CODE or ACCESS_CODES is set (even if every pair in it is malformed, so a typo locks the app instead of opening it). */
+export function accessGateOn(env: EnvLike = process.env): boolean {
+  return Boolean(env.ACCESS_CODE?.trim() || env.ACCESS_CODES?.trim());
+}
+
+/** The shared access code, or null when ACCESS_CODE is unset or blank. Use `accessGateOn` to ask whether a code is needed. */
+export function accessCodeRequired(env: EnvLike = process.env): string | null {
   const code = env.ACCESS_CODE?.trim();
   return code ? code : null;
 }
@@ -107,23 +185,36 @@ function accessTag(code: string, secret: string): string {
   return sign(`access:${code}`, secret).slice(0, 32);
 }
 
-/** True when no code is asked for, or the session was made after the current code was entered. */
-export function hasAccess(session: Session, env: Record<string, string | undefined> = process.env): boolean {
-  const code = accessCodeRequired(env);
-  if (!code) return true;
+/** True when no code is asked for, or the session was made after its code (the current one for its label) was entered. */
+export function hasAccess(session: Session, env: EnvLike = process.env): boolean {
+  if (!accessGateOn(env)) return true;
   const secret = sessionSecret();
   if (!secret || !session.access) return false;
-  const expected = Buffer.from(accessTag(code, secret));
+  const entry = accessEntries(env).find((e) => e.label === (session.label ?? SHARED_LABEL));
+  if (!entry || (session.label === undefined) === entry.personal) return false;
+  const expected = Buffer.from(accessTag(entry.norm, secret));
   const given = Buffer.from(session.access);
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-/** Whether what was typed is the access code, in constant time (both sides are hashed first, so length does not leak). */
-export function accessCodeMatches(entered: string, env: Record<string, string | undefined> = process.env): boolean {
-  const code = accessCodeRequired(env);
-  if (!code) return false;
-  const digest = (v: string) => createHash("sha256").update(v).digest();
-  return timingSafeEqual(digest(entered.trim()), digest(code));
+const digest = (v: string) => createHash("sha256").update(v).digest();
+
+/** The entry whose code was typed, or null. Every code is compared, in constant time (both sides are hashed first, so length does not leak). */
+export function matchAccessCode(entered: string, env: EnvLike = process.env): AccessEntry | null {
+  const typed = entered.trim();
+  const typedExact = digest(typed);
+  const typedLower = digest(typed.toLowerCase());
+  let found: AccessEntry | null = null;
+  for (const entry of accessEntries(env)) {
+    const same = timingSafeEqual(entry.personal ? typedLower : typedExact, digest(entry.norm));
+    if (same && !found) found = entry;
+  }
+  return found;
+}
+
+/** Whether what was typed is an access code. */
+export function accessCodeMatches(entered: string, env: EnvLike = process.env): boolean {
+  return matchAccessCode(entered, env) !== null;
 }
 
 /** The cookie the page reads to know it should show the access card. Holds nothing secret. */
