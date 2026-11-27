@@ -24,6 +24,14 @@ export default defineConfig({
       timeout: 240_000,
     },
     {
+      // The same production build with personal access codes (access-codes.spec.ts). Starts after the build above has finished.
+      command: `npm run start -- -p ${port + 200}`,
+      env: { SESSION_SECRET: "end-to-end-tests-only-not-a-secret-0123456789", ACCESS_CODES: "p01:blue-river-4821,p02:green-hill-0377" },
+      url: `http://localhost:${port + 200}`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 240_000,
+    },
+    {
       // The scripted model (AGENT_MOCK); no vision model and no cloud keys, so a photo gets the plain-words answer.
       command: `npx next dev -p ${mockPort}`,
       env: {

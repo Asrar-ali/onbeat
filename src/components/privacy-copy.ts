@@ -247,3 +247,6 @@ export const plainLeavesDeviceItems = (
       .replace(/ and, if the operator set it up, to Sentry\./, " and, if the operator set it up, to an error-reporting service.");
     return [feature, VENDORS.test(plain) ? plain.replace(new RegExp(VENDORS.source, "g"), "a service") : plain];
   });
+
+/** Shown on the Privacy page only when the deployment sets ACCESS_CODES (one code per person). */
+export const PERSONAL_CODE_HINT = "If you were given your own access code, OnBeat counts how often your code is used, for limits. It never records what you say.";
