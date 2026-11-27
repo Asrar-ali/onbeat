@@ -100,9 +100,14 @@ export function ProfileSetup({ onDone, onDemo, onCancel, onImport, readDocument,
   const headingRef = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
 
-  // The first step is the page's start, so focus stays put on load; after that each step's heading takes focus.
+  // The first step is the page's start, so focus stays put on load; after that each step's heading takes focus,
+  // and the step opens from its top ("Step 7 of 8" and Emergency in view), not wherever the last step was scrolled to.
   useEffect(() => {
-    if (moved.current) headingRef.current?.focus();
+    if (moved.current) {
+      const heading = headingRef.current;
+      heading?.focus({ preventScroll: true });
+      heading?.parentElement?.scrollIntoView?.({ block: "start" });
+    }
     moved.current = true;
   }, [step]);
 

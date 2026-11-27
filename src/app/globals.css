@@ -469,6 +469,17 @@ body {
 }
 
 /*
+ * A short screen (a small phone, or a large text size) keeps the conversation readable: the phrase row shows its
+ * first two phrases only (the rest are in Your notes), and drops the count that would no longer match.
+ */
+@media (height < 44rem) {
+  .phrase-row > button:nth-of-type(n + 3),
+  .phrase-row .phrase-count {
+    display: none;
+  }
+}
+
+/*
  * Phones and tablets: while you type, the keyboard takes much of the screen. Rows you don't need for
  * typing step aside so their latest line and all three replies keep their room. The type box's
  * label is only hidden from sight; screen readers still hear it.
