@@ -42,7 +42,9 @@ test("the picker offers the Chatterbox voices, and lines are made by the voice s
   await page.getByRole("button", { name: "Play a sample" }).click();
   await expect.poll(() => bodies.map((b) => b.voice)).toContain("m_us_deep");
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await page.getByLabel("Type a reply").fill("Hello there");
   await page.keyboard.press("Enter");
   await expect.poll(() => bodies.map((b) => b.text)).toContain("Hello there");
@@ -59,7 +61,9 @@ test("when the voice server fails a line, the device voice says it and the scree
   await page.goto("/");
   await setUpTom(page);
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await page.getByLabel("Type a reply").fill("Hello there");
   await page.keyboard.press("Enter");
   await expect.poll(() => spoken(page)).toContain("Hello there");
@@ -81,7 +85,9 @@ test("a long line starts playing once its first part is made, while the rest is 
   await page.goto("/");
   await setUpTom(page);
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   const sentence = `${"Word ".repeat(23)}words.`;
   await page.getByLabel("Type a reply").fill([sentence, sentence, sentence].join(" "));
   await page.keyboard.press("Enter");

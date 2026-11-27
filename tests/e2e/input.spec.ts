@@ -24,7 +24,13 @@ async function setUpWith(page: Page, abilities: string[], storage: Record<string
   await choose();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  // These specs start from no phrases, so the scan starts at the floor lines: turn the starter packs off.
+  await page.getByRole("button", { name: "Everyday", exact: true }).click();
+  await page.getByRole("button", { name: "Doctor", exact: true }).click();
+  await page.getByRole("button", { name: "Pharmacy", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(page.getByLabel("Type a reply")).toBeVisible();
   const question = page.getByRole("group", { name: "How is your energy today?" });
   if (await question.isVisible()) await question.getByRole("button", { name: "Skip" }).click();

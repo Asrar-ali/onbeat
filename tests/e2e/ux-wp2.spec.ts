@@ -133,7 +133,9 @@ test("WP4 wiring: the sharing bar shows while sharing, and the link carries the 
   await page.locator("#person-name").fill("Sam");
   await page.getByLabel("Who they are to you").fill("my barista");
   await page.getByRole("button", { name: "Add person" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Replies" })).toBeAttached();
   await expect(page.getByRole("region", { name: "Sharing" })).toHaveCount(0);
   await fromMore(page, "Share on their phone");

@@ -13,7 +13,9 @@ async function setUp(page: Page, name: string, pick: (page: Page) => Promise<voi
   await page.getByRole("button", { name: "Skip" }).click();
   await pick(page);
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
 }
 
 test("choose a voice in setup, hear a sample, change it later", async ({ page }) => {

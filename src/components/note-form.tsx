@@ -17,6 +17,15 @@ export const KIND_LABELS: Record<NoteKind, { group: string; add: string; text: s
 
 const NAME_MAX = 40;
 
+/** Fills "My wife." when empty; adds "My doctor." after what is there; does nothing if it is already said. */
+export function addRelation(text: string, relation: string): string {
+  const phrase = `My ${relation.toLowerCase()}.`;
+  const t = text.trim();
+  if (t.toLowerCase().includes(phrase.toLowerCase())) return text;
+  if (!t) return phrase;
+  return `${t}${/[.!?]$/.test(t) ? "" : "."} ${phrase}`;
+}
+
 interface Props {
   kind: NoteKind;
   initial?: { name: string; text: string };
@@ -26,9 +35,11 @@ interface Props {
   /** Prefix for field ids, so two forms on one screen stay apart. */
   idPrefix?: string;
   autoFocus?: boolean;
+  /** One-tap answers for the "who they are" field (people only). */
+  relationChips?: readonly string[];
 }
 
-export function NoteForm({ kind, initial, submitLabel, onSave, onCancel, idPrefix, autoFocus }: Props) {
+export function NoteForm({ kind, initial, submitLabel, onSave, onCancel, idPrefix, autoFocus, relationChips }: Props) {
   const generated = useId();
   const id = idPrefix ?? generated;
   const [name, setName] = useState(initial?.name ?? "");
@@ -82,6 +93,20 @@ export function NoteForm({ kind, initial, submitLabel, onSave, onCancel, idPrefi
         </label>
         {/* No maxLength: a paste is never silently cut. Past the limit the count says so and Add stays off. */}
         <textarea id={`${id}-text`} rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-describedby={`${id}-count`} autoFocus={autoFocus && !named} className={textArea} />
+        {named && relationChips && (
+          <div role="group" aria-label="Who are they to you?" className="flex flex-wrap gap-2 pt-1">
+            {relationChips.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setText((t) => addRelation(t, r))}
+                className="press min-h-12 rounded-full border-2 border-edge-strong bg-raised px-4 text-body font-bold hover:border-ink"
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        )}
         <p id={`${id}-count`} className={left < 0 ? "text-note font-bold text-danger" : left <= 20 ? "text-note font-bold" : hint}>
           {left >= 0 ? `${left} characters left` : `${-left} characters too long. Cut some words to add it.`}
         </p>

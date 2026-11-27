@@ -18,7 +18,9 @@ test("a long place or person name wraps to at most two lines on the wide top bar
   await page.locator("#person-name").fill(long);
   await page.getByLabel("Who they are to you").fill("my key worker");
   await page.getByRole("button", { name: "Add person" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await page.getByLabel("Talking with").selectOption({ label: long });
   const chip = page.locator("[data-chip-name]", { hasText: long });
   await expect(chip).toBeVisible();

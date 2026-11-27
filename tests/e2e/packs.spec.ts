@@ -76,7 +76,9 @@ test.describe("emergency card", () => {
     await page.getByRole("button", { name: "Next" }).click();
     await page.getByRole("button", { name: "Skip" }).click();
     await page.getByRole("button", { name: "Next" }).click();
-    await page.getByRole("button", { name: "Finish" }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByRole("button", { name: "Skip", exact: true }).click();
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
     await expect(page.getByLabel("Type a reply")).toBeVisible();
 
     // The message and a contact are written while online, in Settings.

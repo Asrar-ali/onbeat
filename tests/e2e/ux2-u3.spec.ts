@@ -136,7 +136,9 @@ test.describe("Approval card", () => {
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByRole("button", { name: "Skip" }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await page.getByRole("button", { name: "Finish" }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByRole("button", { name: "Skip", exact: true }).click();
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
     await fromMenu(page, "Ask OnBeat");
     await page.getByLabel("What do you need?").fill("physio tomorrow arm worse night");
     await page.keyboard.press("Enter");

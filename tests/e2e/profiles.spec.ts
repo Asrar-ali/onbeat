@@ -17,7 +17,9 @@ async function setUp(page: Page, name: string, withSam = true) {
     await page.getByLabel("Who they are to you").fill("my barista");
     await page.getByRole("button", { name: "Add person" }).click();
   }
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
 }
 
 /** The same browser on the next day: the once-a-day question applies again (it waits on a profile's first day). */
@@ -172,7 +174,9 @@ test("abilities are asked in setup and kept after a reload; the energy question 
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
 
   // Not on the first day: the first spoken line comes before any question.
   await expect(page.getByLabel("Type a reply")).toBeVisible();
@@ -229,7 +233,9 @@ test("the abilities step and the energy question have no sideways scroll at 320 
   expect(await overflow()).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(page.getByLabel("Type a reply")).toBeVisible();
   await nextDay(page);
   await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));

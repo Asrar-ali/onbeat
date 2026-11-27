@@ -100,6 +100,8 @@ async function setUpPriya() {
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: /^Skip/ }));
   await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Skip" }));
   await user.click(screen.getByRole("button", { name: "Finish" }));
   await screen.findByRole("heading", { name: "Replies" });
   return user;

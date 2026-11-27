@@ -8,6 +8,10 @@ async function firstRun(page: Page) {
   const press = (name: string) => page.getByRole("button", { name, exact: true }).first();
   await press("Next").click();
   for (let i = 0; i < 8 && !(await page.getByLabel("Type a reply").isVisible().catch(() => false)); i++) {
+    // The starter phrases would add a row to this cramped screen; these specs measure the thread without it.
+    if (await press("Everyday").isVisible().catch(() => false)) {
+      for (const pack of ["Everyday", "Doctor", "Pharmacy"]) await press(pack).click();
+    }
     for (const name of ["Skip abilities", "Skip", "Next", "Finish"]) {
       if (await press(name).isVisible().catch(() => false)) {
         await press(name).click();

@@ -208,6 +208,8 @@ async function fillSetup(name: string, male = false) {
   await user.click(screen.getByRole("button", { name: /^Skip/ }));
   if (male) await user.click(screen.getByRole("radio", { name: "Male" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Skip" }));
   await user.click(screen.getByRole("button", { name: "Finish" }));
   await screen.findByRole("heading", { name: "Replies" });
 }
@@ -500,6 +502,8 @@ describe("ConversationScreen", () => {
     await user.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
     await user.type(screen.getByLabelText("Who they are to you"), "my barista");
     await user.click(screen.getByRole("button", { name: "Add person" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Skip" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
     expect(await screen.findByRole("option", { name: "Sam" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Priya" })).toBeInTheDocument();
@@ -542,6 +546,8 @@ describe("ConversationScreen", () => {
     await user.click(screen.getByRole("button", { name: "Add a person" }));
     await user.type(screen.getByLabelText("Name", { selector: "#person-name" }), "Sam");
     await user.click(screen.getByRole("button", { name: "Add person" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Skip" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
     await screen.findByRole("option", { name: "Sam" });
     expect(screen.queryByText("Nothing you do here is saved.")).toBeNull();
@@ -1017,7 +1023,7 @@ describe("ConversationScreen Ask OnBeat", () => {
       [{ t: "text", delta: "Saved." }, { t: "stop", reason: "done" }],
     );
     await setUpPriya();
-    expect(screen.queryByRole("group", { name: "Your phrases" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Thank you very much." })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Ask OnBeat" }));
     await user.type(await screen.findByLabelText("What do you need?"), "Save thank you very much{Enter}");
     await screen.findByText("Saved.");
@@ -1505,6 +1511,8 @@ describe("ConversationScreen capacity", () => {
     await user.click(screen.getByRole("radio", { name: "Short sentences" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Skip" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
     await screen.findByRole("heading", { name: "Replies" });
     await waitFor(() => expect(maxWords()).toBe(12));
@@ -1573,6 +1581,8 @@ describe("ConversationScreen capacity", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Skip" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
     await screen.findByRole("heading", { name: "Replies" });
     // The energy question is the first thing a switch reaches, since it waits for an answer.
@@ -1607,6 +1617,8 @@ describe("ConversationScreen capacity", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Skip" }));
     await user.click(screen.getByRole("button", { name: "Finish" }));
     await screen.findByRole("heading", { name: "Replies" });
     await user.click(await screen.findByRole("button", { name: /^Skip/ }));

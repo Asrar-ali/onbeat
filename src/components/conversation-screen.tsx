@@ -69,7 +69,7 @@ import {
 } from "@/lib/settings";
 import { SuggestClient } from "@/lib/suggest/client";
 import { guardReactions } from "@/lib/suggest/guard";
-import type { Note, Reply } from "@/lib/types";
+import type { Note, Phrase, Reply } from "@/lib/types";
 import { warmLanguageModel } from "@/lib/llm-warm";
 import { getBrowserVoice, noteVoiceActivity, setCurrentVoice, setHearingOn } from "@/lib/voice/browser";
 import { describeVoice, engineOf, speakVoice, speedValue, type VoiceChoice } from "@/lib/voice/choices";
@@ -916,7 +916,7 @@ function Screen() {
     resetFocusToTop();
   };
 
-  const finishSetup = async (name: string, made: Note[], voiceChoice: VoiceChoice, ability?: AbilityProfile) => {
+  const finishSetup = async (name: string, made: Note[], voiceChoice: VoiceChoice, ability?: AbilityProfile, phrases: Phrase[] = []) => {
     if (!registry) return;
     let store: MemoryStore;
     let profileId: string;
@@ -928,7 +928,7 @@ function Screen() {
       }
       profileId = profile.id;
       store = await openProfileMemory(registry, profile.id);
-      await store.replaceAll(made, []);
+      await store.replaceAll(made, phrases);
     } catch {
       dispatch({ type: "notice", text: SAVE_FAILED });
       return;

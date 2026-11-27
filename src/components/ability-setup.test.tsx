@@ -123,18 +123,18 @@ describe("ProfileSetup abilities steps", () => {
   }
   const next = () => userEvent.click(screen.getByRole("button", { name: "Next" }));
 
-  it("takes two short screens between About you and the voice (steps 3 and 4 of 6)", async () => {
+  it("takes two short screens between About you and the voice (steps 3 and 4 of 8)", async () => {
     await toAbilities();
     expect(screen.getByRole("heading", { name: "How do you use your phone or computer?" })).toHaveFocus();
-    expect(screen.getByText("Step 3 of 6")).toBeVisible();
+    expect(screen.getByText("Step 3 of 8")).toBeVisible();
     expect(screen.getAllByRole("group")).toHaveLength(3);
     await next();
     expect(screen.getByRole("heading", { name: "How do you talk, hear and see?" })).toBeVisible();
-    expect(screen.getByText("Step 4 of 6")).toBeVisible();
+    expect(screen.getByText("Step 4 of 8")).toBeVisible();
     expect(screen.getAllByRole("group")).toHaveLength(4);
     await next();
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
-    expect(screen.getByText("Step 5 of 6")).toBeVisible();
+    expect(screen.getByText("Step 5 of 8")).toBeVisible();
   });
 
   it("hands the choices from both screens to onDone", async () => {
@@ -144,6 +144,8 @@ describe("ProfileSetup abilities steps", () => {
     await userEvent.click(group("How is your speech?").getByRole("radio", { name: "Slurred" }));
     await next();
     await next();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     // What was answered, over the defaults for what was not.
     expect(onDone.mock.calls[0][3]).toEqual({ ...DEFAULT_ABILITY, hands: "left", speech: "slurred" });
@@ -154,6 +156,8 @@ describe("ProfileSetup abilities steps", () => {
     await next();
     await next();
     await next();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(onDone.mock.calls[0][3]).toBeUndefined();
   });
@@ -164,6 +168,8 @@ describe("ProfileSetup abilities steps", () => {
     await userEvent.click(screen.getByRole("button", { name: "Skip abilities" }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
     await next();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(onDone.mock.calls[0][3]).toBeUndefined();
   });
@@ -177,6 +183,8 @@ describe("ProfileSetup abilities steps", () => {
     await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("heading", { name: "How should your voice sound?" })).toBeVisible();
     await next();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(onDone.mock.calls[0][3]).toEqual({ ...DEFAULT_ABILITY, input: "switch", hands: "left" });
   });

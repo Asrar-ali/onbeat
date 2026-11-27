@@ -12,6 +12,8 @@ export interface DraftNote {
   text: string;
   /** For an episode, when the conversation ended. */
   at?: number;
+  /** Always sent with every reply (setup uses this for allergies, medicines and tone). */
+  pinned?: boolean;
 }
 
 export const hasName = (kind: NoteKind) => kind === "person" || kind === "place";
@@ -128,5 +130,47 @@ export function aboutMeText(name: string, text: string): string {
 
 export function setupNotes(input: { name: string; about: string; drafts: DraftNote[] }, now: number): Note[] {
   const main = buildNote({ kind: "about-me", text: aboutMeText(input.name, input.about) }, { now, pinned: true });
-  return [main, ...input.drafts.map((d) => buildNote(d, { now }))];
+  return [main, ...input.drafts.map((d) => buildNote(d, { now, pinned: d.pinned }))];
+}
+
+export type AllergyAnswer = "none" | "unsure" | "some";
+
+export interface HealthAnswers {
+  allergy?: AllergyAnswer;
+  /** What the person is allergic to, when allergy is "some". */
+  allergyText?: string;
+  medicines?: string;
+}
+
+/** The longest an allergy or medicine entry is, so its sentence stays under NOTE_MAX. */
+export const HEALTH_MAX = 120;
+
+const tidy = (text: string) => text.trim().replace(/\s+/g, " ").replace(/[.!?,;:\s]+$/, "").slice(0, HEALTH_MAX).trim();
+
+/** Pinned notes for the health step. "Not sure" and empty answers make none. */
+export function healthDrafts(a: HealthAnswers): DraftNote[] {
+  const out: DraftNote[] = [];
+  if (a.allergy === "none") out.push({ kind: "about-me", text: "I have no known allergies.", pinned: true });
+  else if (a.allergy === "some") {
+    const what = tidy(a.allergyText ?? "");
+    if (what) out.push({ kind: "about-me", text: `I'm allergic to ${what}.`, pinned: true });
+  }
+  const meds = tidy(a.medicines ?? "");
+  if (meds) out.push({ kind: "routine", text: `I take ${meds}.`, pinned: true });
+  return out;
+}
+
+export type Tone = "simple" | "warm" | "formal" | "funny";
+
+export const TONES: readonly { id: Tone; label: string; text: string }[] = [
+  { id: "simple", label: "Short and simple", text: "I like my replies short and simple." },
+  { id: "warm", label: "Warm and friendly", text: "I like my replies warm and friendly." },
+  { id: "formal", label: "Polite and formal", text: "I like my replies polite and formal." },
+  { id: "funny", label: "Light and funny", text: "I like my replies light and funny." },
+];
+
+/** One pinned preference note for how replies should sound, or none. */
+export function toneDrafts(tone: Tone | undefined): DraftNote[] {
+  const found = TONES.find((t) => t.id === tone);
+  return found ? [{ kind: "preference", text: found.text, pinned: true }] : [];
 }
