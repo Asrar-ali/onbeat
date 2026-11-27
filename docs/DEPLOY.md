@@ -116,6 +116,12 @@ Order and time: ElevenLabs gets about 3.5 s, then Deepgram gets what is left of 
 
 "Join a study" stays hidden in Settings until both are set. A hash of the two is stored with each person's agreement as the consent version, so changing either asks everyone again.
 
+### Trial defaults
+
+| Variable | Notes |
+|---|---|
+| `NEXT_PUBLIC_TRIAL_DEFAULTS` | `1` starts the "Before you listen" sheet with Clearer captions and Suggested notes both ticked, for a trial whose testers were told beforehand what each sends and where. The sheet still explains both and either can be unticked. Build-time, so redeploy after changing it. Leave unset everywhere else: then both start unticked. |
+
 ### Feedback
 
 | Variable | Notes |

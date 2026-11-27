@@ -33,6 +33,20 @@ describe("PrivacySheet", () => {
     expect(screen.getByText(/Your voice is made on this device, so nothing is sent for it/)).toBeInTheDocument();
   });
 
+  it("starts with both ticked on a trial deployment, and either can still be unticked", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TRIAL_DEFAULTS", "1");
+    try {
+      const onConfirm = vi.fn();
+      render(<PrivacySheet open cloudCaptions={false} learning={false} onConfirm={onConfirm} onClose={vi.fn()} />);
+      expect(captions()).toBeChecked();
+      expect(notes()).toBeChecked();
+      await userEvent.click(notes());
+      expect(notes()).not.toBeChecked();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("preselects the choices already saved", () => {
     render(<PrivacySheet open cloudCaptions learning={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
     expect(captions()).toBeChecked();

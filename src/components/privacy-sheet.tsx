@@ -40,8 +40,11 @@ export function PrivacySheet({ open, onClose, onConfirm, cloudCaptions, learning
 }
 
 function Choices({ cloudCaptions, learning, voiceEngine, elevenlabs, captionService = null, onConfirm }: PrivacyChoices & Pick<Props, "onConfirm" | "voiceEngine" | "elevenlabs" | "captionService">) {
-  const [captions, setCaptions] = useState(cloudCaptions);
-  const [notes, setNotes] = useState(learning);
+  // A trial deployment (NEXT_PUBLIC_TRIAL_DEFAULTS=1, testers told by the team beforehand) starts with both ticked so
+  // they meet the fullest version; the sheet still explains each one and either can be unticked before continuing.
+  const trial = process.env.NEXT_PUBLIC_TRIAL_DEFAULTS === "1";
+  const [captions, setCaptions] = useState(cloudCaptions || trial);
+  const [notes, setNotes] = useState(learning || trial);
   return (
     <form
       className="mx-auto flex w-full max-w-[40rem] flex-col gap-4"
